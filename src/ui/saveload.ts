@@ -10,6 +10,7 @@
 import '../scenarios/project-section';
 import '../railway-script/project-section';
 import '../print/project-section';
+import '../review/project-section';
 import type { Graph } from '@maxgraph/core';
 import { DiagramDocument } from '../document/diagram-document';
 import { resetCanvasScroll } from './canvas-scroll';
