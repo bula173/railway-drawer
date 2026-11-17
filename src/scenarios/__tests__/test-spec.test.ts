@@ -211,3 +211,56 @@ describe('test specification exports', () => {
     expect(pages[pages.length - 1]).toContain(`Page ${pages.length} of ${pages.length}`);
   });
 });
+
+describe('test specification dialog', () => {
+  it('previews the cases, edits prefix / IDs / requirement IDs (saved in the scenarios) and exports the chosen format', async () => {
+    vi.useFakeTimers();
+    try {
+      const { openTestSpecDialog } = await import('../test-spec-dialog');
+      const set = new ScenarioSet([scenario(), { ...scenario(), id: 'scn-2', name: 'Second', requirements: undefined }]);
+      const exported: Array<{ ids: string[]; format: string; uml: boolean }> = [];
+      const closed = openTestSpecDialog({
+        set,
+        diagramName: 'Stacja',
+        initialScenarioId: 'scn-2',
+        onExport: async (spec, format) => {
+          exported.push({ ids: spec.cases.map((c) => c.id), format, uml: spec.includeUml });
+        },
+      });
+      const dialog = document.querySelector('[data-testid="test-spec-dialog"]') as HTMLElement;
+      expect(dialog).not.toBeNull();
+      const preview = dialog.querySelector('[data-testid="test-spec-preview"]')!;
+      expect(Array.from(preview.querySelectorAll('section h4')).map((h) => h.textContent)).toEqual(['TC-001 Second']);
+      // check the first scenario too, change the prefix, edit an ID
+      const rows = Array.from(dialog.querySelectorAll<HTMLElement>('.rd-ts-scenario'));
+      (rows[0].querySelector('input[type="checkbox"]') as HTMLInputElement).click();
+      const prefix = dialog.querySelector('[data-testid="test-spec-prefix"]') as HTMLInputElement;
+      prefix.value = 'ATP-';
+      prefix.dispatchEvent(new Event('input'));
+      const id = rows[1].querySelector('.rd-ts-id') as HTMLInputElement;
+      id.value = 'ATP-100';
+      id.dispatchEvent(new Event('input'));
+      vi.advanceTimersByTime(200);
+      expect(Array.from(preview.querySelectorAll('section h4')).map((h) => h.textContent)).toEqual(['ATP-001 Wjazd na tor 2 — Łódź', 'ATP-100 Second']);
+      // requirement IDs: scenario field and a step field write the model
+      const req = rows[1].querySelector('.rd-ts-req') as HTMLInputElement;
+      req.value = 'SYS-9; SYS-10';
+      req.dispatchEvent(new Event('change'));
+      expect(set.get('scn-2')?.requirements).toEqual(['SYS-9', 'SYS-10']);
+      vi.advanceTimersByTime(200);
+      const stepReq = preview.querySelectorAll<HTMLInputElement>('section[data-case-id="ATP-100"] .rd-ts-step-req')[0];
+      stepReq.value = 'SYS-11';
+      stepReq.dispatchEvent(new Event('change'));
+      expect(set.get('scn-2')?.steps[0].requirements).toEqual(['SYS-11']);
+      (dialog.querySelector('input[name="format"][value="csv"]') as HTMLInputElement).click();
+      (dialog.querySelector('[data-testid="test-spec-uml"]') as HTMLInputElement).click();
+      (dialog.querySelector('.rd-ts-export') as HTMLButtonElement).click();
+      await vi.runAllTimersAsync();
+      await closed;
+      expect(exported).toEqual([{ ids: ['ATP-001', 'ATP-100'], format: 'csv', uml: true }]);
+      expect(document.querySelector('[data-testid="test-spec-dialog"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

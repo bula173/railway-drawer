@@ -49,7 +49,8 @@ export type AiToolName =
   | 'export_scenario'
   | 'simulate_train_run'
   | 'set_title_block'
-  | 'export_sheets';
+  | 'export_sheets'
+  | 'generate_test_spec';
 
 /** Railway object kinds of the catalogue (src/railway/catalogue.ts; a test keeps them equal). */
 export const AI_KIND_IDS = ['signal', 'balise', 'baliseGroup', 'track', 'trackSection', 'points', 'levelCrossing', 'bufferStop', 'rbc', 'leu', 'axleCounter', 'insulatedJoint', 'train', 'route'] as const;
@@ -552,6 +553,26 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     description: 'Saves the drawing sheets as one PDF in the user\'s browser: one page per drawing page in its paper size, with frame, title block, revision table and legend. pages: 1-based page numbers (default all).',
     input_schema: obj({ pages: { type: 'array', maxItems: 200, items: { type: 'integer', minimum: 1, maximum: 1000 } } }),
     mutating: false,
+  },
+  {
+    name: 'generate_test_spec',
+    title: 'Generate test specification',
+    description:
+      'Derives a test specification from scenarios: one test case per scenario (ID = prefix + number, title, objective, preconditions = the object states of step 1, linked requirement IDs) with one Given / When / Then row per step (When = the step and its state changes such as "TC3: free → occupied", Then = the expected states plus the "Expected" section of the step text). scenario: one scenario (default: all with steps). requirements / stepRequirements set the linked requirement IDs first (saved in the scenario, one undo step). format saves a file in the user\'s browser: xlsx (summary + sheet per test case), csv, md or pdf; omitted = only returns the test cases.',
+    input_schema: obj({
+      scenario: SCENARIO_REF,
+      prefix: str('Test ID prefix (default "TC-").', 40),
+      includeUml: { type: 'boolean', description: 'Include the steps\' PlantUML (default false).' },
+      format: { type: 'string', enum: ['xlsx', 'csv', 'md', 'pdf'] },
+      requirements: { type: 'array', maxItems: 50, items: str('Requirement ID, e.g. SRS-12.', 80), description: 'Requirement IDs of the scenario (needs "scenario"; [] clears).' },
+      stepRequirements: {
+        type: 'array',
+        maxItems: 60,
+        description: 'Requirement IDs per step (needs "scenario").',
+        items: obj({ step: STEP_REF, requirements: { type: 'array', maxItems: 50, items: str('Requirement ID.', 80) } }, ['step', 'requirements']),
+      },
+    }),
+    mutating: true,
   },
 ];
 

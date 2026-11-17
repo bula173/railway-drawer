@@ -5,6 +5,7 @@
  *        made are reported, so the chat can undo a whole AI turn), a compact JSON result for the
  *        model and a one-line summary for the visible log. Nothing here talks to the network.
  */
+import { generateTestSpec } from './test-spec-tool';
 import { onModelEvent } from '../core/graph-events';
 import { InternalEvent } from '@maxgraph/core';
 import type { Cell, EventObject, EventSource, Graph } from '@maxgraph/core';
@@ -559,6 +560,7 @@ const EXECUTORS: Record<AiToolName, Executor> = {
   simulate_train_run: simulateTrainRun,
   set_title_block: setTitleBlock,
   export_sheets: exportSheetsTool,
+  generate_test_spec: generateTestSpec,
 };
 
 /**

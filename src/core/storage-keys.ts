@@ -93,6 +93,10 @@ export const STORAGE_KEYS = {
   scenarioShowChanges: 'rd.scenario.showChanges',
   /** Scenario view side panel ('collapsed' | 'open'). */
   scenarioSidePanel: 'rd.scenario.sidePanel',
+  /** Test specification options `{ prefix, includeUml, format }` (scenarios/test-spec-dialog.ts). */
+  scenarioTestSpec: 'rd.scenario.testSpec',
+  /** Design report options `{ sections, order, format, lang }` (ui/design-report). */
+  designReport: 'rd.report.design',
   /** Side panel widths and collapsed state (JSON). */
   sidePanels: 'rd.sidePanels',
   /** Dev/e2e: '1' shows the start card to automated browsers too. */

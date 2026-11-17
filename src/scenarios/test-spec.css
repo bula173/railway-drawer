@@ -1,0 +1,148 @@
+/* Test specification dialog (test-spec-dialog.ts); colours only as --rd-* tokens */
+.rd-tpl-modal.rd-ts-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(980px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+
+.rd-ts-hint,
+.rd-ts-status {
+  margin: 0 0 8px;
+  color: var(--rd-text-muted);
+  font-size: 12px;
+}
+
+.rd-ts-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  align-items: center;
+  margin: 0 0 8px;
+}
+
+.rd-ts-dialog fieldset {
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--rd-border);
+  border-radius: 4px;
+}
+
+.rd-ts-dialog legend {
+  padding: 0 4px;
+  color: var(--rd-text-muted);
+  font-size: 12px;
+}
+
+.rd-ts-check,
+.rd-ts-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0;
+  cursor: pointer;
+}
+
+.rd-ts-dialog input[type='text'] {
+  box-sizing: border-box;
+  min-height: 24px;
+  padding: 2px 6px;
+  border: 1px solid var(--rd-input-border);
+  border-radius: 3px;
+  background: var(--rd-input-bg);
+  color: var(--rd-input-text);
+  font: inherit;
+}
+
+.rd-ts-prefix {
+  width: 90px;
+}
+
+.rd-ts-case-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 2fr) minmax(80px, 1fr) minmax(140px, 2fr);
+  gap: 6px;
+  align-items: center;
+  margin: 2px 0;
+}
+
+.rd-ts-case-head {
+  color: var(--rd-text-muted);
+  font-size: 12px;
+}
+
+.rd-ts-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rd-ts-format {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+
+.rd-ts-preview-title {
+  margin: 4px 0;
+  font-size: 13px;
+}
+
+.rd-ts-preview {
+  max-height: 320px;
+  min-height: 80px;
+  overflow: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--rd-border);
+  border-radius: 4px;
+  background: var(--rd-surface);
+}
+
+.rd-ts-case h4 {
+  margin: 6px 0 2px;
+  font-size: 13px;
+}
+
+.rd-ts-objective,
+.rd-ts-reqs,
+.rd-ts-label,
+.rd-ts-empty {
+  margin: 2px 0;
+}
+
+.rd-ts-label {
+  font-weight: 600;
+}
+
+.rd-ts-pre {
+  margin: 2px 0 6px;
+  padding-left: 18px;
+}
+
+.rd-ts-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.rd-ts-table th,
+.rd-ts-table td {
+  padding: 3px 5px;
+  border: 1px solid var(--rd-border);
+  vertical-align: top;
+  text-align: left;
+}
+
+.rd-ts-table th {
+  background: var(--rd-surface-2);
+}
+
+.rd-ts-pre-line {
+  white-space: pre-line;
+}
+
+.rd-ts-step-req {
+  width: 100%;
+  min-width: 90px;
+}

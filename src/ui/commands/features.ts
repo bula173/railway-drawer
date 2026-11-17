@@ -15,6 +15,7 @@ export const scenarioCommands: readonly Command[] = [
   // options dialog, then PDF / HTML slideshow
   { id: 'exportScenarioPdf', label: 'Scenario (PDF)…', run: () => emit('scenario-export-request', { format: 'pdf' }) },
   { id: 'exportScenarioSlides', label: 'Scenario (Slides)…', run: () => emit('scenario-export-request', { format: 'slides' }) },
+  { id: 'exportTestSpec', label: 'Test Specification…', run: () => emit('scenario-export-request', { format: 'testspec' }) },
 ];
 
 /** src/railway-script/install-railway-script.ts (lazy script-ui chunk): new tab from a script / .rdl.yaml|.rdl.json download. */

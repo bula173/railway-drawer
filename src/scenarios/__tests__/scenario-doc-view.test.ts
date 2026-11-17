@@ -296,7 +296,7 @@ describe('scenario view: show changes, autoplay, PDF/slides export', () => {
     expect(btn.getAttribute('aria-expanded')).toBe('true');
     const menu = btn.parentElement!.querySelector('.rd-scn-menu') as HTMLElement;
     expect(menu.hidden).toBe(false);
-    expect(Array.from(menu.querySelectorAll('[role="menuitem"]')).map((i) => i.textContent)).toEqual(['PDF…', 'Slides (HTML)…', 'HTML document…']);
+    expect(Array.from(menu.querySelectorAll('[role="menuitem"]')).map((i) => i.textContent)).toEqual(['PDF…', 'Slides (HTML)…', 'HTML document…', 'Test specification…']);
     expect(document.activeElement).toBe(menu.querySelector('.rd-scn-export-menu-pdf'));
     // Esc closes and returns the focus to the button
     menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));

@@ -4,7 +4,8 @@
  *        panel's "Properties | Scenarios" switch, the Scenarios panel for the active tab, the
  *        read-only scenario view on the canvas (with the UML & text side panel), the keyboard while
  *        that view is open, and File > Export Scenario (HTML/PDF/Slides)… (`scenario-export-request`,
- *        `detail.format` 'html' | 'pdf' | 'slides'). PDF and slides modules are loaded on demand.
+ *        `detail.format` 'html' | 'pdf' | 'slides' | 'testspec'). PDF, slides and the test
+ *        specification (dialog + writers) are loaded on demand.
  */
 import { openModal } from '../core/modal';
 import { off, on } from '../core/event-bus';
@@ -25,6 +26,7 @@ import type { UmlRenderResult } from './step-uml';
 import { openScenarioDocDialog } from './scenario-doc-export';
 import type { ScenarioDocChoice, ScenarioDocDialogOptions, ScenarioDocFormat } from './scenario-doc-export';
 import type { PdfImage, ScenarioPdfDeps } from './scenario-pdf';
+import type { TestSpecDialogOptions } from './test-spec-dialog';
 
 /** `window` event of File > Export Scenario (HTML)… (MenuController). */
 export const SCENARIO_EXPORT_EVENT = 'scenario-export-request' as const;
@@ -59,6 +61,8 @@ export interface ScenariosHandle {
     format: ScenarioDocFormat | 'html',
     options?: { orientation?: 'portrait' | 'landscape'; showChanges?: boolean }
   ): Promise<string>;
+  /** "Test specification…": the dialog (lazy) for the active tab; `scenarioId` checked at first. */
+  exportTestSpec(scenarioId?: string): Promise<void>;
   /** Removes the view, the panel and the window listeners (tests). */
   destroy(): void;
 }
@@ -80,6 +84,8 @@ export interface InstallScenariosOptions {
   renderDrawingPng?: (xml: string) => Promise<PdfImage>;
   /** Further PDF dependencies (tests: fonts, svg2pdf). */
   pdfDeps?: Partial<ScenarioPdfDeps>;
+  /** Test specification dialog (tests); default: test-spec-dialog.ts. */
+  testSpecDialog?: (opts: TestSpecDialogOptions) => Promise<void>;
 }
 
 function downloadFile(blob: Blob, fileName: string): void {
@@ -202,6 +208,9 @@ export function installScenarios(
     onExportScenarioDoc: (_tabId, scenarioId, format) => {
       void exportScenarioDoc(format, scenarioId);
     },
+    onTestSpec: (_tabId, scenarioId) => {
+      void exportTestSpec(scenarioId);
+    },
     onStepsChanged: () => {
       // Steps hold whole drawings: write the cache now so a full storage is reported right away
       if (!tabManager.flushCache()) {
@@ -316,9 +325,38 @@ export function installScenarios(
       return null;
     }
   };
+  const exportTestSpec = async (scenarioId?: string): Promise<void> => {
+    const tab = tabManager.getActiveTab();
+    if (!tab) return;
+    const set = tab.document.scenarios;
+    if (!set.list().some((s) => s.steps.length > 0)) {
+      notify.warning('This diagram has no scenario with steps for a test specification (right panel › Scenarios).');
+      return;
+    }
+    const viewing = viewer.getState();
+    const initial = (scenarioId && set.get(scenarioId)?.id) || (viewing && viewing.tabId === tab.id ? viewing.scenarioId : null) || null;
+    try {
+      const open = installOptions.testSpecDialog ?? (await import('./test-spec-dialog')).openTestSpecDialog;
+      await open({
+        set,
+        diagramName: tab.name,
+        initialScenarioId: initial,
+        onExport: async (spec, format) => {
+          const { buildTestSpecFile } = await import('./test-spec-files');
+          const { blob, fileName } = await buildTestSpecFile(spec, format, { renderUml: installOptions.renderUml, ...installOptions.pdfDeps });
+          (installOptions.saveFile ?? downloadFile)(blob, fileName);
+          notify.success(`Test specification (${spec.cases.length} test case${spec.cases.length === 1 ? '' : 's'}) exported as ${fileName}`);
+        },
+      });
+    } catch (error) {
+      console.error('[Scenarios] Test specification failed:', error);
+      notify.error(`Could not create the test specification: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
   const onExportRequest = (detail: { format?: string } | undefined): void => {
     const format = detail?.format;
     if (format === 'pdf' || format === 'slides') void exportScenarioDoc(format);
+    else if (format === 'testspec') void exportTestSpec();
     else void exportScenario();
   };
   on(SCENARIO_EXPORT_EVENT, onExportRequest);
@@ -383,7 +421,7 @@ export function installScenarios(
     return fileName;
   };
 
-  const handle: ScenariosHandle = { viewer, panel, handleKeydown, showPanel, exportScenario, exportScenarioDoc, exportScenarioFile, destroy };
+  const handle: ScenariosHandle = { viewer, panel, handleKeydown, showPanel, exportScenario, exportScenarioDoc, exportScenarioFile, exportTestSpec, destroy };
   installed = handle;
   return handle;
 }
