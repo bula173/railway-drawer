@@ -112,19 +112,20 @@ export async function rasterizeSvgMarkup(markup: string, scale = 2): Promise<Pdf
 }
 
 /** Date as "YYYY-MM-DD HH:MM" (local time). */
-function formatDate(d: Date): string {
+export function formatDate(d: Date): string {
   const p = (n: number): string => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-interface StepParts {
+export interface StepParts {
   drawing: PdfImage | null;
   drawingError: string;
   uml: UmlRenderResult | null;
   diff: SnapshotDiff | null;
 }
 
-function registerFonts(doc: InstanceType<JsPdfConstructor>, files: PdfFontFiles): PdfFontSet {
+/** Registers DejaVu Sans / Bold / Mono (pdf-fonts.ts) in `doc`; the font set using them. */
+export function registerFonts(doc: Pick<InstanceType<JsPdfConstructor>, 'addFileToVFS' | 'addFont'>, files: PdfFontFiles): PdfFontSet {
   doc.addFileToVFS('DejaVuSans.ttf', files.sans);
   doc.addFileToVFS('DejaVuSans-Bold.ttf', files.sansBold);
   doc.addFileToVFS('DejaVuSansMono.ttf', files.mono);
@@ -134,7 +135,7 @@ function registerFonts(doc: InstanceType<JsPdfConstructor>, files: PdfFontFiles)
   return { sans: 'DejaVuSans', mono: 'DejaVuSansMono', unicode: true, italic: false };
 }
 
-const STANDARD_FONTS: PdfFontSet = { sans: 'helvetica', mono: 'courier', unicode: false, italic: true };
+export const STANDARD_FONTS: PdfFontSet = { sans: 'helvetica', mono: 'courier', unicode: false, italic: true };
 
 /** Points the UML SVG's fonts at the document's families (svg2pdf only knows registered fonts). */
 function prepareUmlSvg(markup: string, fonts: PdfFontSet): Element | null {
@@ -160,45 +161,16 @@ export async function buildScenarioPdf(
   deps: ScenarioPdfDeps,
   options: ScenarioDocOptions = {}
 ): Promise<ArrayBuffer> {
-  const renderUml = deps.renderUml ?? ((source: string) => renderStepUml(source));
   const rasterize = deps.rasterizeSvg ?? ((svg: string) => rasterizeSvgMarkup(svg, 2));
   const now = deps.now ?? new Date();
   const orientation: PdfOrientation = options.orientation === 'landscape' ? 'landscape' : 'portrait';
   const showChanges = options.showChanges === true;
 
   // 1. render every part first (async), so the layout below is synchronous
-  const parts: StepParts[] = [];
-  for (const [index, step] of scenario.steps.entries()) {
-    const prev = index > 0 ? scenario.steps[index - 1] : null;
-    let diff: SnapshotDiff | null = null;
-    let xml = step.xml;
-    if (showChanges && prev) {
-      try {
-        diff = diffSnapshots(prev.xml, step.xml);
-        xml = buildDiffHighlightXml(prev.xml, step.xml, diff);
-      } catch {
-        diff = null;
-      }
-    }
-    let drawing: PdfImage | null = null;
-    let drawingError = '';
-    try {
-      drawing = await deps.renderDrawingPng(xml);
-    } catch (error) {
-      drawingError = error instanceof Error ? error.message : String(error);
-    }
-    const uml = step.uml.trim() ? await renderUml(step.uml) : null;
-    parts.push({ drawing, drawingError, uml, diff });
-  }
+  const parts = await prepareScenarioParts(scenario, deps, showChanges);
 
   // 2. fonts: standard ones unless some text needs more than Latin-1
-  const allText = [
-    scenario.name,
-    scenario.description,
-    diagramName,
-    ...scenario.steps.flatMap((s) => [s.name, s.description, s.text]),
-    ...parts.flatMap((p) => [...(p.diff?.changes.map((c) => c.summary) ?? []), p.uml?.status === 'ok' ? p.uml.svg : '']),
-  ].join('\n');
+  const allText = `${diagramName}\n${scenarioPdfText(scenario, parts)}`;
   const loadJsPdf = deps.loadJsPdf ?? (async () => (await import('jspdf')).jsPDF as unknown as JsPdfConstructor);
   const JsPdf = await loadJsPdf();
   const doc = new JsPdf({ orientation, unit: 'pt', format: 'a4', compress: true, putOnlyUsedFonts: true });
@@ -257,66 +229,9 @@ export async function buildScenarioPdf(
   const tocTop = flow.y;
   const tocLine = 15;
   const tocFits = Math.max(1, Math.floor((flow.limit - tocTop) / tocLine));
-  const stepPages: number[] = [];
 
   // 4. steps
-  for (const [index, step] of scenario.steps.entries()) {
-    const part = parts[index];
-    flow.newPage();
-    stepPages.push(doc.getNumberOfPages());
-    para(`Step ${index + 1} of ${scenario.steps.length}`, { size: 9, color: '#8a6d00', bold: true });
-    flow.space(1);
-    para(`${index + 1}. ${step.name}`, { size: 16, bold: true, color: '#1b1b1b' });
-    if (step.description) {
-      flow.space(1);
-      para(step.description, { size: 10, color: '#555555' });
-    }
-    flow.space(4);
-    doc.setDrawColor('#f9a825');
-    doc.setLineWidth(1.2);
-    doc.line(flow.left, flow.y, flow.right, flow.y);
-    flow.space(10);
-
-    // drawing
-    if (part.drawing) {
-      const img = part.drawing;
-      const maxH = flow.contentHeight * (orientation === 'landscape' ? 0.62 : 0.5);
-      const s = Math.min(flow.width / (img.width * PX), maxH / (img.height * PX), 2);
-      const w = img.width * PX * s;
-      const h = img.height * PX * s;
-      flow.ensure(h + 6);
-      const x = flow.left + (flow.width - w) / 2;
-      doc.addImage(img.dataUrl, 'PNG', x, flow.y, w, h, undefined, 'FAST');
-      doc.setDrawColor('#e3e3e3');
-      doc.setLineWidth(0.5);
-      doc.rect(x, flow.y, w, h, 'S');
-      flow.space(h + 10);
-    } else {
-      para(`The drawing could not be rendered${part.drawingError ? `: ${part.drawingError}` : '.'}`, { size: 10, italic: true, color: '#b71c1c' });
-      flow.space(6);
-    }
-
-    // changes
-    if (showChanges) renderChangesBlock(flow, index === 0 ? null : part.diff);
-
-    // UML
-    if (part.uml && part.uml.status !== 'empty') {
-      sectionHeading(flow, 'UML');
-      if (part.uml.status === 'ok') {
-        await drawUml(flow, part.uml.svg, svg2pdf, rasterize);
-      } else {
-        para(part.uml.message, { size: 9.5, italic: true, color: '#b71c1c' });
-        flow.paragraph([{ text: step.uml, style: { size: 8, mono: true, color: '#333333' } }], { size: 8, preserve: true });
-      }
-      flow.space(8);
-    }
-
-    // Markdown text
-    if (step.text.trim()) {
-      sectionHeading(flow, 'Text');
-      renderMarkdownBlocks(flow, sanitizeHtml(renderMarkdown(step.text)));
-    }
-  }
+  const stepPages = await renderScenarioSteps(flow, scenario, parts, { svg2pdf, rasterize, orientation, showChanges });
 
   // 5. step list of the title page (page numbers are known now)
   doc.setPage(1);
@@ -363,7 +278,126 @@ export async function buildScenarioPdf(
   return doc.output('arraybuffer');
 }
 
-function sectionHeading(flow: PdfFlow, title: string): void {
+/** The rendered parts of every step (drawings, UML, diffs), before any layout. */
+export async function prepareScenarioParts(scenario: ScenarioData, deps: Pick<ScenarioPdfDeps, 'renderDrawingPng' | 'renderUml'>, showChanges: boolean): Promise<StepParts[]> {
+  const renderUml = deps.renderUml ?? ((source: string) => renderStepUml(source));
+  const parts: StepParts[] = [];
+  for (const [index, step] of scenario.steps.entries()) {
+    const prev = index > 0 ? scenario.steps[index - 1] : null;
+    let diff: SnapshotDiff | null = null;
+    let xml = step.xml;
+    if (showChanges && prev) {
+      try {
+        diff = diffSnapshots(prev.xml, step.xml);
+        xml = buildDiffHighlightXml(prev.xml, step.xml, diff);
+      } catch {
+        diff = null;
+      }
+    }
+    let drawing: PdfImage | null = null;
+    let drawingError = '';
+    try {
+      drawing = await deps.renderDrawingPng(xml);
+    } catch (error) {
+      drawingError = error instanceof Error ? error.message : String(error);
+    }
+    const uml = step.uml.trim() ? await renderUml(step.uml) : null;
+    parts.push({ drawing, drawingError, uml, diff });
+  }
+  return parts;
+}
+
+/** All text of a scenario document (decides whether the Unicode fonts are needed). */
+export function scenarioPdfText(scenario: ScenarioData, parts: StepParts[]): string {
+  return [
+    scenario.name,
+    scenario.description,
+    ...scenario.steps.flatMap((s) => [s.name, s.description, s.text]),
+    ...parts.flatMap((p) => [...(p.diff?.changes.map((c) => c.summary) ?? []), p.uml?.status === 'ok' ? p.uml.svg : '']),
+  ].join('\n');
+}
+
+export interface ScenarioStepsContext {
+  svg2pdf: Svg2Pdf | null;
+  rasterize: (svg: string) => Promise<PdfImage>;
+  orientation: PdfOrientation;
+  showChanges: boolean;
+  /** Step 1 continues the current page (default: every step starts a page). */
+  firstOnCurrentPage?: boolean;
+}
+
+/**
+ * The scenario's steps on `flow` (the section renderer the scenario PDF and the design report
+ * share): per step "Step i of n", name, description, drawing, changes, UML, Markdown text.
+ * Resolves the page number of each step.
+ */
+export async function renderScenarioSteps(flow: PdfFlow, scenario: ScenarioData, parts: StepParts[], ctx: ScenarioStepsContext): Promise<number[]> {
+  const doc = flow.doc;
+  const para = (text: string, style: Parameters<PdfFlow['paragraph']>[0][number]['style'], indent = 0): void => {
+    flow.paragraph([{ text, style }], { size: style.size, indent });
+  };
+  const stepPages: number[] = [];
+  for (const [index, step] of scenario.steps.entries()) {
+    const part = parts[index];
+    if (index > 0 || !ctx.firstOnCurrentPage) flow.newPage();
+    stepPages.push(doc.getNumberOfPages());
+    para(`Step ${index + 1} of ${scenario.steps.length}`, { size: 9, color: '#8a6d00', bold: true });
+    flow.space(1);
+    para(`${index + 1}. ${step.name}`, { size: 16, bold: true, color: '#1b1b1b' });
+    if (step.description) {
+      flow.space(1);
+      para(step.description, { size: 10, color: '#555555' });
+    }
+    flow.space(4);
+    doc.setDrawColor('#f9a825');
+    doc.setLineWidth(1.2);
+    doc.line(flow.left, flow.y, flow.right, flow.y);
+    flow.space(10);
+
+    // drawing
+    if (part.drawing) {
+      const img = part.drawing;
+      const maxH = flow.contentHeight * (ctx.orientation === 'landscape' ? 0.62 : 0.5);
+      const s = Math.min(flow.width / (img.width * PX), maxH / (img.height * PX), 2);
+      const w = img.width * PX * s;
+      const h = img.height * PX * s;
+      flow.ensure(h + 6);
+      const x = flow.left + (flow.width - w) / 2;
+      doc.addImage(img.dataUrl, 'PNG', x, flow.y, w, h, undefined, 'FAST');
+      doc.setDrawColor('#e3e3e3');
+      doc.setLineWidth(0.5);
+      doc.rect(x, flow.y, w, h, 'S');
+      flow.space(h + 10);
+    } else {
+      para(`The drawing could not be rendered${part.drawingError ? `: ${part.drawingError}` : '.'}`, { size: 10, italic: true, color: '#b71c1c' });
+      flow.space(6);
+    }
+
+    // changes
+    if (ctx.showChanges) renderChangesBlock(flow, index === 0 ? null : part.diff);
+
+    // UML
+    if (part.uml && part.uml.status !== 'empty') {
+      sectionHeading(flow, 'UML');
+      if (part.uml.status === 'ok') {
+        await drawUml(flow, part.uml.svg, ctx.svg2pdf, ctx.rasterize);
+      } else {
+        para(part.uml.message, { size: 9.5, italic: true, color: '#b71c1c' });
+        flow.paragraph([{ text: step.uml, style: { size: 8, mono: true, color: '#333333' } }], { size: 8, preserve: true });
+      }
+      flow.space(8);
+    }
+
+    // Markdown text
+    if (step.text.trim()) {
+      sectionHeading(flow, 'Text');
+      renderMarkdownBlocks(flow, sanitizeHtml(renderMarkdown(step.text)));
+    }
+  }
+  return stepPages;
+}
+
+export function sectionHeading(flow: PdfFlow, title: string): void {
   flow.ensure(40);
   flow.paragraph([{ text: title.toUpperCase(), style: { size: 8.5, bold: true, color: '#777777' } }], { size: 8.5 });
   flow.space(3);
@@ -416,7 +450,7 @@ function renderChangesBlock(flow: PdfFlow, diff: SnapshotDiff | null): void {
   flow.space(8);
 }
 
-async function drawUml(flow: PdfFlow, markup: string, svg2pdf: Svg2Pdf | null, rasterize: (svg: string) => Promise<PdfImage>): Promise<void> {
+export async function drawUml(flow: PdfFlow, markup: string, svg2pdf: Svg2Pdf | null, rasterize: (svg: string) => Promise<PdfImage>): Promise<void> {
   const fit = (width: number, height: number): { w: number; h: number } => {
     const s = Math.min(flow.width / (width * PX), flow.contentHeight / (height * PX), 1.4);
     return { w: width * PX * s, h: height * PX * s };

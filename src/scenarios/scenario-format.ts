@@ -5,8 +5,10 @@
  * Layout of a saved tab:
  *   <diagram id=main name=<tab> rdScenarios='{"v":1,"scenarios":[{id,name,description},...]}'> (main page)
  *   <diagram id=<step id> name="<Scenario> / <n>. <step>" rdScenarioId rdScenarioName [rdScenarioDescription]
- *            rdStepId rdStepName [rdStepDescription] [rdStepUml] [rdStepText]> <mxGraphModel/> </diagram>
- *            (one per step, in order; rdStepUml = PlantUML source, rdStepText = Markdown, both multi-line)
+ *            rdStepId rdStepName [rdStepDescription] [rdStepUml] [rdStepText] [rdStepRequirements]> <mxGraphModel/> </diagram>
+ *            (one per step, in order; rdStepUml = PlantUML source, rdStepText = Markdown, both multi-line;
+ *            rdStepRequirements = linked requirement IDs "REQ-1, REQ-2"; a scenario's own requirement IDs
+ *            are the `requirements` list of its rdScenarios entry)
  *   ...preserved pages of the opened file (extraPages)...
  *
  * draw.io keeps unknown `<diagram>` attributes: a page's DOM node is kept as `DiagramPage.node` and
@@ -18,7 +20,7 @@
  */
 import { xmlUtils } from '@maxgraph/core';
 import type { ScenarioData, ScenarioStepData } from './scenario-model';
-import { generateScenarioId, sanitizeScenarios } from './scenario-model';
+import { cleanRequirements, generateScenarioId, sanitizeScenarios } from './scenario-model';
 
 export const SCENARIO_INDEX_ATTR = 'rdScenarios';
 export const SCENARIO_ID_ATTR = 'rdScenarioId';
@@ -31,6 +33,8 @@ export const STEP_DESCRIPTION_ATTR = 'rdStepDescription';
 export const STEP_UML_ATTR = 'rdStepUml';
 /** Markdown text of the step (multi-line; `\n` written as `&#xa;`). */
 export const STEP_TEXT_ATTR = 'rdStepText';
+/** Linked requirement IDs of the step, comma-separated (test specification). */
+export const STEP_REQUIREMENTS_ATTR = 'rdStepRequirements';
 
 const INDEX_VERSION = 1;
 
@@ -45,7 +49,7 @@ export function scenarioIndexAttributes(scenarios: ScenarioData[]): Record<strin
   return {
     [SCENARIO_INDEX_ATTR]: JSON.stringify({
       v: INDEX_VERSION,
-      scenarios: scenarios.map((s) => ({ id: s.id, name: s.name, description: s.description })),
+      scenarios: scenarios.map((s) => ({ id: s.id, name: s.name, description: s.description, ...(s.requirements?.length ? { requirements: s.requirements } : {}) })),
     }),
   };
 }
@@ -85,6 +89,7 @@ export function buildScenarioPages(scenarios: ScenarioData[], usedIds: Set<strin
       if (step.description) diagram.setAttribute(STEP_DESCRIPTION_ATTR, step.description);
       if (step.uml) diagram.setAttribute(STEP_UML_ATTR, step.uml);
       if (step.text) diagram.setAttribute(STEP_TEXT_ATTR, step.text);
+      if (step.requirements?.length) diagram.setAttribute(STEP_REQUIREMENTS_ATTR, step.requirements.join(', '));
       diagram.appendChild(doc.importNode(model, true));
       modelDoc.childNodes.forEach((node) => {
         if (node.nodeType === Node.COMMENT_NODE) diagram.appendChild(doc.createComment(node.nodeValue ?? ''));
@@ -100,6 +105,7 @@ interface ScenarioHead {
   id: string;
   name: string;
   description: string;
+  requirements?: string[];
 }
 
 /** The scenario list of a main page's `rdScenarios` attribute; [] when missing or malformed. */
@@ -116,6 +122,7 @@ export function readScenarioIndex(mainPage: Element | null | undefined): Scenari
         id: s.id as string,
         name: typeof s.name === 'string' ? s.name : '',
         description: typeof s.description === 'string' ? s.description : '',
+        ...(Array.isArray(s.requirements) ? { requirements: cleanRequirements(s.requirements) } : {}),
       }));
   } catch {
     console.warn('[Scenarios] Ignoring a malformed scenario index on the main page');
@@ -165,6 +172,7 @@ export function assembleScenarios(mainPage: Element | null | undefined, stepPage
       xml,
       uml: page.getAttribute(STEP_UML_ATTR) ?? '',
       text: page.getAttribute(STEP_TEXT_ATTR) ?? '',
+      ...(page.hasAttribute(STEP_REQUIREMENTS_ATTR) ? { requirements: cleanRequirements(page.getAttribute(STEP_REQUIREMENTS_ATTR)) } : {}),
     };
     scenario.steps.push(step);
   }
