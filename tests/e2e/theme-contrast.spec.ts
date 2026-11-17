@@ -739,7 +739,7 @@ async function auditFeatureSurfaces(page: Page, a: Auditor): Promise<void> {
   await openMenu(page, 'railway');
   await page.locator('.menu-dropdown[data-menu="railway"] [data-action="railwayRoute:ruleSettings"]').click();
   const rules = page.locator('[data-testid="rule-settings-dialog"]');
-  await expect(rules.locator('tr[data-rule]')).toHaveCount(17);
+  await expect(rules.locator('tr[data-rule]')).toHaveCount(19);
   await a.check('Rule settings dialog', '.rd-route-dialog-overlay');
   await a.shot('rule-settings');
   await page.keyboard.press('Escape');

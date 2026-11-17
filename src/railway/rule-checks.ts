@@ -21,6 +21,8 @@ import type { Topology, TopoLocation } from './topology';
 import { buildTopology, directionAt, forwardIsNominal, locateObject, passage } from './topology';
 import type { Issue, RailObject } from './validation';
 import { checkEtcsRules } from './etcs/etcs-checks';
+import { readAttr } from './object-data';
+import { indicationDistance, stopDistance } from './speed-profile/braking-core';
 
 export interface RuleNote {
   rule: RuleSetId;
@@ -414,6 +416,63 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
         const o = objects.find((x) => x.cellId === cellId);
         if (o) push('points-detection', o, `Points ${o.id || `(cell ${o.cellId})`} lie in no track section and have no detection point on their legs`, 'trackId');
       }
+    }
+  }
+
+  // ---- braking model (speed-profile/braking-core.ts; both off by default)
+  const overlapBraking = enabled('overlap-braking');
+  const indication = enabled('indication-before-signal');
+  if ((overlapBraking || indication) && objects.some((o) => o.kind.id === 'route')) {
+    const find = (kind: string, id: string): RailObject | undefined => (id ? objects.find((o) => o.kind.id === kind && upper(o.id) === upper(id)) : undefined);
+    const speedOf = (o: RailObject | undefined): number | null => {
+      for (const attr of ['rdSpeedLimit', 'rdVmax']) {
+        const v = o ? parseNumber(readAttr(o.cell, attr), 'number') : null;
+        if (v !== null && v > 0) return v;
+      }
+      return null;
+    };
+    const blockSpeed = (id: string): number | null => speedOf(find('trackSection', id) ?? find('track', id));
+    const noSpeed: Record<string, string[]> = { o: [], i: [] };
+    const noScale: Record<string, string[]> = { o: [], i: [] };
+    for (const r of il().routes) {
+      const route = objects.find((o) => o.cellId === r.cellId)!;
+      const entry = find('signal', r.entry);
+      const exit = find('signal', r.exit);
+      if (!r.pathFound || !exit) continue;
+      const trackSpeed = (sig: RailObject): number | null => speedOf(find('track', sig.values.trackId ?? ''));
+      if (overlapBraking && r.overlap.length > 0) {
+        const last = r.sections[r.sections.length - 1];
+        const v = Number(overlapBraking.params.speed) || (last ? blockSpeed(last) : null) || trackSpeed(exit);
+        const need = v ? stopDistance(v, Number(overlapBraking.params.decel), Number(overlapBraking.params.reaction)) : null;
+        if (!v) noSpeed.o.push(r.id);
+        else if (r.overlapMetres === null) noScale.o.push(r.id);
+        else if (need !== null && r.overlapMetres < need - 1e-6) {
+          push('overlap-braking', route, `Overlap of route ${r.id} is ${fmt(r.overlapMetres)} beyond ${r.exit}; a train passing it at ${v} km/h needs ${fmt(need)} to stop (simplified braking model)`, 'overlap', [exit]);
+        }
+      }
+      if (indication && entry && isMainSignal(entry) && isMainSignal(exit)) {
+        const speeds = r.sections.map(blockSpeed).filter((x): x is number => x !== null);
+        const v = Number(indication.params.speed) || (speeds.length > 0 ? Math.max(...speeds) : trackSpeed(entry));
+        const start = signals(isMainSignal).find((x) => x.o === entry);
+        if (!v) noSpeed.i.push(r.id);
+        else if (start) {
+          const ends = walk(topo(), on(), start, start.forward, (h) => h.o === exit).filter((b) => b.end?.o === exit).map((b) => metresOf(b.end!, entry));
+          const length = ends.some((m) => m === null) || ends.length === 0 ? null : Math.min(...(ends as number[]));
+          const need = indicationDistance(v, Number(indication.params.decel), Number(indication.params.tBs), Number(indication.params.tDriver));
+          if (length === null) noScale.i.push(r.id);
+          else if (need !== null && need > length + 1e-6) {
+            push('indication-before-signal', route, `Indication point for the EoA at ${r.exit} (${v} km/h) lies ${fmt(need)} before it, ${fmt(need - length)} before the previous signal ${r.entry} (simplified braking model)`, 'entrySignal', [entry, exit]);
+          }
+        }
+      }
+    }
+    if (overlapBraking) {
+      noteSkipped('overlap-braking', noSpeed.o, 'no speed limit (rdSpeedLimit) at the exit signal: set it or the rule\'s speed');
+      noteSkipped('overlap-braking', noScale.o, NO_SCALE);
+    }
+    if (indication) {
+      noteSkipped('indication-before-signal', noSpeed.i, 'no speed limit (rdSpeedLimit) on the route: set it or the rule\'s speed');
+      noteSkipped('indication-before-signal', noScale.i, NO_SCALE);
     }
   }
 

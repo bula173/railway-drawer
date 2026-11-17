@@ -1,0 +1,220 @@
+/* Railway > Speed Profile… (speed-profile-dialog.ts, lazy). Theme tokens only (variables.css). */
+.rd-sp-dialog {
+  width: min(1120px, calc(100vw - 32px));
+}
+
+.rd-sp-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rd-sp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.rd-sp-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rd-sp-field[hidden] {
+  display: none;
+}
+
+.rd-sp-field-label,
+.rd-sp-or {
+  color: var(--rd-text);
+}
+
+.rd-sp-unit {
+  color: var(--rd-text-muted);
+}
+
+.rd-sp-input {
+  padding: 2px 4px;
+  border: 1px solid var(--rd-input-border);
+  border-radius: 3px;
+  background: var(--rd-input-bg);
+  color: var(--rd-input-text);
+  font: inherit;
+}
+
+.rd-sp-routes {
+  width: 14em;
+}
+
+.rd-sp-num {
+  width: 5em;
+}
+
+.rd-sp-error:empty {
+  display: none;
+}
+
+.rd-sp-chart-wrap {
+  border: 1px solid var(--rd-border);
+  border-radius: 4px;
+  background: var(--rd-surface);
+  overflow-x: auto;
+}
+
+.rd-sp-chart {
+  display: block;
+  width: 100%;
+  min-width: 640px;
+  height: auto;
+  color: var(--rd-text);
+  font-family: system-ui, sans-serif;
+}
+
+.rd-sp-bg {
+  fill: var(--rd-surface);
+}
+
+.rd-sp-title {
+  fill: var(--rd-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rd-sp-tick,
+.rd-sp-axis-label,
+.rd-sp-legend-label {
+  fill: var(--rd-text-muted);
+  font-size: 11px;
+}
+
+.rd-sp-legend-label {
+  fill: var(--rd-text);
+}
+
+.rd-sp-ssp-label {
+  fill: var(--rd-text);
+  font-weight: 600;
+}
+
+.rd-sp-gridline {
+  stroke: var(--rd-divider);
+  stroke-width: 1;
+}
+
+.rd-sp-axis {
+  stroke: var(--rd-text-muted);
+  stroke-width: 1;
+}
+
+.rd-sp-vmax {
+  stroke: var(--rd-text-subtle);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 4;
+}
+
+.rd-sp-ssp-step {
+  stroke: var(--rd-text);
+  stroke-width: 3;
+}
+
+.rd-sp-ssp-etcs {
+  stroke: var(--rd-accent);
+}
+
+.rd-sp-curve {
+  fill: none;
+  stroke-width: 2;
+}
+
+.rd-sp-curve-ebd {
+  stroke: var(--rd-danger);
+  stroke-dasharray: 6 3;
+}
+
+.rd-sp-curve-ebi {
+  stroke: var(--rd-danger);
+}
+
+.rd-sp-curve-sbd {
+  stroke: var(--rd-warning);
+  stroke-dasharray: 6 3;
+}
+
+.rd-sp-curve-sbi {
+  stroke: var(--rd-warning);
+}
+
+.rd-sp-curve-permitted {
+  stroke: var(--rd-success);
+}
+
+.rd-sp-curve-indication {
+  stroke: var(--rd-info);
+  stroke-dasharray: 2 3;
+}
+
+.rd-sp-grad-up {
+  fill: var(--rd-warning-bg);
+  stroke: var(--rd-warning);
+}
+
+.rd-sp-grad-down {
+  fill: var(--rd-info-bg);
+  stroke: var(--rd-info);
+}
+
+.rd-sp-marker-line {
+  stroke: var(--rd-text-subtle);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.rd-sp-marker-label {
+  fill: var(--rd-text);
+  font-size: 11px;
+}
+
+.rd-sp-marker[data-kind="eoa"] .rd-sp-marker-line,
+.rd-sp-marker[data-kind="svl"] .rd-sp-marker-line {
+  stroke: var(--rd-danger);
+  stroke-width: 1.5;
+  stroke-dasharray: none;
+}
+
+.rd-sp-marker[data-kind="baliseGroup"] .rd-sp-marker-line {
+  stroke: var(--rd-scenario);
+}
+
+.rd-sp-marker[data-kind="points"] .rd-sp-marker-line {
+  stroke: var(--rd-route);
+}
+
+.rd-sp-warnings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rd-sp-warnings:empty {
+  display: none;
+}
+
+.rd-sp-warning {
+  margin: 2px 0;
+  padding: 4px 8px;
+  border-left: 3px solid var(--rd-warning-solid);
+  background: var(--rd-warning-bg);
+  color: var(--rd-text);
+}
+
+.rd-sp-data-warning {
+  border-left-color: var(--rd-info);
+  background: var(--rd-info-bg);
+}
+
+.rd-sp-keys th {
+  text-align: left;
+  font-weight: 600;
+}

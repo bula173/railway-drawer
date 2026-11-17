@@ -30,7 +30,9 @@ export type RuleSetId =
   | 'etcs-duplicate-nid-bg'
   | 'etcs-packet-direction'
   | 'etcs-tsr-revocation'
-  | 'etcs-packet-invalid';
+  | 'etcs-packet-invalid'
+  | 'overlap-braking'
+  | 'indication-before-signal';
 
 export interface Bi {
   en: string;
@@ -41,7 +43,7 @@ export interface RuleParamDef {
   key: string;
   label: Bi;
   /** 'm' for distances; '' for options. */
-  unit: 'm' | '';
+  unit: 'm' | 'km/h' | 'm/s²' | 's' | '';
   default: number | string;
   min?: number;
   max?: number;
@@ -59,6 +61,8 @@ export interface RuleDef {
 }
 
 const metres = (key: string, en: string, pl: string, value: number, max = 10000): RuleParamDef => ({ key, label: { en, pl }, unit: 'm', default: value, min: 0, max });
+const num = (key: string, en: string, pl: string, unit: RuleParamDef['unit'], value: number, min: number, max: number): RuleParamDef => ({ key, label: { en, pl }, unit, default: value, min, max });
+const SPEED_PARAM = num('speed', 'speed (0 = line speed)', 'prędkość (0 = szlakowa)', 'km/h', 0, 0, 500);
 
 export const RULE_DEFS: readonly RuleDef[] = [
   {
@@ -243,6 +247,28 @@ export const RULE_DEFS: readonly RuleDef[] = [
     },
     severity: 'error',
     params: [],
+  },
+  {
+    id: 'overlap-braking',
+    label: { en: 'Overlap too short for line speed', pl: 'Zakładka za krótka dla prędkości' },
+    help: {
+      en: 'Simplified braking model (not SUBSET-026): the overlap is at least the stopping distance of a train passing the exit signal at the speed (0 = line speed rdSpeedLimit there): reaction time at constant speed + v²/2a, level track.',
+      pl: 'Uproszczony model hamowania (nie SUBSET-026): zakładka nie krótsza niż droga zatrzymania pociągu mijającego semafor końcowy z prędkością (0 = szlakowa rdSpeedLimit): czas reakcji + v²/2a, tor poziomy.',
+    },
+    severity: 'warning',
+    enabledByDefault: false,
+    params: [SPEED_PARAM, num('decel', 'deceleration', 'opóźnienie', 'm/s²', 0.7, 0.1, 3), num('reaction', 'reaction time', 'czas reakcji', 's', 3, 0, 60)],
+  },
+  {
+    id: 'indication-before-signal',
+    label: { en: 'Indication point before the previous signal', pl: 'Punkt wskazania przed poprzednim semaforem' },
+    help: {
+      en: 'Simplified ETCS-like model (not SUBSET-026): the indication point for the EoA at the exit signal of a route (service brake, T_bs, T_driver, T_indication) lies after its entry signal at the speed (0 = highest line speed of the route).',
+      pl: 'Uproszczony model ETCS (nie SUBSET-026): punkt wskazania dla EoA na semaforze końcowym (hamulec służbowy, T_bs, T_driver, T_indication) leży za semaforem początkowym przebiegu przy prędkości (0 = najwyższa szlakowa przebiegu).',
+    },
+    severity: 'warning',
+    enabledByDefault: false,
+    params: [SPEED_PARAM, num('decel', 'service deceleration', 'opóźnienie służbowe', 'm/s²', 0.5, 0.1, 3), num('tBs', 'T_bs', 'T_bs', 's', 3, 0, 60), num('tDriver', 'T_driver', 'T_driver', 's', 4, 0, 30)],
   },
 ];
 
