@@ -112,6 +112,7 @@ export function checkEtcsRules(objects: RailObject[], settings: RuleSettings, to
   // ---- linking distance vs the drawing
   if (enabled('etcs-linking-distance')) {
     const skipped: string[] = [];
+    const skippedCells = new Set<string>();
     for (const g of dataGroups) {
       for (const p of g.data?.packets ?? []) {
         if (p.nid !== 5) continue;
@@ -120,6 +121,7 @@ export function checkEtcsRules(objects: RailObject[], settings: RuleSettings, to
         const entries: EtcsBlock[] = [p.vars, ...(Array.isArray(p.vars.links) ? (p.vars.links as EtcsBlock[]) : [])];
         if (travelForward(env, g, qDir) === null) {
           skipped.push(name(g.o));
+          skippedCells.add(g.o.cellId);
           continue;
         }
         const ahead = lookAheadAll(env, g, qDir);
@@ -139,6 +141,7 @@ export function checkEtcsRules(objects: RailObject[], settings: RuleSettings, to
           fromIndex += at + 1;
           if (target.metres === null) {
             skipped.push(name(g.o));
+            skippedCells.add(g.o.cellId);
             break;
           }
           if (Math.abs(target.metres - storedM) > settingsTolerance + 1e-6) {
@@ -155,7 +158,7 @@ export function checkEtcsRules(objects: RailObject[], settings: RuleSettings, to
       }
     }
     if (skipped.length > 0) {
-      notes.push({ rule: 'etcs-linking-distance', message: `${label('etcs-linking-distance')}: skipped for ${[...new Set(skipped)].join(', ')} (no metres along the drawing or the group has no direction / track)` });
+      notes.push({ rule: 'etcs-linking-distance', message: `${label('etcs-linking-distance')}: skipped for ${[...new Set(skipped)].join(', ')} (no metres along the drawing or the group has no direction / track)`, cellIds: [...skippedCells] });
     }
   }
 
