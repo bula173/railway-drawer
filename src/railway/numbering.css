@@ -1,0 +1,97 @@
+/*
+  Railway > Renumber Objects… (lazy chunk numbering-dialog.ts). Chrome colours: --rd-* theme
+  tokens only (styles/variables.css); builds on the route dialog / rule settings styles.
+*/
+
+.rd-nb-dialog {
+  width: min(1100px, calc(100vw - 32px));
+}
+
+.rd-nb-general,
+.rd-nb-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+
+.rd-nb-presets {
+  gap: 6px;
+}
+
+.rd-nb-field,
+.rd-nb-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rd-nb-input {
+  padding: 2px 4px;
+  border: 1px solid var(--rd-input-border);
+  border-radius: 3px;
+  background: var(--rd-input-bg);
+  color: var(--rd-input-text);
+  font: inherit;
+}
+
+.rd-nb-input:disabled {
+  opacity: 0.6;
+}
+
+.rd-nb-kinds td {
+  white-space: nowrap;
+}
+
+.rd-nb-sides {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 4px;
+  color: var(--rd-text-muted);
+}
+
+.rd-nb-summary {
+  margin: 12px 0 4px;
+  font-weight: 600;
+}
+
+.rd-nb-summary-conflict {
+  color: var(--rd-danger);
+}
+
+.rd-nb-notes {
+  margin: 0 0 6px;
+  padding-left: 18px;
+  color: var(--rd-text-muted);
+}
+
+.rd-nb-preview-wrap {
+  max-height: 260px;
+  overflow: auto;
+}
+
+.rd-nb-preview .rd-nb-new {
+  font-weight: 600;
+}
+
+.rd-nb-preview tr.rd-nb-same,
+.rd-nb-preview tr.rd-nb-kept {
+  color: var(--rd-text-muted);
+}
+
+.rd-nb-preview tr.rd-nb-conflict td {
+  background: var(--rd-danger-bg);
+  color: var(--rd-text);
+}
+
+.rd-nb-preview tr.rd-nb-conflict .rd-nb-status {
+  color: var(--rd-danger);
+  font-weight: 600;
+}
+
+.rd-nb-apply:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}

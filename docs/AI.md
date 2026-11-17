@@ -47,6 +47,7 @@ step** per call, compact JSON result + a one-line summary for the visible log.
 | `describe_template` | One template as a Railway Script generated from its drawing (ids, kinds, tracks, km) + ids by kind + its other labels, to plan edits. |
 | `insert_template` | `mode: newTab` (default where tabs exist: opens it as a new, now active, tab; ids unchanged) or `intoTab` (one undo step, at `at` or the view centre; taken ids renumbered, returned as `renamed` template id → new id). Returns the object ids by kind. |
 | `check_drawing` | The railway data checks (Checks panel), incl. the configurable rule checks of the diagram (Railway > Rule Settings…). |
+| `renumber_objects` | Automatic numbering (Railway > Renumber Objects…): conventions per kind (templates `S{n}`, `{side}{n}`, `W{n}`, `TC{n}`, ..., start, step, prefix/suffix, station prefix, PKP direction parity), order by km or x; references follow; one undo step; `dryRun` returns the plan. |
 | `get_interlocking_table` | The interlocking table of the drawn routes (points + facing/trailing, sections, overlap, flank protection, conflicting routes with codes, entry signal aspect); `lang: pl` = PKP-style Polish text. |
 | `get_route_conflicts` | Conflicting route pairs with reason codes (S/O/P/F/D) and details, plus the conflict matrix. |
 | `get_balise_data` | ETCS data of the balise groups: all groups (NID_C / NID_BG / balises / orientation / packet numbers) or one group (header, packets with physical values, telegram bits, problems). |

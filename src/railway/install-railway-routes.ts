@@ -37,6 +37,7 @@ export type RouteCommand =
   | 'conflictTable'
   | 'conflictMatrix'
   | 'ruleSettings'
+  | 'renumber'
   | 'updateRoutes'
   | 'recalcKm'
   | 'toggleSnap'
@@ -208,6 +209,16 @@ export function installRailwayRoutes(tabManager: TabManager, notify: RailwayNoti
           .then(({ openRuleSettingsDialog }) => openRuleSettingsDialog({ model: graph.getDataModel(), notify }))
           .catch((error: unknown) => {
             console.error('[Railway] rule settings could not be loaded', error);
+          });
+        break;
+      }
+      case 'renumber': {
+        if (!graph) break;
+        // Railway > Renumber Objects…: a separate chunk, loaded on first use (numbering-dialog.ts)
+        import('./numbering-dialog')
+          .then(({ openNumberingDialog }) => openNumberingDialog({ model: graph.getDataModel(), selection: graph.getSelectionCells(), notify }))
+          .catch((error: unknown) => {
+            if (reportLoadFailure('error', 'Railway', 'renumber dialog could not be loaded', error)) notify.error('Could not open Renumber Objects');
           });
         break;
       }
