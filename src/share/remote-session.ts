@@ -27,7 +27,20 @@ import type {
   StorageProvider,
   StorageProviderDescriptor,
 } from './providers/types';
-import { askConfirm, askSaveConflict, askSaveOptions, askSignIn, browseRemote, shareLinkDialog, showResultLink } from './ui/remote-dialogs';
+// The dialogs are a separate chunk, loaded on the first remote dialog (user-triggered)
+type RemoteDialogs = typeof import('./ui/remote-dialogs');
+const dialogs = (): Promise<RemoteDialogs> => import('./ui/remote-dialogs');
+const lazyDialog =
+  <K extends keyof RemoteDialogs>(name: K) =>
+  (...args: Parameters<Extract<RemoteDialogs[K], (...a: never[]) => unknown>>): ReturnType<Extract<RemoteDialogs[K], (...a: never[]) => unknown>> =>
+    dialogs().then((m) => (m[name] as (...a: unknown[]) => unknown)(...args)) as ReturnType<Extract<RemoteDialogs[K], (...a: never[]) => unknown>>;
+const browseRemote = lazyDialog('browseRemote');
+const askSaveConflict = lazyDialog('askSaveConflict');
+const shareLinkDialog = lazyDialog('shareLinkDialog');
+const askSaveOptions = lazyDialog('askSaveOptions');
+const showResultLink = lazyDialog('showResultLink');
+const askSignIn = lazyDialog('askSignIn');
+const askConfirm = lazyDialog('askConfirm');
 import { contentFingerprint, parseRemoteBinding, serializeRemoteBinding } from './remote-binding';
 import type { PersistedRemoteBinding } from './remote-binding';
 import type { BrowseOptions, BrowseResult, ConflictChoice } from './ui/remote-dialogs';
