@@ -298,7 +298,11 @@ export function companionCells(graph: Graph, cells: Cell[]): Cell[] {
 /**
  * The rest of "press to move" (installed by the tab's ConnectionHandler, after the draw.io
  * handles):
- * - Shift+click toggles the selection like Ctrl/Cmd+click (draw.io isToggleEvent);
+ * - Shift+click toggles the selection like Ctrl/Cmd+click (draw.io isToggleEvent; Cmd by the
+ *   platform, not the user agent);
+ * - Ctrl/Cmd+drag clones (draw.io Graph.isCloneEvent; maxGraph: Ctrl only), also from an unselected
+ *   shape (it joins the dragged cells); Ctrl/Cmd+resize keeps
+ *   the centre (draw.io vertex handler isCenteredEvent), Shift+resize the aspect (maxGraph);
  * - companion cells move with balise groups and tracks (companionCells);
  * - small shapes (under SMALL_SHAPE_PX on screen) and railway symbols only get the bottom-right
  *   sizer, placed outside small shapes (maxGraph manageSizers padding), so a press on their body
@@ -322,19 +326,33 @@ export function installPressToMove(graph: Graph): void {
     }
     return origClick(me);
   };
-  const origToggle = graph.isToggleEvent.bind(graph);
-  graph.isToggleEvent = (evt: MouseEvent): boolean => origToggle(evt) || (!!evt && evt.shiftKey);
+  // Shift, Cmd, or Ctrl except on a Mac (where Ctrl+click is the context menu). maxGraph decides
+  // between Cmd and Ctrl from the user agent, which need not name the platform
+  const mac = /Mac/i.test(navigator.platform);
+  graph.isToggleEvent = (evt: MouseEvent): boolean => !!evt && (evt.shiftKey || evt.metaKey || (evt.ctrlKey && !mac));
+  graph.isCloneEvent = (evt: MouseEvent): boolean => !!evt && (evt.ctrlKey || evt.metaKey);
 
   const selection = graph.getPlugin('SelectionHandler') as SelectionHandler | undefined;
   if (selection) {
     const origCells = selection.getCells.bind(selection);
-    selection.getCells = (initial: Cell): Cell[] => companionCells(graph, origCells(initial));
+    // a toggle press (Ctrl/Cmd/Shift) on an unselected cell delays its selection to the release
+    // (a click toggles it); a drag from there takes it along with the selection, so Ctrl/Cmd+drag
+    // on an unselected shape clones it (draw.io) instead of the other selected cells only
+    selection.getCells = (initial: Cell): Cell[] => {
+      const cells = origCells(initial);
+      if (selection.delayedSelection && initial && !graph.isCellSelected(initial) && graph.isCellMovable(initial) && !cells.includes(initial)) cells.push(initial);
+      return companionCells(graph, cells);
+    };
   }
 
   const baseVertex = graph.createVertexHandler.bind(graph);
   graph.createVertexHandler = ((state: CellState) => {
     const h = baseVertex(state) as VertexHandler;
     h.manageSizers = true;
+    h.isCenteredEvent = (_s: CellState, me: InternalMouseEvent): boolean => {
+      const evt = me.getEvent() as MouseEvent;
+      return !!evt && (evt.ctrlKey || evt.metaKey);
+    };
     const origRedraw = h.redrawHandles.bind(h);
     h.redrawHandles = (): void => {
       origRedraw();
