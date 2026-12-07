@@ -8,7 +8,8 @@
  *        canvas scrolls beyond the content on every side; the grid covers a far scrolled area and
  *        follows the zoom; hover arrows and the km ruler stay on their shapes when scrolled and
  *        zoomed; the State Legend stays fixed in the view above the scrollbar; dragging near the
- *        edge autoscrolls; a drag on the empty background, Space+drag and middle-drag pan, Shift+drag
+ *        edge autoscrolls; right-drag (also over a shape), Space+drag and middle-drag pan, a right
+ *        click opens the context menu; a plain drag on the background (Shift / Ctrl/Cmd+drag adds)
  *        draws the rubber band, a click on the background clears the selection; a tab keeps its
  *        scroll position across a tab switch.
  *
@@ -470,48 +471,88 @@ test.describe('scrolling canvas (real input)', () => {
     expect(viewOrigin(await view(page)).y).toBeGreaterThan(viewOrigin(v1).y + 50);
   });
 
-  test('a drag on the empty background pans; Shift+drag draws the rubber band; a click clears the selection', async ({ page }) => {
+  test('a right-drag pans (also over a shape); a plain drag on the background draws the rubber band; a click clears the selection', async ({ page }) => {
     await freshApp(page);
     await loadModel(page, MODEL_XML);
     const cells = () => inTab<string>(page, 'return JSON.stringify(["A", "B", "C"].map((id) => graph.getDataModel().getCell(id).getGeometry()).map((g) => [g.x, g.y]));');
     const selected = () => inTab<string[]>(page, 'return graph.getSelectionCells().map((c) => c.id).sort();');
+    const canvas = page.locator('#graph-container > .rd-graph-canvas:visible');
+    const menu = page.locator('#context-menu:visible');
     const geos = await cells();
     await inTab(page, "graph.setSelectionCell(graph.getDataModel().getCell('B'));");
     const v0 = await view(page);
     // honest cursor: default on the background, grabbing only while panning
-    expect(await page.locator('#graph-container > .rd-graph-canvas:visible').evaluate((el) => getComputedStyle(el).cursor)).toBe('default');
+    expect(await canvas.evaluate((el) => getComputedStyle(el).cursor)).toBe('default');
 
-    // plain drag on an empty spot (between A and B): the canvas follows the pointer
-    const p = toPage(v0, 500, 300);
-    await page.mouse.move(p.x, p.y);
-    await page.mouse.down();
-    await page.mouse.move(p.x - 90, p.y - 40, { steps: 4 });
-    expect(await page.locator('#graph-container > .rd-graph-canvas:visible').evaluate((el) => el.classList.contains('rd-panning'))).toBe(true);
-    expect(await page.locator('#graph-container > .rd-graph-canvas:visible').evaluate((el) => getComputedStyle(el).cursor)).toBe('grabbing');
-    await page.mouse.move(p.x - 180, p.y - 70, { steps: 4 });
-    await page.mouse.up();
-    const v1 = await view(page);
-    expect(Math.abs(v1.scrollLeft - (v0.scrollLeft + 180))).toBeLessThanOrEqual(2);
-    expect(Math.abs(v1.scrollTop - (v0.scrollTop + 70))).toBeLessThanOrEqual(2);
+    // a right-drag starting on a shape pans (the shape neither moves nor gets selected, no menu)
+    const a0 = await cellBox(page, 'A');
+    await page.mouse.move(a0.x + a0.width / 2, a0.y + a0.height / 2);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(a0.x + a0.width / 2 - 60, a0.y + a0.height / 2, { steps: 4 });
+    await page.mouse.up({ button: 'right' });
+    const v0b = await view(page);
+    expect(Math.abs(v0b.scrollLeft - (v0.scrollLeft + 60))).toBeLessThanOrEqual(2);
     expect(await cells()).toBe(geos);
     expect(await selected()).toEqual(['B']);
-    expect(await page.locator('.mxRubberband').count()).toBe(0);
-    // a purely horizontal pan does not end in a click either
-    const q = toPage(v1, 500, 300);
-    await page.mouse.move(q.x, q.y);
-    await page.mouse.down();
-    await page.mouse.move(q.x + 60, q.y, { steps: 4 });
-    await page.mouse.up();
-    expect(await selected()).toEqual(['B']);
+    await expect(menu).toHaveCount(0);
 
-    // Shift+drag around A and B selects them (rubber band); nothing scrolls. At 50 % with the graph
-    // origin at the view's top-left corner, so that both corners of the band are inside the view
+    // right-drag on an empty spot (between A and B): the canvas follows the pointer, no context menu
+    const p = toPage(v0b, 500, 300);
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(p.x - 90, p.y - 40, { steps: 4 });
+    expect(await canvas.evaluate((el) => el.classList.contains('rd-panning'))).toBe(true);
+    expect(await canvas.evaluate((el) => getComputedStyle(el).cursor)).toBe('grabbing');
+    await page.mouse.move(p.x - 180, p.y - 70, { steps: 4 });
+    await page.mouse.up({ button: 'right' });
+    const v1b = await view(page);
+    expect(Math.abs(v1b.scrollLeft - (v0b.scrollLeft + 180))).toBeLessThanOrEqual(2);
+    expect(Math.abs(v1b.scrollTop - (v0b.scrollTop + 70))).toBeLessThanOrEqual(2);
+    expect(await cells()).toBe(geos);
+    expect(await selected()).toEqual(['B']);
+    expect(await page.locator('.mxRubberband:visible').count()).toBe(0);
+    await expect(menu).toHaveCount(0);
+    // a right click without a move opens the context menu (on the release)
+    const r = toPage(v1b, 500, 300);
+    await page.mouse.click(r.x, r.y, { button: 'right' });
+    await expect(menu).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+
+    // a plain drag on an empty spot draws the rubber band around A and B and selects them (like
+    // draw.io); nothing scrolls, nothing moves. At 50 % with the graph origin at the view's top-left
+    // corner, so that both corners of the band are inside the view
     await inTab(page, 'graph.clearSelection(); graph.zoomTo(0.5);');
     const vz = await view(page);
     await setScroll(page, Math.round(vz.tx * vz.scale), Math.round(vz.ty * vz.scale));
     const v2 = await view(page);
     const from = toPage(v2, 40, 40);
     const to = toPage(v2, 1060, 660);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 3 });
+    expect(await page.locator('.mxRubberband:visible').count()).toBe(1);
+    expect(await canvas.evaluate((el) => el.classList.contains('rd-panning'))).toBe(false);
+    await page.mouse.move(to.x, to.y, { steps: 3 });
+    await page.mouse.up();
+    expect(await selected()).toEqual(['A', 'B']);
+    expect(await cells()).toBe(geos);
+    const v2b = await view(page);
+    expect([v2b.scrollLeft, v2b.scrollTop]).toEqual([v2.scrollLeft, v2.scrollTop]);
+
+    // Ctrl/Cmd+drag around C adds it to the selection
+    const cFrom = toPage(v2, 1460, 860);
+    const cTo = toPage(v2, 1660, 1000);
+    await page.mouse.move(cFrom.x, cFrom.y);
+    await page.keyboard.down('ControlOrMeta');
+    await page.mouse.down();
+    await page.mouse.move(cTo.x, cTo.y, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.up('ControlOrMeta');
+    expect(await selected()).toEqual(['A', 'B', 'C']);
+
+    // Shift+drag around A and B selects them too (rubber band); nothing scrolls
+    await inTab(page, 'graph.clearSelection();');
     await page.mouse.move(from.x, from.y);
     await page.keyboard.down('Shift');
     await page.mouse.down();

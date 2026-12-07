@@ -140,6 +140,15 @@
   `tests/e2e/helpers/press-probe-lib.ts`; the full 5x5 grid at 100/200 % is `tests/e2e/helpers/press-probe.spec.ts`
   (`PRESS_PROBE=1 PRESS_PROBE_OUT=<file.md>`), drag smoothness `tests/e2e/helpers/drag-perf.spec.ts` (`DRAG_PERF=1`);
   both are skipped otherwise.
+- `tests/e2e/deselect.spec.ts` (any port, real `page.mouse` / keyboard, 1600x1100, light theme, 100 %): for a draw.io
+  rectangle, a text, an ERTMS signal group, a track and a template group a click on the empty canvas, Escape and a click
+  with 3 px jitter deselect; label editor (rectangle, text) and railway ID editor (signal, track): a click on the empty
+  canvas commits and keeps the edited cell selected, the second click deselects; Escape cancels the editor (selection
+  kept), the next Escape deselects; Ctrl/Cmd+Enter commits a label; editing then a click on another object selects it;
+  Properties / Data panel field + canvas click deselects, Escape blurs the field and a second Escape deselects; a click in
+  a draw.io group's gap selects the group; the scroll padding and the canvas edge deselect (also ending an edit first);
+  a pan drag (right button) keeps the selection and opens no menu; the > 10 cells selection box lets background clicks through. Each test prints its
+  scenario table. In CI.
 - `tests/e2e/print-sheets.spec.ts` (any port; `PRINT_SHEETS_SHOTS=<dir>` keeps the screenshots and the PDF): File >
   Page Setup… A3 landscape + Title Block… + Revisions… (Polish text) -> the sheet border overlay (format, title block
   fields, sheet 1 z 1, frame) on the canvas; View > Pages… adds a page; View > Insert Sheet Reference… markers on both
@@ -155,9 +164,15 @@
   clickable (also at 400 %); grid lines (pixel checks) in all four far corners at 400 %, at 200 %, after enlarging the
   window and after Fit, scrollbar thumb/track pixels (light, dark); hover arrows and the km ruler stay on their shapes
   after zoom + scroll; the State Legend stays fixed above the scrollbar; dragging a shape / Shift+drag rubber band at the
-  edge autoscrolls; a drag on the empty background pans (no selection change, nothing moves, also purely horizontal),
-  Shift+drag rubber-bands, a click on the background clears the selection, a press on a shape still moves it;
-  Space+drag and middle-drag pan; a tab keeps zoom and scroll across a tab switch.
+  edge autoscrolls; a right-drag pans (no selection change, nothing moves, no context menu, also starting on a shape),
+  a right click opens the context menu; a plain drag on the background draws the rubber band (selects A and B, no
+  scroll), Ctrl/Cmd+drag adds, Shift+drag too, a click on the background clears the selection, a press on a shape still
+  moves it; Space+drag and middle-drag pan; a tab keeps zoom and scroll across a tab switch.
+- `tests/e2e/drawio-mechanics.spec.ts` (any port, real input): the draw.io mechanics of docs/architecture/interaction.md
+  — rubber band (plain, Shift adds, Alt over a shape), right-drag pan + right-click menu, Space pan, Alt / Ctrl+wheel
+  zoom, wheel scroll; Shift / Ctrl+click toggle, group then child, Ctrl/Cmd+Shift+U ungroup, Ctrl/Cmd+drag clone;
+  Enter / F2 edit (Space does not), arrows move, Ctrl/Cmd(+Shift)+arrows resize (one undo step), Ctrl/Cmd+Enter
+  duplicate, Ctrl/Cmd+Shift+G grid, Ctrl/Cmd+Shift+H fit. In CI.
 - `tests/e2e/object-states.spec.ts` (any port, real right-clicks; layout with sections TC1-TC3, points W1, lamp-group
   signal S1, route R1 via `tab.document.load`): TC2 State ▸ Occupied -> rendered stroke red, File > Save has
   `rdState="occupied"` + `rdBaseStyle` + `strokeColor=#ff0000`, radio check, Reset State restores, one Ctrl+Z step each;
@@ -183,6 +198,12 @@
   confirm mode card -> Discard undoes and the next request's tool_result says so; "Create pairing code" (URL `/mcp?pair=rdp1.…`,
   Claude Code command, kept over a reload in sessionStorage `rd.ai.pairing`, Disconnect); local bridge round trip
   (`tools/mcp-local/src/bridge-server.ts` started in the test process, panel connects, relayed apply draws, wrong secret refused).
+- `tests/e2e/mcp-setup-script.spec.ts` (any port, offline): AI panel > Connect to AI assistant > Setup script (lazy chunk):
+  asks for a pairing code, then the script per OS / client (Windows `.ps1`, Linux `.sh`, macOS `.command`) holds
+  `<origin>/mcp` + the token; Claude Code only / Desktop only lines; Copy = clipboard text, Download = same text and file
+  name; New code regenerates, Disconnect hides it; local mode refuses a quoting path and accepts a clean one; Test connection
+  with a mocked 302 (Cloudflare Access) -> "blocked" warning, mocked Worker 401 `pairing_required` -> OK. theme-contrast
+  audits the block (remote with the Access warning, local with the path error) in both themes.
 - `tests/e2e/railway-script.spec.ts` (any port): Railway Script tab: a typed script (tracks, points, signals, route) is drawn
   by auto-apply ("Applied: 7 objects", `rdScript`, route on `rd-routes`), a text km edit moves the signal, a real mouse drag
   of the signal updates `at` in the text (comments/other lines kept), an enum error is listed at `13:col`, click selects it,

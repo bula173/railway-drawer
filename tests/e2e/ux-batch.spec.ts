@@ -76,7 +76,7 @@ test('menubar: WAI-ARIA roles, arrow keys, Home/End, Enter, Escape returns focus
   await expect(hint('delete')).toHaveText('Delete');
   await expect(hint('zoomIn')).toHaveText(/^(Ctrl\+\+|⌘\+)$/);
   await expect(hint('shortcuts')).toHaveText('F1');
-  await expect(page.locator('#context-menu [data-action="ungroup"] kbd')).toHaveText(/^(Ctrl\+Shift\+G|⇧⌘G)$/);
+  await expect(page.locator('#context-menu [data-action="ungroup"] kbd')).toHaveText(/^(Ctrl\+Shift\+U|⇧⌘U)$/);
 
   // Enter runs an item: Help > Keyboard Shortcuts
   await page.locator('.menu-item[data-menu="help"]').focus();
