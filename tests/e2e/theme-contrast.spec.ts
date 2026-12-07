@@ -1065,7 +1065,7 @@ test.describe('theme contrast', () => {
   }
 
   for (const theme of ['light', 'dark'] as const) {
-    test(`${theme} theme: Renumber Objects dialog and problem badges meet WCAG AA contrast`, async ({ page }) => {
+    test(`${theme} theme: Renumber Objects dialog, problem badges and smart suggestions meet WCAG AA contrast`, async ({ page }) => {
       const pageErrors: string[] = [];
       page.on('pageerror', (err) => pageErrors.push(err.message));
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -1074,7 +1074,7 @@ test.describe('theme contrast', () => {
       const a = new Auditor(page, theme);
       await auditNumberingAndProblems(page, a);
       await test.info().attach(`contrast-numbering-problems-${theme}.txt`, { body: a.report() || 'no offenders', contentType: 'text/plain' });
-      expect(a.surfaces).toHaveLength(2);
+      expect(a.surfaces).toHaveLength(3);
       expect(a.offenders, `contrast offenders:\n${a.report()}`).toEqual([]);
       expect(pageErrors).toEqual([]);
     });
