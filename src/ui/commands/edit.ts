@@ -175,6 +175,7 @@ export const editCommands: readonly Command[] = [
     run: (ctx) => {
       // hides the connection arrows and cancels a connection dragged from one (hover-arrows.ts)
       ctx.tab?.hoverArrowsController.escape();
+      ctx.tab?.smartSuggestions.hide();
       ctx.tab?.graph.clearSelection();
     },
   },

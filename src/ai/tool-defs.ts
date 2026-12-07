@@ -63,6 +63,8 @@ export type AiToolName =
   | 'export_scenario'
   | 'simulate_train_run'
   | 'get_speed_profile'
+  | 'suggest_next_objects'
+  | 'apply_suggestion'
   | 'set_title_block'
   | 'export_sheets';
 
@@ -821,6 +823,27 @@ export const AI_TOOLS: readonly AiToolDef[] = [
       curvePoints: { type: 'integer', minimum: 0, maximum: 200, description: 'Number of sampled curve points to return (default 0).' },
     }),
     mutating: false,
+  },
+  {
+    name: 'suggest_next_objects',
+    title: 'Suggest next objects',
+    description:
+      'The smart suggestions of the editor (the bar shown when hovering a railway object): what can be created next from a cell (signal: next signal / route from here / overlap / balise group in rear / marker board / TC joint; balise group: train before it, linked BG; train: MA curve with simplified braking curves, position confidence; points: protecting signal, route via, crossover partner; track section: occupy/free, axle counters at its ends) or at a km of a track (balise group, train, signal, TC joint, axle counter, points, km post, speed board, marker board, buffer stop at a free end, platform; side = the travel direction: below/nominal, above/reverse). Objects are placed by topology and km with standard symbol sizes, rd data and IDs from the diagram numbering conventions. Returns [{id, label, description, creates}]; apply one with apply_suggestion. Read-only. Example: {"cellId": "S1"} or {"trackId": "T1", "km": 1.25, "side": "below"}',
+    input_schema: obj({
+      cellId: str('Cell id or railway object id (e.g. "S1", "BG2", "TR1", "W1").', 80),
+      trackId: str('Track id (with km) for suggestions at a point of the track.', 80),
+      km: { type: 'number', description: 'km on the track (with trackId).' },
+      side: { type: 'string', enum: ['below', 'above'], description: 'With trackId + km: below = nominal direction (default), above = reverse.' },
+    }),
+    mutating: false,
+  },
+  {
+    name: 'apply_suggestion',
+    title: 'Apply suggestion',
+    description:
+      'Applies a suggestion id returned by suggest_next_objects on the current drawing (computed again: the same smart placement as the editor bar), as ONE undoable edit; returns the created / changed objects. Suggestions that open a dialog in the app are not applied (use get_speed_profile, simulate_train_run, set_balise_packets).',
+    input_schema: obj({ suggestionId: str('A suggestion id from suggest_next_objects, e.g. "next-signal:cell=12".', 200) }, ['suggestionId']),
+    mutating: true,
   },
   {
     name: 'set_title_block',

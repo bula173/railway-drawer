@@ -225,7 +225,7 @@ function maCurveBody(c: Ctx): SuggestionBody | null {
     .map((s) => at(s.s, ((s.v[id] ?? 0) / vTop) * CURVE_HEIGHT).p);
   const id = c.subject.id || c.subject.cellId;
   const g = new EdgeGroupXml({ rdMaCurve: id, rdEoa: plan.eoa, rdEoaM: String(Math.round(plan.eoaM)), rdSvlM: String(Math.round(plan.svlM)), ...(plan.route ? { rdRoute: plan.route.id } : {}) });
-  g.edge(curve('permitted', plan.eoaM), MA_STYLE.permitted, 'permitted');
+  g.edge(curve('permitted', plan.eoaM), MA_STYLE.permitted);
   g.edge(curve('ebi', plan.svlM), MA_STYLE.ebi);
   const mark = (m: number, label: string): void => {
     g.edge([at(m, 0).p, at(m, CURVE_HEIGHT * 0.6).p], MA_STYLE.marker, label);

@@ -20,6 +20,7 @@ import { GraphCommandService } from '../services/graph-command-service';
 import { TextEditorController } from './text-editor';
 
 import { HoverArrowsController } from './hover-arrows';
+import { SmartSuggestionsHover } from './smart-suggestions';
 import { ImageUploadController } from './image-upload';
 import { PasteImageController } from './paste-image';
 import { AlignmentController } from './alignment';
@@ -53,6 +54,8 @@ export interface TabData extends DiagramSession {
   textEditorController: TextEditorController;
   /** draw.io connection arrows around the hovered shape (hover-arrows.ts) */
   hoverArrowsController: HoverArrowsController;
+  /** Smart suggestions bar on a resting pointer over a railway object (smart-suggestions.ts) */
+  smartSuggestions: SmartSuggestionsHover;
 }
 
 /** TabData whose graph references are released (nulled) when the tab is destroyed. */
@@ -197,6 +200,8 @@ export class TabManager {
     // draw.io hover arrows (hover-arrows.ts): after ConnectionHandler, whose plugin it wraps; its
     // listeners are on the graph div and its own arrow elements.
     const hoverArrowsController = new HoverArrowsController(graph);
+    // smart suggestions: a tiny pointer-rest watcher; the bar itself is a lazy chunk
+    const smartSuggestions = new SmartSuggestionsHover(graph);
 
     const tabData: TabData = {
       id: tabId,
@@ -206,6 +211,7 @@ export class TabManager {
       document: diagramDocument,
       ...controllers,
       hoverArrowsController,
+      smartSuggestions,
     };
 
     this.tabs.set(tabId, tabData);
@@ -552,6 +558,7 @@ export class TabManager {
         tab.exportImageController,
         tab.textEditorController,
         tab.hoverArrowsController,
+        tab.smartSuggestions,
       ];
 
       controllers.forEach((item) => {

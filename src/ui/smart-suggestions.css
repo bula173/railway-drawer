@@ -1,0 +1,78 @@
+/*
+  Smart suggestions bar (lazy chunk smart-suggestions-bar.ts): ghost buttons below the hovered railway
+  object and the ghost preview of what a suggestion adds. Chrome, not diagram content: --rd-* tokens
+  (styles/variables.css), readable in both themes (theme-contrast audit).
+*/
+.rd-suggest-bar {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  width: max-content;
+  max-width: 440px;
+  padding: 3px;
+  border: 1px solid var(--rd-border-strong);
+  border-radius: 6px;
+  background: var(--rd-surface);
+  box-shadow: 0 2px 8px var(--rd-shadow);
+  color: var(--rd-text);
+  font-size: 11px;
+  line-height: 1.2;
+  user-select: none;
+}
+
+.rd-suggest-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 1px dashed var(--rd-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rd-text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rd-suggest-btn:hover {
+  border-style: solid;
+  border-color: var(--rd-accent);
+  background: var(--rd-hover);
+}
+
+.rd-suggest-btn:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 1px;
+}
+
+.rd-suggest-icon {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rd-suggest-ghosts {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.rd-suggest-ghost {
+  fill: var(--rd-focus-ring-soft);
+  stroke: var(--rd-accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.rd-suggest-ghost-line {
+  fill: none;
+  stroke-width: 3;
+}

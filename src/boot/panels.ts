@@ -23,6 +23,7 @@ import { prepareRailwayInsert } from '../railway/install-railway-data';
 import { installRailwayScript } from '../railway-script/install-railway-script';
 import { installAi } from '../ai/install-ai';
 import { syncConnectionArrowsMenu } from '../ui/hover-arrows';
+import { syncSmartSuggestionsMenu } from '../ui/smart-suggestions';
 import { withErtmsDisplayTitles } from '../ui/ertms-display';
 import { RAILWAY_LIBRARIES, railwayLibrarySources } from '../ui/railway-libraries';
 import { runMenuAction } from '../ui/menu';
@@ -155,6 +156,7 @@ export function bootShapesTab(tabManager: TabManager, leftPanelTabs: LeftPanelTa
   };
   // View > Connection Arrows check mark from the stored setting (hover-arrows.ts)
   syncConnectionArrowsMenu();
+  syncSmartSuggestionsMenu();
   const syncErtmsMenuItem = (visible: boolean): void => {
     document
       .querySelectorAll('[data-action="toggleErtmsTab"]')

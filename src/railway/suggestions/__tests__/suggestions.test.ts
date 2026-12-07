@@ -15,6 +15,7 @@ import { NUMBERING_ATTR } from '../../numbering';
 import { collectObjects } from '../../validation';
 import { SUGGESTION_RULES, applySuggestionById, parseSuggestionId, suggestFor } from '../engine';
 import type { SuggestionLibraries } from '../engine';
+import { SUGGESTION_KINDS } from '../../../ui/smart-suggestions';
 
 const obj = (id: string, attrs: string, style: string, geo: string, edge = false, parent = '1'): string =>
   `<object label="" id="${id}" ${attrs}><mxCell style="${style}" ${edge ? 'edge="1"' : 'vertex="1"'} parent="${parent}">${geo}</mxCell></object>`;
@@ -65,6 +66,10 @@ describe('rules table', () => {
       expect(r.kinds.length).toBeGreaterThan(0);
       expect(r.icon).toBeTruthy();
     }
+  });
+
+  it('the eager hover watcher knows exactly the kinds of the table', () => {
+    expect([...SUGGESTION_KINDS].sort()).toEqual([...new Set(SUGGESTION_RULES.flatMap((r) => r.kinds))].sort());
   });
 
   it('offers per kind what makes sense in context', () => {

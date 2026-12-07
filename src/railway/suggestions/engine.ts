@@ -18,7 +18,7 @@ import { buildTopology, locate } from '../topology';
 import type { RailObject } from '../validation';
 import { collectObjects } from '../validation';
 import type { CreatedItem, Ctx, Direction, Ghost, SuggestionIcon, SuggestionLibraries } from './context';
-import { NO_LIBRARIES, directionOf, locateSpots, pointAtKm } from './context';
+import { NO_LIBRARIES, add, directionOf, locateSpots, pointAtKm, upNormal } from './context';
 import { SUGGESTION_RULES } from './rules';
 
 export type { CreatedItem, Ghost, SuggestionIcon, SuggestionLibraries } from './context';
@@ -26,7 +26,7 @@ export { NO_LIBRARIES } from './context';
 export { SUGGESTION_RULES } from './rules';
 
 /** What the suggestions are for: a cell (and the hovered point, for tracks) or a km of a track. */
-export type SuggestionTarget = { cellId: string; point?: Pt } | { trackId: string; km: number };
+export type SuggestionTarget = { cellId: string; point?: Pt } | { trackId: string; km: number; side?: 'above' | 'below' };
 
 export interface Suggestion {
   /** `<rule>:<target>`, stable for the same drawing (apply_suggestion). */
@@ -57,7 +57,7 @@ export function railwaySubjectCell(cell: Cell | null): Cell | null {
 }
 
 function targetKey(t: SuggestionTarget): string {
-  if ('trackId' in t) return `track=${t.trackId}@${Math.round(t.km * 1e6) / 1e6}`;
+  if ('trackId' in t) return `track=${t.trackId}@${Math.round(t.km * 1e6) / 1e6}${t.side === 'above' ? '/above' : ''}`;
   return t.point ? `cell=${t.cellId}@${Math.round(t.point.x)},${Math.round(t.point.y)}` : `cell=${t.cellId}`;
 }
 
@@ -67,8 +67,10 @@ export function parseSuggestionId(id: string): { rule: string; target: Suggestio
   if (!m) return null;
   const [, rule, type, ref, at] = m;
   if (type === 'track') {
-    const km = Number(at);
-    return at !== undefined && Number.isFinite(km) ? { rule, target: { trackId: ref, km } } : null;
+    const [kmText, side] = (at ?? '').split('/');
+    const km = Number(kmText);
+    if (at === undefined || !kmText || !Number.isFinite(km)) return null;
+    return { rule, target: side === 'above' ? { trackId: ref, km, side: 'above' } : { trackId: ref, km } };
   }
   if (at === undefined) return { rule, target: { cellId: ref } };
   const [x, y] = at.split(',').map(Number);
@@ -102,6 +104,13 @@ export function suggestFor(model: GraphDataModel, target: SuggestionTarget, libs
     const scale = subject ? kmScaleOf(subject) : null;
     if (!subject || !scale) return null;
     point = pointAtKm(scale, target.km);
+    // the side picks the direction like the pointer does: 2 units above / below the line
+    const p0 = pointAtKm(scale, target.km - 1e-6 * Math.sign(scale.kmEnd - scale.kmStart || 1));
+    const dx = point.x - p0.x;
+    const dy = point.y - p0.y;
+    const len = Math.hypot(dx, dy);
+    const up = upNormal(len > 0 ? { x: dx / len, y: dy / len } : { x: 1, y: 0 });
+    point = add(point, up, target.side === 'above' ? 2 : -2);
     at = { trackId: subject.id, km: target.km };
   } else {
     subject = findSubject(objects, model, target.cellId);

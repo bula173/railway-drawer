@@ -10,6 +10,7 @@ import { toggleDarkMode, isDarkMode } from '../../drawio-shapes/theme/dark-mode'
 import { setGridShown } from '../grid-toggle';
 import { isPanelShown, togglePanel } from '../side-panels';
 import { isConnectionArrowsEnabled, toggleConnectionArrows } from '../hover-arrows';
+import { isSmartSuggestionsEnabled, toggleSmartSuggestions } from '../smart-suggestions';
 import { appContext } from '../app-context';
 import { closeAllMenus } from '../menu';
 import { hideContextMenu } from '../context-menu';
@@ -110,6 +111,13 @@ export const viewCommands: readonly Command[] = [
     isChecked: () => isConnectionArrowsEnabled(),
     // draw.io View > Connection Arrows (hover-arrows.ts; persisted, all tabs)
     run: () => void toggleConnectionArrows(),
+  },
+  {
+    id: 'toggleSmartSuggestions',
+    label: 'Smart Suggestions',
+    isChecked: () => isSmartSuggestionsEnabled(),
+    // the bar of objects to add next on a resting pointer (smart-suggestions.ts; persisted, all tabs)
+    run: () => void toggleSmartSuggestions(),
   },
   {
     id: 'toggleErtmsTab',

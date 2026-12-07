@@ -73,6 +73,7 @@ export const HELP_SECTIONS = [
   'Mouse',
   'Arrange',
   'Connection arrows (hover a shape)',
+  'Smart suggestions (hover a railway object)',
   'Object states (selected railway objects)',
   'Menus',
   'Help',
