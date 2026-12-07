@@ -436,8 +436,8 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
       return null;
     };
     const blockSpeed = (id: string): number | null => speedOf(find('trackSection', id) ?? find('track', id));
-    const noSpeed: Record<string, string[]> = { o: [], i: [] };
-    const noScale: Record<string, string[]> = { o: [], i: [] };
+    const noSpeed: Record<string, { name: string; cellId: string }[]> = { o: [], i: [] };
+    const noScale: Record<string, { name: string; cellId: string }[]> = { o: [], i: [] };
     for (const r of il().routes) {
       const route = objects.find((o) => o.cellId === r.cellId)!;
       const entry = find('signal', r.entry);
@@ -448,8 +448,8 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
         const last = r.sections[r.sections.length - 1];
         const v = Number(overlapBraking.params.speed) || (last ? blockSpeed(last) : null) || trackSpeed(exit);
         const need = v ? stopDistance(v, Number(overlapBraking.params.decel), Number(overlapBraking.params.reaction)) : null;
-        if (!v) noSpeed.o.push(r.id);
-        else if (r.overlapMetres === null) noScale.o.push(r.id);
+        if (!v) noSpeed.o.push({ name: r.id, cellId: r.cellId });
+        else if (r.overlapMetres === null) noScale.o.push({ name: r.id, cellId: r.cellId });
         else if (need !== null && r.overlapMetres < need - 1e-6) {
           push('overlap-braking', route, `Overlap of route ${r.id} is ${fmt(r.overlapMetres)} beyond ${r.exit}; a train passing it at ${v} km/h needs ${fmt(need)} to stop (simplified braking model)`, 'overlap', [exit]);
         }
@@ -458,12 +458,12 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
         const speeds = r.sections.map(blockSpeed).filter((x): x is number => x !== null);
         const v = Number(indication.params.speed) || (speeds.length > 0 ? Math.max(...speeds) : trackSpeed(entry));
         const start = signals(isMainSignal).find((x) => x.o === entry);
-        if (!v) noSpeed.i.push(r.id);
+        if (!v) noSpeed.i.push({ name: r.id, cellId: r.cellId });
         else if (start) {
           const ends = walk(topo(), on(), start, start.forward, (h) => h.o === exit).filter((b) => b.end?.o === exit).map((b) => metresOf(b.end!, entry));
           const length = ends.some((m) => m === null) || ends.length === 0 ? null : Math.min(...(ends as number[]));
           const need = indicationDistance(v, Number(indication.params.decel), Number(indication.params.tBs), Number(indication.params.tDriver));
-          if (length === null) noScale.i.push(r.id);
+          if (length === null) noScale.i.push({ name: r.id, cellId: r.cellId });
           else if (need !== null && need > length + 1e-6) {
             push('indication-before-signal', route, `Indication point for the EoA at ${r.exit} (${v} km/h) lies ${fmt(need)} before it, ${fmt(need - length)} before the previous signal ${r.entry} (simplified braking model)`, 'entrySignal', [entry, exit]);
           }
