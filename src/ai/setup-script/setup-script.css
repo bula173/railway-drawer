@@ -7,6 +7,15 @@
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 6px;
 }
+.rd-ai-setup-skill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.rd-ai-setup-skill[hidden] {
+  display: none;
+}
 .rd-ai-setup-detected,
 .rd-ai-setup-file {
   font-size: 11px;

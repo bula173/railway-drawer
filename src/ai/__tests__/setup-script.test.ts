@@ -11,10 +11,12 @@ import {
   SETUP_CLIENTS,
   SETUP_MODES,
   SETUP_OSES,
+  SKILL_EOF,
   SetupInputError,
   generateSetupScript,
   localOriginCovered,
   psQuote,
+  setupSkillFiles,
   shQuote,
   validateOrigin,
   validateServerPath,
@@ -24,6 +26,7 @@ import type { SetupInput, SetupOs } from '../setup-script/generate';
 import { mountSetupScript } from '../setup-script/setup-ui';
 import { DEFAULT_ORIGINS } from '../../../tools/mcp-local/src/bridge-server';
 import { parsePairingToken } from '../bridge/protocol';
+import { SKILL_NAMES } from '../skills';
 
 const TOKEN = 'rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
 const ORIGIN = 'https://railwaydrawer.mksystemdesign.org';
@@ -313,6 +316,68 @@ describe('Setup script block', () => {
     path.dispatchEvent(new Event('input'));
     expect(q('ai-setup-error').hidden).toBe(true);
     expect((q('ai-setup-script') as HTMLTextAreaElement).value).toContain('railway-drawer-local');
+    container.remove();
+  });
+});
+
+describe('Claude Code skill in the setup script', () => {
+  const base = { origin: ORIGIN, token: TOKEN, expiresAt: EXPIRES };
+  it('is only written when asked and Claude Code is a client', () => {
+    expect(generateSetupScript({ ...base, os: 'macos', client: 'code', mode: 'remote' }).content).not.toContain('rd_skill_file');
+    expect(generateSetupScript({ ...base, os: 'macos', client: 'desktop', mode: 'remote', skill: true }).content).not.toContain('rd_skill_file');
+    expect(generateSetupScript({ ...base, os: 'windows', client: 'desktop', mode: 'remote', skill: true }).content).not.toContain('Write-RdSkillFile');
+  });
+
+  it('sh: one quoted here-document per file, the folder honours CLAUDE_CONFIG_DIR', () => {
+    const sh = generateSetupScript({ ...base, os: 'linux', client: 'both', mode: 'remote', skill: true }).content;
+    expect(sh).toContain('RD_SKILL_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/railway-drawer"');
+    expect(sh).toContain("rd_skill_file 'SKILL.md' <<'RD_SKILL_EOF'");
+    for (const name of SKILL_NAMES) expect(sh).toContain(`rd_skill_file 'workflows/${name}.md' <<'RD_SKILL_EOF'`);
+    expect(sh).toContain("rd_skill_file 'reference/etcs-glossary.md' <<'RD_SKILL_EOF'");
+    expect(sh).toContain('and the railway-drawer skill files');
+  });
+
+  it('PowerShell: literal here-strings, written without BOM, backup of a changed file', () => {
+    const ps = generateSetupScript({ ...base, os: 'windows', client: 'code', mode: 'remote', skill: true }).content;
+    expect(ps).toContain("Write-RdSkillFile 'SKILL.md' @'");
+    expect(ps).toContain('-ceq $Text');
+    expect(ps).toContain("'.bak-'");
+    expect(ps).toContain('New-Object System.Text.UTF8Encoding($false)');
+    expect(ps).toContain('$RdSkillDir = if ($env:CLAUDE_CONFIG_DIR)');
+  });
+
+  it('the skill files can be quoted: no delimiter line, no here-string terminator, safe paths, SKILL.md front matter', () => {
+    const files = setupSkillFiles();
+    expect(files[0].path).toBe('SKILL.md');
+    expect(files[0].content).toMatch(/^---\nname: railway-drawer\ndescription: .+\n---\n/);
+    for (const name of SKILL_NAMES) expect(files[0].content).toContain(`(workflows/${name}.md)`);
+    for (const f of files) {
+      expect(f.content.endsWith('\n') && !f.content.endsWith('\n\n'), f.path).toBe(true);
+      expect(f.content.split('\n').some((l) => l === SKILL_EOF || l.startsWith("'@")), f.path).toBe(false);
+    }
+  });
+
+  it('the setup block offers the skill for Claude Code (on by default)', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    mountSetupScript(container, {
+      origin: ORIGIN,
+      remote: () => ({ token: parsePairingToken(TOKEN)!, expiresAt: EXPIRES }),
+      local: () => ({ port: 7391, token: parsePairingToken(TOKEN)! }),
+      createPairing: () => undefined,
+      nav: { userAgentData: { platform: 'Linux' } },
+    });
+    const q = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+    const box = q('ai-setup-skill') as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect((q('ai-setup-script') as HTMLTextAreaElement).value).toContain('rd_skill_file');
+    box.checked = false;
+    box.dispatchEvent(new Event('change'));
+    expect((q('ai-setup-script') as HTMLTextAreaElement).value).not.toContain('rd_skill_file');
+    const client = q('ai-setup-client') as HTMLSelectElement;
+    client.value = 'desktop';
+    client.dispatchEvent(new Event('change'));
+    expect(box.closest<HTMLElement>('label')!.hidden).toBe(true);
     container.remove();
   });
 });

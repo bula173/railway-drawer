@@ -13,7 +13,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { MERGE_JS, desktopEntry, generateSetupScript, shQuote } from '../setup-script/generate';
+import { MERGE_JS, desktopEntry, generateSetupScript, setupSkillFiles, shQuote } from '../setup-script/generate';
 import type { SetupOs } from '../setup-script/generate';
 
 const posix = process.platform !== 'win32';
@@ -223,5 +223,43 @@ describe.skipIf(!posix)('generated sh scripts in a fake HOME', () => {
       const r = spawnSync('/bin/sh', ['-c', `printf %s ${shQuote(v)}`], { encoding: 'utf8' });
       expect(r.stdout).toBe(v);
     }
+  });
+});
+
+describe.skipIf(!posix)('Claude Code skill written by the sh script in a fake HOME', () => {
+  it.each(['macos', 'linux'] as SetupOs[])('%s: writes the skill, is idempotent, backs up a changed file, honours CLAUDE_CONFIG_DIR', (os) => {
+    const home = join(dir, 'home');
+    mkdirSync(home);
+    const { bin } = fakeTools(true);
+    const env = { HOME: home, PATH: `${bin}:${NODE_DIR}:/usr/bin:/bin` };
+    const script = generateSetupScript({ os, client: 'code', mode: 'remote', origin: ORIGIN, token: TOKEN, expiresAt: Date.now() + 3_600_000, skill: true }).content;
+    const skillDir = join(home, '.claude', 'skills', 'railway-drawer');
+    const files = setupSkillFiles();
+
+    const first = runScript(script, env);
+    expect(first.err).toBe('');
+    expect(first.code).toBe(0);
+    expect(first.out).toContain(`Claude Code skill: ${files.length} file(s) written in ${skillDir} (0 unchanged)`);
+    for (const f of files) expect(readFileSync(join(skillDir, f.path), 'utf8'), f.path).toBe(f.content);
+
+    const second = runScript(script, env);
+    expect(second.code).toBe(0);
+    expect(second.out).toContain(`Claude Code skill: up to date in ${skillDir}`);
+    expect(readdirSync(skillDir).filter((n) => n.includes('.bak-'))).toEqual([]);
+
+    writeFileSync(join(skillDir, 'SKILL.md'), 'my own edit\n');
+    const third = runScript(script, env);
+    expect(third.code).toBe(0);
+    expect(third.out).toContain(`Claude Code skill: 1 file(s) written in ${skillDir} (${files.length - 1} unchanged)`);
+    expect(readFileSync(join(skillDir, 'SKILL.md'), 'utf8')).toBe(files[0].content);
+    const baks = readdirSync(skillDir).filter((n) => n.startsWith('SKILL.md.bak-'));
+    expect(baks).toHaveLength(1);
+    expect(readFileSync(join(skillDir, baks[0]), 'utf8')).toBe('my own edit\n');
+    expect(readdirSync(skillDir).filter((n) => n.includes('.tmp-'))).toEqual([]);
+
+    const config = join(dir, 'claude-config');
+    const fourth = runScript(script, { ...env, CLAUDE_CONFIG_DIR: config });
+    expect(fourth.code).toBe(0);
+    expect(existsSync(join(config, 'skills', 'railway-drawer', 'workflows', 'subset026-procedure-scenario.md'))).toBe(true);
   });
 });
