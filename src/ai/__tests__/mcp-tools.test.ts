@@ -119,7 +119,7 @@ describe('new tools in the local server headless .drawio mode', () => {
     const placed = await s.execute('place_on_track', { items: [{ id: 'P1', type: 'platform', track: 'T2', from: 10.6, to: 11.0 }] });
     expect(placed.ok).toBe(true);
     const search = await s.execute('search_shapes', { query: 'tarcza manewrowa', library: 'rail-pl', limit: 1 });
-    expect((search.result.results as Array<{ library: string }>)[0].library).toBe('rail-pl');
+    expect((((search.result as Record<string, unknown>)).results as Array<{ library: string }>)[0].library).toBe('rail-pl');
     expect((await s.execute('create_uml_diagram', { plantuml: 'IXL -> RBC: route set' })).ok).toBe(true);
     s.destroy();
     const text = readFileSync(path, 'utf8');
@@ -127,11 +127,11 @@ describe('new tools in the local server headless .drawio mode', () => {
     expect(text).toContain('rdPlantUml');
     const again = openDrawioFile(path, publicDir);
     const script = await again.execute('get_railway_script', { format: 'json' });
-    expect((script.result.data as { signals: Array<{ id: string; at: number }> }).signals.find((x) => x.id === 'C')!.at).toBe(11.45);
+    expect((((script.result as Record<string, unknown>)).data as { signals: Array<{ id: string; at: number }> }).signals.find((x) => x.id === 'C')!.at).toBe(11.45);
     const drawing = await again.execute('get_drawing', { includeScript: false });
-    expect(drawing.result.trackside).toEqual([expect.objectContaining({ id: 'P1', type: 'platform' })]);
+    expect(((drawing.result as Record<string, unknown>)).trackside).toEqual([expect.objectContaining({ id: 'P1', type: 'platform' })]);
     const umls = await again.execute('get_uml_source', {});
-    expect(umls.result.diagrams).toHaveLength(1);
+    expect(((umls.result as Record<string, unknown>)).diagrams).toHaveLength(1);
     again.destroy();
   });
 });

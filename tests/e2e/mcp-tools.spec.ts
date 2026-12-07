@@ -109,7 +109,7 @@ test.describe('AI / MCP tools in the app', () => {
     expect(patched.ok).toBe(true);
     expect(patched.result.patch).toMatchObject({ updated: ['C'] });
     const yaml = await tool(page, 'get_railway_script');
-    expect(String(yaml.result.text)).toMatch(/id: C.*at: 11\.45/);
+    expect(String(yaml.result.text)).toMatch(/id: C\s[^-]*at: 11\.45/);
 
     // 4. a scenario with 2 steps
     const built = await tool(page, 'build_scenario', {
