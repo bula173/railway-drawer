@@ -48,7 +48,7 @@ export class SequenceDiagramRenderer {
   /**
    * Render sequence diagram into a group
    */
-  renderIntoGroup(diagramData: DiagramData, groupCell: Cell): void {
+  renderIntoGroup(diagramData: DiagramData, groupCell: Cell, options: { fit?: boolean } = {}): void {
     logger.debug('SequenceDiagram', 'Rendering into group');
     const parent = groupCell;
 
@@ -129,6 +129,7 @@ export class SequenceDiagramRenderer {
     });
 
     // Fit diagram to view
-    setTimeout(() => this.graph.fit(50), 100);
+    // the PlantUML panel fits the view to the new diagram; the AI tools keep the view (fit: false)
+    if (options.fit !== false) setTimeout(() => this.graph.fit(50), 100);
   }
 }

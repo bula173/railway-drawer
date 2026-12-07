@@ -44,19 +44,19 @@ function withMarkers(text: string): string {
 function render(graph: Graph, data: DiagramData, group: Cell): void {
   switch (data.type) {
     case 'sequence':
-      new SequenceDiagramRenderer(graph).renderIntoGroup(data, group);
+      new SequenceDiagramRenderer(graph).renderIntoGroup(data, group, { fit: false });
       break;
     case 'class':
-      new ClassDiagramRenderer(graph).renderIntoGroup(data, group);
+      new ClassDiagramRenderer(graph).renderIntoGroup(data, group, { fit: false });
       break;
     case 'state':
-      new StateDiagramRenderer(graph).renderIntoGroup(data, group);
+      new StateDiagramRenderer(graph).renderIntoGroup(data, group, { fit: false });
       break;
     case 'activity':
-      new ActivityDiagramRenderer(graph).renderIntoGroup(data, group);
+      new ActivityDiagramRenderer(graph).renderIntoGroup(data, group, { fit: false });
       break;
     case 'component':
-      new ComponentDiagramRenderer(graph).renderIntoGroup(data, group);
+      new ComponentDiagramRenderer(graph).renderIntoGroup(data, group, { fit: false });
       break;
   }
 }
