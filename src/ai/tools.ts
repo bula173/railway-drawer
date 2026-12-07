@@ -41,6 +41,8 @@ import { describeTemplate, insertTemplateTool, listTemplates } from './template-
 import type { AiTarget } from './target';
 import { ToolError, describeCounts, fail, findObject, idsByKind, ok, validIdsText } from './tool-kit';
 import { makePlaceOnTrack, readAnchor } from './track-tools';
+import { createUmlDiagram, getUmlSource, updateUmlDiagram } from './uml-tools';
+import { pagesTool } from './page-tools';
 import type { Executor, Input, ToolOutcome } from './tool-kit';
 import { getToolDef } from './tool-defs';
 import type { AiToolName } from './tool-defs';
@@ -405,6 +407,10 @@ const EXECUTORS: Record<AiToolName, Executor> = {
   connect_cells: connectCells,
   update_cells: updateCells,
   arrange_cells: arrangeCells,
+  create_uml_diagram: createUmlDiagram,
+  get_uml_source: getUmlSource,
+  update_uml_diagram: updateUmlDiagram,
+  pages: pagesTool,
   place_on_track: makePlaceOnTrack({ createCellsForEntry, cloneWithTerminals }),
   delete_cells: deleteCells,
   set_states: setStates,

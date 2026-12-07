@@ -32,6 +32,10 @@ export type AiToolName =
   | 'update_cells'
   | 'arrange_cells'
   | 'place_on_track'
+  | 'create_uml_diagram'
+  | 'get_uml_source'
+  | 'update_uml_diagram'
+  | 'pages'
   | 'delete_cells'
   | 'set_states'
   | 'routes'
@@ -365,6 +369,55 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     mutating: true,
   },
   {
+    name: 'create_uml_diagram',
+    title: 'Create UML diagram',
+    description:
+      'Draws a UML diagram from PlantUML text as EDITABLE shapes in a group (like the PlantUML panel; the source stays with the group, so the user can select it and edit the text in the PlantUML panel), in ONE undo step. kind: sequence | class | state | activity | component (default: detected from the text). page: name of a page to draw on (created and shown when missing; omit = the shown page). Position: x/y (top-left), default below the drawing. Returns the group id for get_uml_source / update_uml_diagram. Example: {"plantuml": "@startuml\\nparticipant Train\\nparticipant RBC\\nTrain -> RBC: MA request\\nRBC --> Train: MA\\n@enduml", "kind": "sequence", "page": "Sequence"}',
+    input_schema: obj(
+      {
+        plantuml: str('PlantUML source (@startuml … @enduml optional).', 50_000),
+        kind: { type: 'string', enum: ['sequence', 'class', 'state', 'activity', 'component'] },
+        page: str('Page name to draw on (created when missing).', 120),
+        name: str('Group label (default "<KIND> Diagram").', 120),
+        x: num('Left.'),
+        y: num('Top.'),
+      },
+      ['plantuml']
+    ),
+    mutating: true,
+  },
+  {
+    name: 'get_uml_source',
+    title: 'Get UML source',
+    description: 'Without id: the UML diagrams (PlantUML groups) of the shown page with id, kind, name, line count. With id: the PlantUML source of that diagram. Example: {"id": "12"}',
+    input_schema: obj({ id: str('Group id from create_uml_diagram or the list.', 80) }),
+    mutating: false,
+  },
+  {
+    name: 'update_uml_diagram',
+    title: 'Update UML diagram',
+    description: 'Replaces the PlantUML source of a UML diagram (group id) and redraws it in place, in ONE undo step (undo restores the shapes and the source). Example: {"id": "12", "plantuml": "@startuml\\nA -> B: hello\\n@enduml"}',
+    input_schema: obj({ id: str('Group id.', 80), plantuml: str('New PlantUML source.', 50_000), kind: { type: 'string', enum: ['sequence', 'class', 'state', 'activity', 'component'] } }, ['id', 'plantuml']),
+    mutating: true,
+  },
+  {
+    name: 'pages',
+    title: 'Pages',
+    description:
+      'Drawing pages of the active tab (View > Pages…). action: list | add (name, shown unless select=false) | rename (page, name) | select (page: show it; later tools act on it) | delete (page; dryRun=true first: cannot be undone). page = 1-based number or name; page 1 holds the Railway Script and scenarios and cannot be deleted. Page operations are not undo steps (showing a page clears the undo history, as in the app). Example: {"action": "add", "name": "Interlocking block diagram"}',
+    input_schema: obj(
+      {
+        action: { type: 'string', enum: ['list', 'add', 'rename', 'select', 'delete'] },
+        page: { type: ['integer', 'string'], minimum: 1, maxLength: 120, description: 'Page number (1 = first) or name.' },
+        name: str('Page name (add / rename).', 120),
+        select: { type: 'boolean', description: 'add: show the new page (default true).' },
+        dryRun: { type: 'boolean', description: 'delete: report only.' },
+      },
+      ['action']
+    ),
+    mutating: true,
+  },
+  {
     name: 'delete_cells',
     title: 'Delete cells',
     description: 'Deletes cells by cell id or railway object id (e.g. "S1"), or everything with all=true, in ONE undo step. Railway objects owned by the Railway Script come back on the next apply unless removed from the script too.',
@@ -544,8 +597,8 @@ export const AI_TOOLS: readonly AiToolDef[] = [
   {
     name: 'list_scenarios',
     title: 'List scenarios',
-    description: 'Lists the scenarios of the active tab (right panel › Scenarios): ids, names, descriptions and steps (number, id, name, whether it has UML / text).',
-    input_schema: obj({ scenario: SCENARIO_REF }),
+    description: 'Lists the scenarios of the active tab (right panel › Scenarios): ids, names, descriptions and steps (number, id, name, whether it has UML / text). includeContent=true also returns each step\'s PlantUML and Markdown text.',
+    input_schema: obj({ scenario: SCENARIO_REF, includeContent: { type: 'boolean', description: 'Return the steps\' uml and text too.' } }),
     mutating: false,
   },
   {

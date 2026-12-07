@@ -134,7 +134,7 @@ function boundsOf(graph: Graph, cells: Cell[]): Box | null {
 }
 
 /** Bounds of the drawn content (every layer except routes), or null for an empty drawing. */
-function contentBounds(graph: Graph): Box | null {
+export function contentBounds(graph: Graph): Box | null {
   const model = graph.getDataModel();
   const cells = (model.getRoot()?.children ?? []).filter((l) => l.getId() !== ROUTES_LAYER_ID).flatMap((l) => [...(l.children ?? [])]);
   return cells.length ? boundsOf(graph, cells) : null;
