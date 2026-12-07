@@ -504,6 +504,8 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
   remoteStatus.dataset.testid = 'ai-pair-status';
   remoteStatus.setAttribute('aria-live', 'polite');
   const remoteDetails = el('div', 'rd-ai-pair');
+  // "Setup script" block (lazy chunk setup-script/setup-ui.ts, loaded when first opened)
+  let setupBlock: { refresh(): void } | null = null;
   const readonlyField = (label: string, value: string, testId: string): HTMLElement => {
     const wrap = el('div', 'rd-ai-field');
     const id = uid('rd-ai-f');
@@ -576,6 +578,7 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
     );
     client.connect();
     updateConnect();
+    setupBlock?.refresh();
   };
   const pairCreate = btn('Create pairing code', 'rd-btn-solid rd-btn-primary', 'ai-pair-create', () => startRemote(createRemotePairing()));
   const pairNew = btn('New code', '', 'ai-pair-new', () => {
@@ -590,6 +593,7 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
     remoteStatus.textContent = 'Not paired.';
     remoteStatus.dataset.status = 'closed';
     updateConnect();
+    setupBlock?.refresh();
   });
   const updateConnect = (): void => {
     pairCreate.hidden = !!remote;
@@ -620,6 +624,7 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
   const localConfig = el('div', 'rd-ai-local-config');
   const renderLocalConfig = (): void => {
     localConfig.replaceChildren(readonlyField('Claude Desktop / Claude Code config (stdio server)', localServerConfig(local), 'ai-local-config'));
+    setupBlock?.refresh();
   };
   renderLocalConfig();
   portInput.addEventListener('change', () => {
@@ -664,7 +669,33 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
   localBox.append(el('h4', 'rd-ai-subtitle', 'Local MCP server (offline / LAN)'), portLabel, portInput, localConfig, localButtons, localStatus);
   const remoteBox = el('div', 'rd-ai-remote');
   remoteBox.append(el('h4', 'rd-ai-subtitle', 'Remote (this site)'), remoteButtons, remoteStatus, remoteDetails);
-  connectBox.append(connectIntro, remoteBox, localBox);
+  const setupBox = el('details', 'rd-ai-setup');
+  setupBox.dataset.testid = 'ai-setup';
+  setupBox.append(el('summary', 'rd-ai-summary', 'Setup script (Claude Desktop / Claude Code)'));
+  const setupBody = el('div');
+  setupBox.append(setupBody);
+  let setupLoading = false;
+  setupBox.addEventListener('toggle', () => {
+    if (!setupBox.open || setupBlock || setupLoading) return;
+    setupLoading = true;
+    setupBody.textContent = 'Loading…';
+    import('./setup-script/setup-ui').then(
+      (m) => {
+        setupBlock = m.mountSetupScript(setupBody, {
+          origin,
+          remote: () => remote?.pairing ?? null,
+          local: () => local,
+          createPairing: () => startRemote(createRemotePairing()),
+          notify: options.notify,
+        });
+      },
+      () => {
+        setupLoading = false;
+        setupBody.textContent = 'Could not load the setup script generator (offline?). Close and open this section to retry.';
+      }
+    );
+  });
+  connectBox.append(connectIntro, remoteBox, localBox, setupBox);
   const stored = readRemotePairing();
   if (stored) startRemote(stored);
   updateConnect();
