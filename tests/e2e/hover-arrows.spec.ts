@@ -139,7 +139,7 @@ test.describe('connection arrows (real mouse)', () => {
     await hover(page, 'A');
     await page.keyboard.press('Escape');
     await expect(visibleArrows(page)).toHaveCount(0);
-    // a pressed button (rubber band: Shift+drag on the background, a plain drag pans) never shows them
+    // a pressed button (rubber band: Shift+drag on the background, a right-drag pans) never shows them
     await hover(page, 'B');
     const from = await pagePoint(page, 300, 250);
     await page.mouse.move(from.x, from.y);

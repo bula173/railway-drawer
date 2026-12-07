@@ -37,6 +37,9 @@ export function hideContextMenu(): void {
 /** Gap kept between the context menu and the window edges. */
 const VIEWPORT_MARGIN = 4;
 
+/** A right press moved farther than this (px, = graph.tolerance) is a pan, not a click (pan.ts). */
+const CLICK_TOLERANCE = 4;
+
 /**
  * Top-left corner for a menu of `width` x `height` opened at the pointer (x, y): flipped to the
  * left of / above the pointer when it would leave the window, then clamped inside it.
@@ -400,43 +403,77 @@ export class ContextMenuController {
   /** @brief Aborts the DOM listeners of this menu (destroy()) */
   private readonly listenerAbort = new AbortController();
 
-  private setupContextMenu() {
-    // Show context menu on right-click
-    const signal = this.listenerAbort.signal;
-    document.addEventListener('contextmenu', (e) => {
-      const target = e.target as HTMLElement;
-      if (this.bound && target.closest('#graph-container')) {
-        e.preventDefault();
-        // Graph coordinates of the click (the tab's graph div may be scrolled)
-        const container = this.graph.container;
-        const rect = container.getBoundingClientRect();
-        const x = e.clientX - rect.left + container.scrollLeft;
-        const y = e.clientY - rect.top + container.scrollTop;
+  /**
+   * The right press on the canvas being tracked: draw.io opens the menu on the release, and only
+   * when the pointer stayed within the click tolerance (a right drag pans, pan.ts). Browsers fire
+   * `contextmenu` on the press (macOS, Linux) or after the release (Windows); either way the menu
+   * waits for the release and is skipped after a drag.
+   */
+  private rightPress: { x: number; y: number; down: boolean; moved: boolean; pending: MouseEvent | null } | null = null;
 
-        this.lastContextX = e.clientX;
-        this.lastContextY = e.clientY;
+  /** Opens the cell or canvas menu for a right click (`contextmenu` event) on the canvas. */
+  private openAt(e: MouseEvent): void {
+    // Graph coordinates of the click (the tab's graph div may be scrolled)
+    const container = this.graph.container;
+    const rect = container.getBoundingClientRect();
+    const x = e.clientX - rect.left + container.scrollLeft;
+    const y = e.clientY - rect.top + container.scrollTop;
 
-        // Cell at the click position (vertices and edges); the selection like a click
-        const cell = this.graph.getCellAt(x, y);
-        const cells = contextSelectionFor(this.graph, cell);
+    this.lastContextX = e.clientX;
+    this.lastContextY = e.clientY;
 
-        if (cell && cells) {
-          this.selectedCells = cells;
-          const current = this.graph.getSelectionCells();
-          if (cells.length !== current.length || cells.some((c) => !current.includes(c))) {
-            this.graph.setSelectionCells(cells);
-          }
-          // The cell itself (table/lane items act on the clicked cell)
-          this.currentCell = cell;
-          this.showContextMenu(e.clientX, e.clientY, 'cell');
-        } else {
-          // Empty canvas clicked - show canvas context menu
-          this.currentCell = null;
-          this.selectedCells = [];
-          this.graph.setSelectionCells([]);
-          this.showContextMenu(e.clientX, e.clientY, 'canvas');
-        }
+    // Cell at the click position (vertices and edges); the selection like a click
+    const cell = this.graph.getCellAt(x, y);
+    const cells = contextSelectionFor(this.graph, cell);
+
+    if (cell && cells) {
+      this.selectedCells = cells;
+      const current = this.graph.getSelectionCells();
+      if (cells.length !== current.length || cells.some((c) => !current.includes(c))) {
+        this.graph.setSelectionCells(cells);
       }
+      // The cell itself (table/lane items act on the clicked cell)
+      this.currentCell = cell;
+      this.showContextMenu(e.clientX, e.clientY, 'cell');
+    } else {
+      // Empty canvas clicked - show canvas context menu
+      this.currentCell = null;
+      this.selectedCells = [];
+      this.graph.setSelectionCells([]);
+      this.showContextMenu(e.clientX, e.clientY, 'canvas');
+    }
+  }
+
+  private setupContextMenu() {
+    const signal = this.listenerAbort.signal;
+    const inCanvas = (t: EventTarget | null): boolean => t instanceof Element && !!t.closest('#graph-container');
+    document.addEventListener('pointerdown', (e) => {
+      this.rightPress = e.button === 2 && inCanvas(e.target) ? { x: e.clientX, y: e.clientY, down: true, moved: false, pending: null } : null;
+    }, { capture: true, signal });
+    document.addEventListener('pointermove', (e) => {
+      const p = this.rightPress;
+      if (p?.down && !p.moved && (Math.abs(e.clientX - p.x) > CLICK_TOLERANCE || Math.abs(e.clientY - p.y) > CLICK_TOLERANCE)) p.moved = true;
+    }, { capture: true, signal });
+    document.addEventListener('pointerup', (e) => {
+      const p = this.rightPress;
+      if (!p || e.button !== 2) return;
+      p.down = false;
+      if (p.pending && !p.moved) this.openAt(p.pending);
+      p.pending = null;
+    }, { capture: true, signal });
+    // Show context menu on right-click
+    document.addEventListener('contextmenu', (e) => {
+      if (!this.bound || !inCanvas(e.target)) return;
+      e.preventDefault();
+      const p = this.rightPress;
+      if (p?.down) {
+        p.pending = e;
+        return;
+      }
+      this.rightPress = null;
+      // (Windows: after the release of a right drag that panned)
+      if (p?.moved) return;
+      this.openAt(e);
     }, { signal });
 
     // Hide context menu on click elsewhere

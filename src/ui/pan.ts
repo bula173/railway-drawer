@@ -1,10 +1,5 @@
-import { Graph, InternalEvent, PanningHandler, type InternalMouseEvent } from '@maxgraph/core';
+import { Graph, InternalEvent, PanningHandler, type EventObject, type InternalMouseEvent } from '@maxgraph/core';
 import { installOnce } from '../core/install-once';
-
-/** Whether `evt` has no modifier key held. */
-function noModifiers(evt: MouseEvent): boolean {
-  return !evt.shiftKey && !evt.altKey && !evt.ctrlKey && !evt.metaKey;
-}
 
 /** Graphs in Space pan mode (PanController): a left press pans from the press on. */
 const PAN_MODE = new WeakSet<Graph>();
@@ -21,15 +16,23 @@ function panningHandlerOf(graph: Graph): PanningHandler {
 export function installPanning(graph: Graph): void {
   if (!installOnce(graph, 'panning')) return;
   const handler = panningHandlerOf(graph);
+  // draw.io (EditorUi isForcePanningEvent): a plain left drag on the background draws the rubber
+  // band, never pans; the right button pans (also over shapes), a right click without a move opens
+  // the context menu (context-menu.ts shows it on the release)
   handler.usePopupTrigger = false;
-  handler.useLeftButtonForPanning = true;
+  handler.useLeftButtonForPanning = false;
   handler.panningEnabled = true;
-  // Plain left press on the background (no cell state, no modifier): pans once moved beyond the
-  // tolerance; the press is consumed, so no rubber band starts
-  handler.isPanningTrigger = (me: InternalMouseEvent): boolean => {
+  handler.isPanningTrigger = (): boolean => false;
+  // Right press: a panning trigger before any other handler sees it (no selection, no move, no rubber
+  // band); panning starts beyond the click tolerance (mouseMove below), so a click is still a click
+  graph.addListener(InternalEvent.FIRE_MOUSE_EVENT, (_sender: unknown, eo: EventObject) => {
+    const me = eo.getProperty('event') as InternalMouseEvent;
+    if (eo.getProperty('eventName') !== InternalEvent.MOUSE_DOWN || me.isConsumed() || handler.active) return;
     const evt = me.getEvent() as MouseEvent;
-    return evt.button === 0 && !me.getState() && noModifiers(evt);
-  };
+    if (evt.button !== 2 || !graph.isEnabled()) return;
+    handler.start(me);
+    me.consume();
+  });
   const origForce = handler.isForcePanningEvent.bind(handler);
   handler.isForcePanningEvent = (me: InternalMouseEvent): boolean => {
     const evt = me.getEvent() as MouseEvent;
@@ -37,8 +40,8 @@ export function installPanning(graph: Graph): void {
     if (PAN_MODE.has(graph) && evt.button === 0) return true;
     return origForce(me);
   };
-  // A background press starts panning only beyond the click tolerance (graph.tolerance, 4 px; maxGraph
-  // uses snapTolerance, 0: a 1 px hand jitter turned the click that clears the selection into a pan)
+  // A right press starts panning only beyond the click tolerance (graph.tolerance, 4 px; maxGraph
+  // uses snapTolerance, 0: a 1 px hand jitter turned the click into a pan)
   const origMove = handler.mouseMove.bind(handler);
   handler.mouseMove = (sender: unknown, me: InternalMouseEvent): void => {
     // (forced panning, Space / middle button, is active from the press on)
@@ -53,7 +56,7 @@ export function installPanning(graph: Graph): void {
     }
     origMove(sender as never, me);
   };
-  // A pan never ends in a click (which would clear the selection), whatever its direction
+  // A pan never ends in a click (which would change the selection), whatever its direction
   const origUp = handler.mouseUp.bind(handler);
   handler.mouseUp = (sender: unknown, me: InternalMouseEvent): void => {
     const panned = handler.active;
@@ -69,16 +72,16 @@ export function installPanning(graph: Graph): void {
 }
 
 /**
- * Panning (the tab graph div is the scroll container, canvas-scroll.ts, so maxGraph's
+ * Panning like draw.io (the tab graph div is the scroll container, canvas-scroll.ts, so maxGraph's
  * PanningHandler pans with the scrollbars, `useScrollbarsForPanning`):
- * - a left-button drag on the EMPTY background pans, like a map (default cursor, grabbing while panning);
- *   a press on a shape, an edge, a handle or a group's gap (canvas-interaction.ts gives it the
- *   group) still selects / moves it; a click (a move under graph.tolerance, 4 px) still clears the selection;
- * - Shift+drag (and Alt+drag, maxGraph's forced rubber band) on the background draws the rubber
- *   band; Ctrl/Cmd+drag keeps it too;
+ * - a plain left drag on the empty background draws the rubber band (RubberBandHandler; Shift or
+ *   Ctrl/Cmd+drag adds to the selection, Alt+drag starts it also over a shape), never pans; a click
+ *   (a move under graph.tolerance, 4 px) clears the selection;
+ * - a right-button drag pans, anywhere (also over shapes; grabbing cursor while panning); a right
+ *   click without a move opens the context menu (shown on the release, context-menu.ts);
  * - Space+drag (also over shapes) and middle-button drag pan from the press on ("force panning":
  *   the press is consumed, so it neither selects, moves nor starts a rubber band).
- * Right-drag keeps opening the context menu (no popup-trigger panning).
+ * A pan never ends in a click.
  */
 export class PanController {
   private graph: Graph;

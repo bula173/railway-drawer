@@ -10,7 +10,7 @@
  * click on another object while editing selects that object. A Properties / Data panel field: a click on the
  * canvas blurs it and deselects; Escape in the field blurs it, a second Escape clears the selection. A click in a
  * group's gap selects the group (press-to-move), a click in the scroll padding outside the drawing or near the
- * canvas edge deselects, a pan drag keeps the selection (a sub-tolerance jitter is still a click), and the
+ * canvas edge deselects, a pan drag (right button) keeps the selection (a sub-tolerance jitter is still a click), and the
  * multi-selection box (> 10 cells) lets background clicks through.
  */
 import { test, expect } from '@playwright/test';
@@ -301,15 +301,16 @@ test('panel fields, group gaps, scroll padding, pan drags and the multi-selectio
     await t.check(`edit + second click ${name} deselects`, 'sel=0 edit=none', () => state(page));
   }
 
-  // a pan drag keeps the selection; the next click deselects
+  // a pan drag (right button, draw.io) keeps the selection and opens no context menu; the next click deselects
   await clearAll(page);
   await click(page, rect);
   await page.mouse.move(empty.x, empty.y);
-  await page.mouse.down();
+  await page.mouse.down({ button: 'right' });
   await page.mouse.move(empty.x + 30, empty.y + 20, { steps: 4 });
   await page.mouse.move(empty.x + 60, empty.y + 40, { steps: 4 });
-  await page.mouse.up();
+  await page.mouse.up({ button: 'right' });
   await t.check('pan drag keeps the selection', 'sel=1 edit=none', () => state(page));
+  await expect(page.locator('#context-menu:visible')).toHaveCount(0);
   await click(page, await emptyInside(page));
   await t.check('after a pan a click empty deselects', 'sel=0 edit=none', () => state(page));
 
