@@ -14,7 +14,7 @@ import type { KindId } from './catalogue';
 import { getKind, parseNumber } from './catalogue';
 import { centerOf, trackPolyline } from './geometry';
 import { kmAtPoint, kmScaleOf } from './km';
-import { allCells, getCellKind } from './object-data';
+import { allCells, getCellKind, nextFreeId, usedIds } from './object-data';
 import { readRootAttribute, setRootAttribute } from './project-settings';
 import { railwayObjectOf, renameObjectIds } from './rename-id';
 import type { RenameResult } from './rename-id';
@@ -298,6 +298,40 @@ function sequence(conv: KindConvention, direction: string): () => number {
     n += step;
     return out;
   };
+}
+
+/**
+ * The ID of ONE new object of `kind` under the diagram's conventions (the smart suggestions, inserts that
+ * should look renumbered already): the first number of the kind's sequence (direction parity, `{side}`,
+ * `{track}`, route `{entry}` / `{exit}`, station prefix) whose ID is not in `taken` (upper case; default:
+ * the IDs in use). Kinds without an enabled convention get the generated `S1`, `BG1`, ... (nextFreeId).
+ */
+export function nextConventionalId(
+  model: GraphDataModel,
+  kind: KindId,
+  vars: { direction?: string; track?: string; entry?: string; exit?: string } = {},
+  taken: Set<string> = usedIds(model, kind)
+): string {
+  const settings = readNumberingSettings(model);
+  const conv = (NUMBERING_KINDS as readonly string[]).includes(kind) ? settings.kinds[kind as NumberingKind] : null;
+  if (!conv || !conv.enabled) return nextFreeId(kind, taken);
+  const direction = vars.direction ?? '';
+  const values: Record<string, string> = {
+    side: direction === 'reverse' ? conv.sideReverse : direction === 'nominal' ? conv.sideNominal : '',
+    track: vars.track ?? '',
+    entry: vars.entry ?? '',
+    exit: vars.exit ?? '',
+  };
+  if (!/\{n\}/.test(conv.template)) {
+    const id = formatNumberedId(conv, 0, settings.station, values);
+    return id && !taken.has(id.toUpperCase()) ? id : nextFreeId(kind, taken);
+  }
+  const next = sequence(conv, direction);
+  for (let i = 0; i < 100_000; i++) {
+    const id = formatNumberedId(conv, next(), settings.station, values);
+    if (!taken.has(id.toUpperCase())) return id;
+  }
+  return nextFreeId(kind, taken);
 }
 
 /** The cells in scope: the selected railway objects (and railway objects inside selected groups). */
