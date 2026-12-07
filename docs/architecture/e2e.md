@@ -200,6 +200,15 @@
   (autosave) keeps it, Review panel item / filters / record CSV / jump, .drawio has `rdReview`; fake remote file with
   history -> stored versions listed, two commits compared. Theme contrast: `compare view, comment markers, thread popover
   and Review panel` per theme (6 surfaces).
+- `tests/e2e/scenario-from-description.spec.ts` (any port; Anthropic Messages API mocked with `page.route`, key written
+  with `writeSettings`): Extras > Scenario from Description… with the Polish L1→L2 description (light and dark) -> mocked
+  tool calls (list_templates, apply_railway_script with the skill's `TRANSITION_SCRIPT`, create_scenario, 3 steps of
+  set_states / show_etcs_state / add_scenario_step, check_drawing / check_layout, view_scenario); the reply held at step 2
+  to check the progress log (disabled fields, Cancel); then the dialog closes, a new tab, the view plays step 1, 3 steps
+  each with occupancy and the ETCS overlay, the request has the skill prompt and no key; the notification's Undo removes
+  scenario and layout. Cancel during a request -> "Cancelled."; no provider -> notice, "Open the AI tab"; the Scenarios
+  panel's "From description…". Screenshots `SFD_SHOT_DIR` (default: the test output folder). theme-contrast audits the
+  dialog (no-provider notice; tool log with an error, status, reply) per theme (2 surfaces).
 - `tests/e2e/test-spec-report.spec.ts` (any port): "Level transition L1 → L2" template + 3-step scenario + Polish title block
   (set up through `executeAiTool` on the active tab) -> File > Export > Scenario > Test Specification… XLSX (zip parsed:
   summary + one case sheet, Given / When / Then, state changes) -> File > Export > Design Report (PDF)…: 11 section rows,

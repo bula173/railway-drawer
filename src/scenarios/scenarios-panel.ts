@@ -11,6 +11,7 @@
  * step shows it read-only on the canvas (ScenarioViewer). Other dialogs are the template dialogs.
  */
 import { emit } from '../core/event-bus';
+import { commandRegistry } from '../ui/commands/registry';
 import { promptTemplateDetails, confirmTemplateDialog } from '../ui/templates/template-dialogs';
 import type { TemplateDetails, TemplateDetailsOptions } from '../ui/templates/template-dialogs';
 import type { PaletteEntry } from '../ui/drawio-palette/contracts';
@@ -666,7 +667,12 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
     add.type = 'button';
     add.disabled = !t;
     add.addEventListener('click', () => run(newScenario));
-    toolbar.append(tabName, add);
+    // Extras > Scenario from Description… (the AI draws a pasted description; lazy dialog)
+    const fromText = el('button', 'rd-tpl-btn rd-tpl-btn-small rd-scn-from-description', 'From description…');
+    fromText.type = 'button';
+    fromText.title = 'Paste a scenario description: the AI assistant draws the layout and builds the scenario';
+    fromText.addEventListener('click', () => commandRegistry.run('scenarioFromDescription'));
+    toolbar.append(tabName, fromText, add);
     root.appendChild(toolbar);
 
     if (!t) return;

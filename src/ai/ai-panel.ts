@@ -27,10 +27,13 @@ import type { AdapterLoader } from './chat/providers/load';
 import { activeProvider, missingForChat, readSettings, writeSettings } from './chat/settings';
 import type { AiSettings } from './chat/settings';
 import { buildSystemPrompt } from './system-prompt';
-import type { AiTarget } from './target';
 import { getToolDef } from './tool-defs';
 import { executeAiTool } from './tools';
 import type { ToolOutcome } from './tools';
+import { undoOwnEdits, undoTurnEdits } from './undo-edits';
+import type { TurnEdits } from './undo-edits';
+
+export { undoOwnEdits } from './undo-edits';
 
 export interface AiNotifier {
   success(message: string): void;
@@ -55,11 +58,6 @@ export interface AiPanel {
 
 /** chat = in-app chat, mcp = local MCP bridge (127.0.0.1), mcp-remote = paired remote MCP client. */
 type Source = 'chat' | 'mcp' | 'mcp-remote';
-
-interface TurnEdits {
-  target: AiTarget;
-  edits: object[];
-}
 
 /** Open state of the two groups below the chat (remembered in this browser). */
 interface GroupState {
@@ -110,17 +108,6 @@ export const AI_EXAMPLE_PROMPTS: readonly string[] = [
 
 let idCounter = 0;
 const uid = (p: string): string => `${p}-${++idCounter}`;
-
-/** Undoes `edits` (newest first) while each is the next one on the tab's undo history. */
-export function undoOwnEdits(target: AiTarget, edits: object[]): number {
-  let n = 0;
-  for (let i = edits.length - 1; i >= 0; i--) {
-    if (!target.nextUndoEdit || target.nextUndoEdit() !== edits[i]) break;
-    target.undo();
-    n++;
-  }
-  return n;
-}
 
 /** Markdown of an assistant message as a safe fragment: no images (they would load URLs the model chose). */
 function markdownFragment(text: string): DocumentFragment {
@@ -367,14 +354,7 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
   };
 
   const undoTurn = (): void => {
-    let undone = 0;
-    let total = 0;
-    for (let i = turnEdits.length - 1; i >= 0; i--) {
-      total += turnEdits[i].edits.length;
-      const n = undoOwnEdits(turnEdits[i].target, turnEdits[i].edits);
-      undone += n;
-      if (n < turnEdits[i].edits.length) break;
-    }
+    const { undone, total } = undoTurnEdits(turnEdits);
     turnEdits = [];
     addEntry(el('div', 'rd-ai-status', undone === total ? `Undid the AI turn (${undone} step${undone === 1 ? '' : 's'}).` : `Undid ${undone} of ${total} steps; later edits were kept (use Edit > Undo for the rest).`));
     updateComposer();

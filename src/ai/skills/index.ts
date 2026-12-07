@@ -6,6 +6,7 @@
  *        Each skill = steps with the exact tool sequence, data checklist, conventions, a worked
  *        example (tool calls as JSON, run headless by a unit test) and the verification. Pure.
  */
+import { DESCRIPTION_SKILLS } from './skills-description';
 import { ETCS_SKILLS } from './skills-etcs';
 import { LAYOUT_SKILLS } from './skills-layout';
 import { SCENARIO_SKILLS } from './skills-scenario';
@@ -17,7 +18,7 @@ export type { Skill, SkillArg, SkillCall } from './types';
 export { SKILL_NAMES } from './names';
 export type { SkillName } from './names';
 
-export const SKILLS: readonly Skill[] = [...LAYOUT_SKILLS, ...ETCS_SKILLS, ...SCENARIO_SKILLS].sort((a, b) => SKILL_NAMES.indexOf(a.name) - SKILL_NAMES.indexOf(b.name));
+export const SKILLS: readonly Skill[] = [...LAYOUT_SKILLS, ...ETCS_SKILLS, ...SCENARIO_SKILLS, ...DESCRIPTION_SKILLS].sort((a, b) => SKILL_NAMES.indexOf(a.name) - SKILL_NAMES.indexOf(b.name));
 
 export function getSkill(name: string): Skill | undefined {
   return SKILLS.find((s) => s.name === name);

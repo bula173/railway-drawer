@@ -143,6 +143,28 @@
   hash = node:crypto SHA-256, navigation script run in jsdom), `scenario-doc-view.test.ts` (Show changes in the view graph,
   autoplay with fake timers, Space, exports through `installScenarios`, options dialog), `tests/e2e/scenario-doc.spec.ts`.
 
+## Scenario from Description (AI)
+
+Extras > Scenario from Description… (command `scenarioFromDescription`, `src/ui/commands/features.ts`; also the
+Scenarios panel toolbar button `.rd-scn-from-description`, which runs the same command) loads the lazy dialog
+`src/ui/scenario-from-description.ts` (`openAppModal`, testid `scenario-from-description`): a pasted free-text
+description (Polish or English) + options (language, ETCS level hint, template first, new tab). The run
+(`src/ai/scenario-from-description.ts` `runScenarioFromDescription`) is the chat's tool loop (`ChatSession`, 80 tool
+rounds) with the AI panel's provider settings and the system prompt `descriptionSystemPrompt()` = chat prompt + the
+skill `scenario-from-description` (`src/ai/skills/skills-description.ts`; it routes to `subset026-procedure-scenario`,
+`etcs-train-movement-scenario`, `build-scenario`). The model draws the layout (template or Railway Script), adds the
+train and builds the scenario with the scenario tools (`create_scenario`, per step `routes` / `set_states` /
+`show_etcs_state` / `add_scenario_step`, or `build_scenario`). The run records every edit (`TurnEdits`,
+`src/ai/undo-edits.ts`) and finds the scenario it created (new id on the active tab, else the last one a tool named).
+Success: the dialog closes, `AiTarget.showScenario(id, 0)` opens the view and `viewer.play()` starts autoplay; the
+notification's Undo closes the view and undoes the run (`undoTurnEdits`, only while the edits are the newest).
+Otherwise (error, Cancel, no scenario) the dialog keeps the tool log, the reason and "Undo changes". No provider:
+notice + "Open the AI tab" (clicks the right-panel switch), nothing sent. Tests: `src/ai/__tests__/
+scenario-from-description.test.ts` (prompt, run with the mocked Messages API, Undo, Cancel, errors),
+`src/__tests__/ui/scenario-from-description.test.ts` (command, no-provider dialog), `skills.test.ts` (the worked
+example headless), e2e `scenario-from-description.spec.ts` (light + dark run, progress, Cancel, no provider, panel
+entry) and `theme-contrast.spec.ts` (dialog states). Docs: [ai.md](ai.md), docs/AI.md.
+
 ## Test specification and design report
 
 Scenarios double as test cases: File > Export > Scenario > Test Specification… / scenario row ⋯ derive a test

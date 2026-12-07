@@ -22,7 +22,7 @@
   schema-check, system-prompt, bridge/protocol, bridge/relay, mcp/* — keep them so (the Worker bundles them).
 - Skills and visual checks (learned by drawing through MCP only; pitfalls in [ai-lessons.md](ai-lessons.md)):
   `skills/` is the one source of the guided workflows (`SKILL_NAMES` in `names.ts`; content in `skills-layout.ts`,
-  `skills-etcs.ts`, `skills-scenario.ts`; Markdown in template strings with `~~~` fences so the same TS modules load in
+  `skills-etcs.ts`, `skills-scenario.ts`, `skills-description.ts`; Markdown in template strings with `~~~` fences so the same TS modules load in
   Vite, wrangler/esbuild, vitest and tools/mcp-local without `?raw`). `renderSkill(skill, args)` = request block +
   body + worked example JSON + the common verification (check_drawing + check_layout + export_drawing png). Served
   by `mcp-server.ts` as prompts (`registerPrompt`, string args via `jsonSchemaInput`, required args enforced) and
@@ -38,6 +38,13 @@
   headless with 0 errors / 0 layout issues + lessons doc in sync), `mcp-skills.test.ts` (prompts / resources over
   the Worker handler and the local server factory on an in-memory transport), `visual-etcs-tools.test.ts`, e2e
   `mcp-skills.spec.ts`.
+- Scenario from Description (Extras menu + Scenarios panel, [scenarios.md](scenarios.md)): `scenario-from-description.ts`
+  `runScenarioFromDescription` = `ChatSession` (option `maxToolRounds` 80) + `executeAiTool` on the active tab, system
+  prompt `descriptionSystemPrompt()` = `buildSystemPrompt()` + `renderSkill(scenario-from-description)` (stable,
+  cacheable; the description and the options are the user message), every edit recorded (`undo-edits.ts`
+  `undoOwnEdits` / `undoTurnEdits`, shared with "Undo AI turn"), `done` never rejects (API errors via
+  `describeApiError`). Dialog `src/ui/scenario-from-description.ts` (lazy, `openAppModal`); no confirm mode there.
+  Skill content `skills/skills-description.ts` (worked example: the Polish L1→L2 description, run headless).
 - Panel UX: the empty chat shows "Try:" example chips (`ai-example`, `AI_EXAMPLE_PROMPTS`) that fill the message box; the
   key privacy note is behind the "About your key" disclosure (`ai-about-key`); opening the panel focuses the message box,
   never the key field.
@@ -50,7 +57,7 @@
   into the setup block, which shows them per mode.
   `chat/chat-loop.ts` `ChatSession`: provider-neutral manual loop over `chat/providers/*` adapters
   (`ProviderAdapter.step` / `testKey`, `types.ts`): neutral append-only history (user / assistant + tool calls + `native`
-  per family / tool results), 30 tool rounds, Stop closes open calls, `malformed` tool JSON re-issued twice, errors as
+  per family / tool results), 30 tool rounds (`maxToolRounds` option), Stop closes open calls, `malformed` tool JSON re-issued twice, errors as
   `ProviderError` kinds -> `describeApiError` (CORS / local-server hints, never the key). Adapters are lazy chunks
   (`providers/load.ts`): `anthropic.ts` (official SDK `client.beta.messages.stream`, `dangerouslyAllowBrowser`, adaptive
   thinking, effort, top-level `cache_control`, `eager_input_streaming`, `fallbacks: "default"` where supported),

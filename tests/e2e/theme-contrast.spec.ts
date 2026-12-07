@@ -27,10 +27,13 @@
  *
  * A fourth test per theme covers Railway > Renumber Objects… (conventions and the filled preview) and the
  * live problem badges on the canvas (an error badge with its outline, the hover popup with the message).
+ * A fifth test per theme covers Extras > Scenario from Description… (the no-provider notice; a run
+ * against a mocked AI API with ok / error tool lines, the error status and the reply).
  * Runs on any port.
  */
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { sseBody } from '../../src/ai/__tests__/sse';
 import { clickMenuItem, openLeftTab, revealMenuItem } from './menu-helpers';
 
 type Theme = 'light' | 'dark';
@@ -987,6 +990,41 @@ async function auditRailwayScript(page: Page, a: Auditor): Promise<void> {
 }
 
 /** Railway > Renumber Objects… (preview filled) and the live problem badges with their popup, on a script layout. */
+/** Extras > Scenario from Description…: no-provider notice, then a run (mocked API) ending with ok / error tool lines, error status and the reply. */
+async function auditScenarioFromDescription(page: Page, a: Auditor): Promise<void> {
+  const dialog = page.getByTestId('scenario-from-description');
+  await clickMenuItem(page, 'extras', 'scenarioFromDescription');
+  await expect(dialog.getByTestId('sfd-no-provider')).toBeVisible();
+  await a.check('Scenario from Description dialog (no provider)', '[data-testid="scenario-from-description"]');
+  await a.shot('scenario-from-description-no-provider');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  const replies = [
+    sseBody({ blocks: [{ type: 'tool_use', id: 'toolu_1', name: 'list_templates', input: { query: 'L1 L2' } }, { type: 'tool_use', id: 'toolu_2', name: 'set_states', input: { items: [{ id: 'NOPE', state: 'occupied' }] } }] }),
+    sseBody({ blocks: [{ type: 'text', text: 'Nie udało się zbudować scenariusza.' }] }),
+  ];
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' };
+  await page.route('https://api.anthropic.com/**', (route) =>
+    route.request().method() === 'OPTIONS' ? route.fulfill({ status: 204, headers: cors }) : route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'text/event-stream' }, body: replies.shift() ?? '' })
+  );
+  await page.evaluate(async () => {
+    const s = await import('/src/ai/chat/settings.ts' as string);
+    s.writeSettings(s.withProvider(s.defaultSettings(), 'anthropic', { apiKey: 'sk-ant-contrast-0000000000000000' }));
+  });
+  await clickMenuItem(page, 'extras', 'scenarioFromDescription');
+  await dialog.getByTestId('sfd-example').click();
+  await dialog.getByTestId('sfd-new-tab').uncheck();
+  await dialog.getByTestId('sfd-draw').click();
+  await expect(dialog.getByTestId('sfd-status')).toHaveAttribute('data-state', 'error', { timeout: 30_000 });
+  await expect(dialog.locator('.rd-sfd-tool[data-status="error"]')).toHaveCount(1);
+  await expect(dialog.getByTestId('sfd-reply')).toBeVisible();
+  await a.check('Scenario from Description dialog (tool log, error, reply)', '[data-testid="scenario-from-description"]');
+  await a.shot('scenario-from-description-log');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+}
+
 async function auditNumberingAndProblems(page: Page, a: Auditor): Promise<void> {
   await openLeftTab(page, 'railwayScript');
   const panel = page.locator('[data-testid="railway-script-panel"]');
@@ -1178,6 +1216,22 @@ test.describe('theme contrast', () => {
       await auditNumberingAndProblems(page, a);
       await test.info().attach(`contrast-numbering-problems-${theme}.txt`, { body: a.report() || 'no offenders', contentType: 'text/plain' });
       expect(a.surfaces).toHaveLength(3);
+      expect(a.offenders, `contrast offenders:\n${a.report()}`).toEqual([]);
+      expect(pageErrors).toEqual([]);
+    });
+  }
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`${theme} theme: Scenario from Description dialog (notice, tool log, error) meets WCAG AA contrast`, async ({ page }) => {
+      const pageErrors: string[] = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openApp(page, theme);
+
+      const a = new Auditor(page, theme);
+      await auditScenarioFromDescription(page, a);
+      await test.info().attach(`contrast-scenario-from-description-${theme}.txt`, { body: a.report() || 'no offenders', contentType: 'text/plain' });
+      expect(a.surfaces).toHaveLength(2);
       expect(a.offenders, `contrast offenders:\n${a.report()}`).toEqual([]);
       expect(pageErrors).toEqual([]);
     });
