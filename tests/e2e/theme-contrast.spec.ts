@@ -780,6 +780,17 @@ async function auditFeatureSurfaces(page: Page, a: Auditor): Promise<void> {
   await run.locator('[data-testid="train-run-close"]').click();
   await expect(run).toBeHidden();
 
+  // Speed profile dialog of the same route (chart with curves and markers, data warnings, key points)
+  await openMenu(page, 'railway');
+  await page.locator('.menu-dropdown[data-menu="railway"] [data-action="railwayRoute:speedProfile"]').click();
+  const speed = page.locator('[data-testid="speed-profile-dialog"]');
+  await expect(speed).toHaveAttribute('data-state', 'ready');
+  await expect(speed.locator('path[data-curve="permitted"]')).toHaveCount(1);
+  await a.check('Speed profile dialog (chart, warnings, key points)', '.rd-route-dialog-overlay');
+  await a.shot('speed-profile');
+  await page.keyboard.press('Escape');
+  await expect(speed).toHaveCount(0);
+
   // Scenario with two steps (S1 moved in step 2), viewed with "Show changes" and autoplay
   await page.locator('[data-right-panel="scenarios"]').click();
   const panel = page.locator('#scenarios-panel');
