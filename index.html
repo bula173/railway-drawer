@@ -134,6 +134,10 @@
               <div class="menu-dropdown-item" data-action="toggleErtmsTab" role="menuitemcheckbox" aria-checked="false">ERTMS Tab</div>
               <!-- src/ui/hover-arrows.ts (draw.io View > Connection Arrows, Alt+Shift+A) -->
               <div class="menu-dropdown-item" data-action="toggleConnectionArrows" role="menuitemcheckbox" aria-checked="true" title="Arrows around the shape under the pointer: click to add a connected copy, drag to connect (Alt+Shift+A)">Connection Arrows</div>
+              <!-- src/railway/live-problems.ts: badges of the live checks on the objects (F8 / Shift+F8) -->
+              <div class="menu-dropdown-item" data-action="toggleCanvasProblems" role="menuitemcheckbox" aria-checked="true" title="Error / warning badges of the checks on the objects while you draw">Show Problems on Canvas</div>
+              <div class="menu-dropdown-item" data-action="nextProblem" title="Select the next object with a problem (F8)">Next Problem</div>
+              <div class="menu-dropdown-item" data-action="previousProblem" title="Select the previous object with a problem (Shift+F8)">Previous Problem</div>
               <div class="rd-sep"></div>
               <!-- src/print: the drawing pages (sheets) of the file -->
               <div class="menu-dropdown-item" data-action="pages" title="Go to, add, rename or delete the pages of the file">Pages…</div>
@@ -194,7 +198,9 @@
               <div class="menu-dropdown-item" data-action="railwayRoute:conflictMatrix" title="Routes × routes: S shared section, O overlap, P points, F flank, D opposing direction">Conflict Matrix…</div>
               <div class="menu-dropdown-item" data-action="railwayRoute:updateRoutes">Update Route Paths</div>
               <div class="menu-dropdown-item" data-action="railwayRoute:recalcKm">Recalculate km</div>
+              <div class="menu-dropdown-item" data-action="railwayRoute:renumber" title="Number signals, points, sections, balise groups, axle counters, joints and routes along the line by a convention; references follow (one undo step)">Renumber Objects…</div>
               <div class="menu-dropdown-item" data-action="railwayRoute:trainRun" title="Animate a train over the selected route (or a chain of routes): sections occupied and released, timeline, scenario">Train Run…</div>
+              <div class="menu-dropdown-item" data-action="railwayRoute:speedProfile" title="Static speed profile, gradients, markers and simplified ETCS braking curves of the selected route(s) or between two selected signals">Speed Profile…</div>
               <div class="rd-sep"></div>
               <div class="menu-dropdown-item" data-action="editData" title="Data panel of the selected railway object">Edit Data…</div>
               <div class="menu-dropdown-item" data-action="etcsData" title="ETCS telegram header and packets of the selected balise group (linking, MA, gradient, speed profile, …)">ETCS Data…</div>

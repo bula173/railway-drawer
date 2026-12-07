@@ -5,7 +5,7 @@
  *        nudge, Enter / Space (label editing), and the context menu's own variants (they act on the
  *        right-clicked cells; Paste at the click position), Lock, Edit Style, Set as Default Style.
  */
-import type { Cell } from '@maxgraph/core';
+import type { Cell, Graph } from '@maxgraph/core';
 import { ClipboardService } from '../../services/clipboard-service';
 import { selectEdges, selectNone, selectVertices } from '../arrange-commands';
 import { duplicateCells } from '../duplicate-offset';
@@ -13,6 +13,7 @@ import { toggleCellsLocked } from '../cell-lock';
 import { scrollSelectionIntoView } from '../canvas-scroll';
 import { logger } from '../../drawio/logger';
 import { isMod, keyOf } from './keymap';
+import { isEditableTarget } from '../../core/keyboard-guard';
 import type { Command, CommandContext } from './types';
 
 /** The cells a context-menu command acts on (the right-clicked selection), without nulls. */
@@ -99,8 +100,9 @@ export const editCommands: readonly Command[] = [
     id: 'duplicate',
     label: 'Duplicate',
     shortcut: { mod: true, key: 'D' },
-    keys: [{ phase: 'bubble', guard: 'graph', match: (e) => isMod(e) && e.key === 'd' }],
-    help: [{ section: 'Edit', order: 60, description: 'Duplicate' }],
+    // draw.io: Ctrl/Cmd+D and Ctrl/Cmd+Enter (the label editor commits on Ctrl/Cmd+Enter itself)
+    keys: [{ phase: 'bubble', guard: 'graph', match: (e) => isMod(e) && !e.shiftKey && !e.altKey && (e.key === 'd' || e.key === 'Enter') }],
+    help: [{ section: 'Edit', order: 60, description: 'Duplicate', keys: (mac) => (mac ? '⌘D / ⌘Enter' : 'Ctrl+D / Ctrl+Enter') }],
     run: (ctx) => {
       const tab = ctx.tab;
       if (!tab) return;
@@ -177,13 +179,34 @@ export const editCommands: readonly Command[] = [
     },
   },
   {
+    id: 'edit.blurField',
+    label: 'Leave the Field',
+    // Escape in a panel field (Properties, Data, palette search, ...) gives the focus back to the page, so the
+    // next Escape clears the selection (edit.clearSelection skips keys typed into fields). Fields that handle
+    // Escape themselves (preventDefault: dialogs, the ID / label editors, the Data panel) and fields inside a
+    // dialog are left alone; maxGraph's cell editor (inside the canvas) cancels itself.
+    keys: [
+      {
+        phase: 'bubble',
+        guard: 'none',
+        preventDefault: false,
+        match: (e) => e.key === 'Escape' && !e.defaultPrevented && !e.isComposing,
+        when: (_e, ctx) => {
+          const focus = document.activeElement;
+          return isEditableTarget(focus) && !focus!.closest('[role="dialog"]') && !ctx.tab?.graph.container.contains(focus);
+        },
+      },
+    ],
+    run: () => (document.activeElement as HTMLElement | null)?.blur(),
+  },
+  {
     id: 'edit.nudge',
     label: 'Move the Selection',
     keys: [
       {
         phase: 'capture',
         guard: 'graph',
-        match: (e) => e.key in ARROW_NUDGE && !isMod(e) && !e.altKey,
+        match: (e) => e.key in ARROW_NUDGE && !e.altKey,
         // not while the focus is on a panel control that uses the arrows itself (lists, buttons, ...)
         when: (_e, ctx) => {
           const focus = document.activeElement;
@@ -196,14 +219,20 @@ export const editCommands: readonly Command[] = [
     help: [
       { section: 'Edit', order: 130, description: 'Move the selection by 1 px', keys: () => 'Arrow keys' },
       { section: 'Edit', order: 140, description: 'Move the selection by the grid size', keys: () => 'Shift+Arrow keys' },
+      { section: 'Edit', order: 145, description: 'Resize the selected shapes by 1 px / by the grid size', keys: (mac) => (mac ? '⌘+Arrow keys / ⇧⌘+Arrow keys' : 'Ctrl+Arrow keys / Ctrl+Shift+Arrow keys') },
     ],
-    // Like draw.io: 1 px, Shift: one grid step; locked cells stay; the nudged selection stays in view
+    // Like draw.io: 1 px, Shift: one grid step; Ctrl/Cmd resizes (right / down grow, left / up
+    // shrink); locked cells stay; the nudged selection stays in view
     run: (ctx) => {
       const tab = ctx.tab;
       const e = ctx.event as KeyboardEvent | undefined;
       const nudge = e ? ARROW_NUDGE[e.key] : undefined;
       if (!tab || !e || !nudge) return;
       const step = e.shiftKey ? tab.graph.getGridSize() || 10 : 1;
+      if (isMod(e)) {
+        resizeSelectionBy(tab.graph, nudge[0] * step, nudge[1] * step);
+        return;
+      }
       if (tab.graphCommandService.nudge(nudge[0] * step, nudge[1] * step)) scrollSelectionIntoView(tab.graph);
     },
   },
@@ -214,14 +243,16 @@ export const editCommands: readonly Command[] = [
       {
         phase: 'bubble',
         guard: 'graph',
-        match: (e) => e.key === 'Enter' || e.key === ' ',
+        // draw.io: Enter / F2 (Space is pan mode, view.panStart)
+        match: (e) => (e.key === 'Enter' && !isMod(e) && !e.altKey) || e.key === 'F2',
         when: (_e, ctx) => {
           const cells = ctx.tab?.graph.getSelectionCells() ?? [];
           return cells.length === 1 && !!cells[0].isVertex && cells[0].isVertex();
         },
       },
     ],
-    // Enter / Space on one selected shape: the label editor (text-editor.ts)
+    help: [{ section: 'Edit', order: 125, description: 'Edit the label of the selected shape', keys: () => 'Enter / F2' }],
+    // Enter / F2 on one selected shape: the label editor (text-editor.ts)
     run: (ctx) => {
       const cell = ctx.tab?.graph.getSelectionCells()[0];
       if (cell) ctx.tab?.textEditorController.startInlineEditing(cell);
@@ -252,4 +283,26 @@ export const editCommands: readonly Command[] = [
 function targetCellsWithNull(ctx: CommandContext): Cell[] {
   const t = ctx.target!;
   return (t.cells.length > 0 ? t.cells : [t.cell]) as Cell[];
+}
+
+/**
+ * draw.io Ctrl/Cmd(+Shift)+arrow: the selected resizable vertices grow (dw, dh > 0) or shrink, at
+ * least 1 px; one undoable edit. Whether anything changed.
+ */
+export function resizeSelectionBy(graph: Graph, dw: number, dh: number): boolean {
+  const cells = graph.getSelectionCells().filter((c) => c.isVertex() && graph.isCellResizable(c) && c.getGeometry());
+  if (cells.length === 0) return false;
+  const model = graph.getDataModel();
+  model.beginUpdate();
+  try {
+    for (const cell of cells) {
+      const geo = cell.getGeometry()!.clone();
+      geo.width = Math.max(1, geo.width + dw);
+      geo.height = Math.max(1, geo.height + dh);
+      model.setGeometry(cell, geo);
+    }
+  } finally {
+    model.endUpdate();
+  }
+  return true;
 }

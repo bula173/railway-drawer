@@ -56,8 +56,8 @@
   `#context-menu` / toolbar dropdowns / the left-panel overflow menu, or Delete/Backspace is on the left-panel tab strip —
   every matching `graph` binding (Ctrl/Cmd+Z/Y/Shift+Z/C/X/V/A, Ctrl/Cmd+Shift+I/E/A/K/P, Delete/Backspace, Escape,
   Alt+Shift+A, arrow-key nudge). Bubble phase (after element handlers, so a field / tab button that stops a key keeps
-  it), each with its former guard: Enter/Space label editing, Space pan mode (keyup leaves it), Escape closing the menus
-  and the context menu, Ctrl/Cmd +/=/-/0/1 zoom (not in `<input>`/`<textarea>`), Ctrl/Cmd+G / Shift+G, Ctrl/Cmd+H/J/R /
+  it), each with its former guard: Enter/F2 label editing, Space pan mode (keyup leaves it), Escape closing the menus
+  and the context menu, Ctrl/Cmd +/=/-/0/1 zoom (not in `<input>`/`<textarea>`), Ctrl/Cmd+G / Shift+U (ungroup) / Shift+G (grid) / Shift+H (fit), Ctrl/Cmd+H/J/R /
   Shift+R, Ctrl/Cmd+D, F1, Alt+F/O/R/N/V/1-4 object states. Every matching binding runs, in registration order. Never
   bind a `document` keydown for an app shortcut: add `keys` to a command.
 - Shortcut hints are generated from the registry: `src/ui/shortcut-keys.ts` (`shortcutSpecFor`, `applyShortcutHints`:
@@ -198,7 +198,7 @@
   grid (gridSize 10, `gridEnabled` = View > Grid; per tab: a file's `grid` / `gridSize` on `<mxGraphModel>` are applied on
   load and written back on save, `grid-toggle.ts` `applyGridSettings` / `syncGridUi` on tab switch and load; `snapDelta` aligns an off-grid cell only on moves of half a grid step or
   more), Alt held during the drag = no grid and no track snap (Alt or Shift pressed before a press on the empty
-  background = rubber band; a plain drag there pans, src/ui/pan.ts), no guides, drag start tolerance 4 px. Context menu
+  background = rubber band, a plain drag there too; a right-drag pans, src/ui/pan.ts, docs/architecture/interaction.md), no guides, drag start tolerance 4 px. Context menu
   (`contextSelectionFor`): a right-click inside the selection (cell or ancestor selected) keeps it, else the topmost
   selectable ancestor is selected; edges get the cell menu; maxGraph's PopupMenuHandler selection is off
   (`selectOnPopup`/`clearSelectionOnBackground` = false: it changed/cleared the selection on mouse-up after Lock).
@@ -261,6 +261,18 @@
   distinguishing part of long titles in the two-line captions of the ERTMS and railway sections ("1:9 R toe L", "Tarcza Tm
   prawa", "3-komorowy prawy"); the title stays the tooltip / search text. The generated track-layout turnouts are
   "Points 1:<n> Left|Right (toe left|right)" and the PKP PLK tarcze "… prawa / lewa" (feminine).
+- Deselecting and ending edits (draw.io rules, `tests/e2e/deselect.spec.ts`): a click (press + release under
+  `graph.tolerance`, 4 px; the rubber band and the right-button pan start only beyond it, maxGraph's PanningHandler uses
+  snapTolerance 0 so a 1 px jitter was a pan) on the empty canvas or the scroll padding clears the selection; a click in a group's gap
+  selects the group (press-to-move, `cellAtBackgroundPoint`). A press outside an open editor (label textarea, railway ID
+  field, maxGraph's cell editor with `invokesStopCellEditing`) commits it first: `TextEditorController` listens to
+  `pointerdown` in the capture phase on the document (maxGraph cancels a canvas pointerdown, so no compatibility
+  `mousedown` follows: the old mousedown listeners never saw canvas presses and the editor stayed open while the click
+  cleared the selection). A press that ended an edit on the empty canvas keeps the edited cell selected (its graph CLICK is
+  consumed), the next click deselects; a press on another object selects it. Escape cancels the label / ID editor
+  (selection kept); Ctrl/Cmd+Enter commits a label (Enter = new line). Escape in a panel field (outside a dialog, not
+  handled by the field) blurs it (`edit.blurField`), the next Escape clears the selection (`edit.clearSelection`). The
+  multi-selection box (overlay, `fill: none`) does not take background clicks.
 - Editor commands (UX batch 3): double-click on a railway object (`railwayObjectOf`: the cell or its nearest ancestor
   with rdKind; a double-click in a symbol group's gap resolves by `cellAtBackgroundPoint`) opens the in-place ID field
   (`TextEditorController.startIdEditing`) -> `src/railway/rename-id.ts` `renameObjectId` (unique per kind, no spaces /

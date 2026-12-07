@@ -14,7 +14,7 @@
  *   so nothing jumps on screen;
  * - zoom keeps the point in focus: buttons, menu, keys and the zoom select zoom around the view
  *   centre (a plain `graph.zoomTo(s)` keeps the top-left corner, maxGraph's default),
- *   Ctrl/Cmd+wheel and trackpad pinch around the pointer; Fit and Actual Size centre the
+ *   Ctrl/Cmd+wheel, Alt+wheel and trackpad pinch around the pointer; Fit and Actual Size centre the
  *   content; a plain wheel scrolls (native), Shift+wheel scrolls horizontally.
  * The grid (grid-background.ts) follows the zoom and the translate.
  * Nothing here runs when the container does not scroll (unit tests without the stylesheet).
@@ -276,11 +276,11 @@ export function installCanvasScroll(graph: Graph): void {
     return view.scale;
   };
 
-  // Ctrl/Cmd+wheel and trackpad pinch (a wheel with ctrlKey) zoom around the pointer; Shift+wheel
-  // scrolls horizontally; any other wheel scrolls the container natively
+  // Ctrl/Cmd+wheel, Alt+wheel (draw.io) and trackpad pinch (a wheel with ctrlKey) zoom around the
+  // pointer; Shift+wheel scrolls horizontally; any other wheel scrolls the container natively
   const onWheel = (evt: WheelEvent): void => {
     if (!isScrollableCanvas(graph)) return;
-    if (evt.ctrlKey || evt.metaKey) {
+    if (evt.ctrlKey || evt.metaKey || evt.altKey) {
       evt.preventDefault();
       const dy = wheelPixels(evt, evt.deltaY, c.clientHeight);
       if (dy === 0) return;

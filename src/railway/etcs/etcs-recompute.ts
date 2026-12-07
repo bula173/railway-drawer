@@ -55,7 +55,7 @@ export function parseGradientSpec(text: string): { constant: number | null; step
   return out;
 }
 
-function objectById(env: EtcsEnv, kind: string, id: string): RailObject | undefined {
+function objectById(env: Pick<EtcsEnv, 'objects'>, kind: string, id: string): RailObject | undefined {
   const key = upper(id);
   return key ? env.objects.find((o) => o.kind.id === kind && upper(o.id) === key) : undefined;
 }
@@ -70,7 +70,7 @@ function speedOf(o: RailObject | undefined): number | null {
 }
 
 /** Speed limit of a piece: its points leg / section / track (first one set). */
-function pieceSpeed(env: EtcsEnv, piece: number): number | null {
+export function pieceSpeed(env: Pick<EtcsEnv, 'objects' | 'topo'>, piece: number): number | null {
   const p = env.topo.pieces[piece];
   if (p.pointsId) {
     const v = speedOf(objectById(env, 'points', p.pointsId));
@@ -81,6 +81,14 @@ function pieceSpeed(env: EtcsEnv, piece: number): number | null {
 
 /** Gradient (‰, + = rising in the nominal direction) along a segment: steps relative to the segment start. */
 function segmentGradient(env: EtcsEnv, seg: Segment): Array<{ at: number; value: number | null }> {
+  return pieceGradient(env, seg);
+}
+
+/**
+ * Gradient (‰, + = rising in the nominal direction) along the walked part `from` -> `to` (drawing
+ * units) of a piece: steps at drawing units from `from` (also the speed profile, speed-profile/).
+ */
+export function pieceGradient(env: Pick<EtcsEnv, 'objects' | 'topo'>, seg: { piece: number; from: number; to: number }): Array<{ at: number; value: number | null }> {
   const p = env.topo.pieces[seg.piece];
   const section = objectById(env, 'trackSection', p.sectionId);
   const own = section ? parseGradientSpec(readAttr(section.cell, GRADIENT_ATTR)) : null;

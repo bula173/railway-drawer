@@ -12,7 +12,7 @@ import { flipSelection, matchSelectionSize, rotateSelection90, snapSelectionToGr
 import { groupSelection, ungroupSelection } from '../grouping';
 import { logger } from '../../drawio/logger';
 import type { TabData } from '../tabs';
-import { isMod } from './keymap';
+import { isMod, keyOf } from './keymap';
 import type { Command, CommandContext } from './types';
 
 /** Whether the graph is on screen (its container attached and not hidden). */
@@ -67,8 +67,9 @@ export const arrangeCommands: readonly Command[] = [
   {
     id: 'ungroup',
     label: 'Ungroup',
-    shortcut: { mod: true, shift: true, key: 'G' },
-    keys: [{ phase: 'bubble', guard: 'graph', match: (e) => isMod(e) && e.shiftKey && e.key === 'G' }],
+    // draw.io: Ctrl/Cmd+Shift+U (Ctrl/Cmd+Shift+G is View > Grid)
+    shortcut: { mod: true, shift: true, key: 'U' },
+    keys: [{ phase: 'bubble', guard: 'graph', match: (e) => isMod(e) && e.shiftKey && !e.altKey && keyOf(e) === 'u' }],
     help: [{ section: 'Arrange', order: 20, description: 'Ungroup' }],
     run: onTab((tab) => void ungroupSelection(tab.graph)),
   },

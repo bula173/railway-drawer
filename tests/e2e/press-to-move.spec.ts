@@ -9,8 +9,9 @@
  * near the edges and corners, and dragged 30 px: each press moves the object unless it is exactly
  * on a visible connection point (within SOURCE_POINT_TOLERANCE screen px; a new connection then
  * starts, as in draw.io). Also: a selected shape moves even from a point (draw.io shows no points
- * on a selected cell), a press on a point of an unselected shape still connects, the empty
- * background pans and Shift+drag draws the rubber band. The full 5x5 grid at 100 % / 200 % is
+ * on a selected cell), a press on a point of an unselected shape still connects; on the empty
+ * background a right-drag pans (no context menu), a plain drag and Shift+drag draw the rubber band
+ * (draw.io). The full 5x5 grid at 100 % / 200 % is
  * tests/e2e/helpers/press-probe.spec.ts (PRESS_PROBE=1).
  */
 import { test, expect } from '@playwright/test';
@@ -35,7 +36,7 @@ test('a press anywhere inside every kind of object moves it (100 %, small ones a
   expect(errors).toEqual([]);
 });
 
-test('connection points: on a point of an unselected shape connects, a selected shape moves; background pans, Shift+drag selects', async ({ page }) => {
+test('connection points: on a point of an unselected shape connects, a selected shape moves; right-drag pans, a drag on the background selects', async ({ page }) => {
   const [rect] = await setupSamples(page, ['rect']);
   const box = await inTab<{ x: number; y: number; w: number; h: number }>(page, `
     const s = graph.view.getState(graph.getDataModel().getCell(arg)); const r = graph.container.getBoundingClientRect();
@@ -43,15 +44,15 @@ test('connection points: on a point of an unselected shape connects, a selected 
   const edges = () => inTab<number>(page, 'return (graph.getDefaultParent().children || []).filter((c) => c.isEdge()).length;');
   const geo = () => inTab<number[]>(page, 'const g = graph.getDataModel().getCell(arg).getGeometry(); return [g.x, g.y];', rect.probeId);
   // approached from inside the shape (the points show while it is hovered)
-  const dragFrom = async (x: number, y: number, mods: string[] = []) => {
+  const dragFrom = async (x: number, y: number, mods: string[] = [], button: 'left' | 'right' = 'left') => {
     await page.mouse.move(x + 10, y + 12);
     await page.mouse.move(x, y, { steps: 4 });
     await page.waitForTimeout(200);
     for (const m of mods) await page.keyboard.down(m);
-    await page.mouse.down();
+    await page.mouse.down({ button });
     await page.mouse.move(x + 15, y + 40, { steps: 3 });
     await page.mouse.move(x + 30, y + 80, { steps: 4 });
-    await page.mouse.up();
+    await page.mouse.up({ button });
     for (const m of mods) await page.keyboard.up(m);
   };
   // on the top quarter point of the unselected rectangle: a new edge, the shape stays
@@ -79,16 +80,26 @@ test('connection points: on a point of an unselected shape connects, a selected 
   expect(await edges()).toBe(0);
   expect(await geo()).not.toEqual(before);
   await page.keyboard.press('ControlOrMeta+z');
-  // the empty background pans; Shift+drag there draws the rubber band (selects the shape)
+  // a right-drag on the empty background pans (no context menu); a plain drag there draws the
+  // rubber band (selects the shape), Shift+drag too
   await inTab(page, 'graph.clearSelection();');
   const scroll = () => inTab<number[]>(page, 'return [graph.container.scrollLeft, graph.container.scrollTop];');
   const s0 = await scroll();
-  await dragFrom(box.x + box.w + 120, box.y + box.h + 120);
+  await dragFrom(box.x + box.w + 120, box.y + box.h + 120, [], 'right');
   expect(await scroll()).not.toEqual(s0);
   expect(await geo()).toEqual(before);
+  await expect(page.locator('.context-menu:visible, #context-menu:visible')).toHaveCount(0);
   const b2 = await inTab<{ x: number; y: number }>(page, `
     const s = graph.view.getState(graph.getDataModel().getCell(arg)); const r = graph.container.getBoundingClientRect();
     return { x: r.left + s.x - graph.container.scrollLeft, y: r.top + s.y - graph.container.scrollTop };`, rect.probeId);
+  const s1 = await scroll();
+  await page.mouse.move(b2.x - 20, b2.y - 20);
+  await page.mouse.down();
+  await page.mouse.move(b2.x + box.w + 20, b2.y + box.h + 20, { steps: 8 });
+  await page.mouse.up();
+  expect(await inTab<string[]>(page, 'return graph.getSelectionCells().map((c) => c.id);')).toEqual([rect.probeId]);
+  expect(await scroll()).toEqual(s1);
+  await inTab(page, 'graph.clearSelection();');
   await page.mouse.move(b2.x - 20, b2.y - 20);
   await page.keyboard.down('Shift');
   await page.mouse.down();

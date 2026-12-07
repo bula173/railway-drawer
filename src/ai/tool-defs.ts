@@ -21,8 +21,21 @@ export interface AiToolDef {
 export type AiToolName =
   | 'get_drawing'
   | 'apply_railway_script'
+  | 'get_railway_script'
+  | 'validate_railway_script'
+  | 'describe_railway_script'
   | 'add_shapes'
   | 'search_shapes'
+  | 'list_libraries'
+  | 'list_library_shapes'
+  | 'connect_cells'
+  | 'update_cells'
+  | 'arrange_cells'
+  | 'place_on_track'
+  | 'create_uml_diagram'
+  | 'get_uml_source'
+  | 'update_uml_diagram'
+  | 'pages'
   | 'delete_cells'
   | 'set_states'
   | 'routes'
@@ -30,6 +43,7 @@ export type AiToolName =
   | 'describe_template'
   | 'insert_template'
   | 'check_drawing'
+  | 'renumber_objects'
   | 'get_interlocking_table'
   | 'get_route_conflicts'
   | 'get_balise_data'
@@ -48,6 +62,7 @@ export type AiToolName =
   | 'view_scenario'
   | 'export_scenario'
   | 'simulate_train_run'
+  | 'get_speed_profile'
   | 'set_title_block'
   | 'export_sheets'
   | 'generate_test_spec';
@@ -99,6 +114,32 @@ const STEP_REF: ToolSchema = { type: ['integer', 'string'], description: 'Step n
 const STEP_UML = str('PlantUML source shown beside the drawing (usually a sequence diagram: @startuml … @enduml). Optional.', 20_000);
 const STEP_TEXT = str('Markdown text of the step (explanation for the reader). Optional.', 20_000);
 const num = (description: string): ToolSchema => ({ type: 'number', description, minimum: -1_000_000, maximum: 1_000_000 });
+/** Connector presets of connect_cells (cell-tools.ts CONNECTOR_PRESETS; a test keeps them equal). */
+export const CONNECTOR_PRESET_IDS = ['connector', 'orthogonal', 'rounded', 'straight', 'curved', 'dashed', 'line', 'bidirectional', 'track', 'uml-message', 'uml-return', 'uml-async', 'uml-association', 'uml-dependency', 'uml-inheritance', 'uml-realization', 'uml-composition', 'uml-aggregation'] as const;
+/** place_on_track item types (track-tools.ts TRACKSIDE_TYPES; a test keeps them equal). */
+export const TRACKSIDE_TYPE_IDS = ['platform', 'kmPost', 'speedBoard', 'gradientBoard', 'bridge', 'tunnel', 'label', 'other'] as const;
+const SCRIPT_PATCH: ToolSchema = obj(
+  {
+    upsert: { type: 'object', description: 'Lists of items merged by id: {"signals": [{"id": "S1", "at": 0.25}], "points": [...]}; a key set to null is removed.' },
+    delete: { type: 'array', maxItems: 500, items: str('Object id ("S3") or "list:id" ("signals:S3").', 120) },
+    name: str('New diagram name.', 200),
+    page: { type: 'object', description: 'New page options {scale, laneSpacing, origin}.' },
+  },
+  []
+);
+const CONNECTION: ToolSchema = obj(
+  {
+    from: str('Cell id, railway object id, or a shape key of the same add_shapes call.', 80),
+    to: str('Cell id, railway object id, or a shape key of the same add_shapes call.', 80),
+    label: str('Connector text (optional).', 500),
+    preset: { type: 'string', enum: [...CONNECTOR_PRESET_IDS], description: 'Style preset (default connector).' },
+    style: str('Extra draw.io edge style keys (optional), e.g. "strokeColor=#d79b00;".', 400),
+    fromPort: str('left|right|top|bottom|center or "x,y" fractions.', 40),
+    toPort: str('left|right|top|bottom|center or "x,y" fractions.', 40),
+    waypoints: { type: 'array', maxItems: 20, items: obj({ x: num('x'), y: num('y') }, ['x', 'y']), description: 'Bend points (drawing units).' },
+  },
+  ['from', 'to']
+);
 const TITLE_FIELD = (what: string): ToolSchema => str(what, 300);
 
 export const AI_TOOLS: readonly AiToolDef[] = [
@@ -106,9 +147,10 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'get_drawing',
     title: 'Read the drawing',
     description:
-      'Reads the active diagram tab: its Railway Script (the stored script, or one generated from the railway objects of the drawing when the tab has none), counts of railway objects by kind, and a summary of the other (non-railway) cells with ids, labels, shapes and bounds. Call this first, then edit the returned script and apply it with apply_railway_script.',
+      'Reads the active tab: the railway layout as SEMANTIC data (its Railway Script: the stored one, or one generated from the drawing; YAML text, or a JSON object with scriptFormat "json"), railway object ids by kind, shapes placed along tracks (place_on_track), other cells with ids, labels, shapes and bounds, and the pages. Call this first; then change the layout with apply_railway_script (patch for small edits) and other cells with update_cells. Example: {"scriptFormat": "json", "maxCells": 40}',
     input_schema: obj({
-      includeScript: { type: 'boolean', description: 'Include the Railway Script text (default true).' },
+      includeScript: { type: 'boolean', description: 'Include the Railway Script (default true).' },
+      scriptFormat: { type: 'string', enum: ['yaml', 'json'], description: 'yaml = text (default), json = the script as a JSON object (`railwayScript.data`).' },
       maxCells: { type: 'integer', minimum: 0, maximum: 300, description: 'Most non-railway cells to list (default 80).' },
     }),
     mutating: false,
@@ -117,15 +159,92 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'apply_railway_script',
     title: 'Apply Railway Script',
     description:
-      'Replaces the Railway Script of the active tab with `script` (YAML or JSON, railwayScript: 1) and redraws the railway layout from it in ONE undo step: objects that are gone are removed, new ones added, changed ones updated; cells the script does not own stay. Send the COMPLETE script every time (not a fragment). With errors nothing changes and the errors are returned with line:col; fix them and call again.',
-    input_schema: obj({ script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT_CHARS, description: 'The complete Railway Script (YAML preferred).' } }, ['script']),
+      'THE way to draw or change a railway layout (tracks, points, signals, track sections, axle counters, joints, balise groups, level crossings, buffer stops, LEUs, RBCs, trains, routes, line speed / gradient): send semantic data, the app does the geometry with the ERTMS library symbols, in ONE undo step. Give exactly one of: script (complete YAML/JSON text), data (complete script as a JSON object; railwayScript: 1 is added), patch (changes to the current script: {"upsert": {"signals": [{"id": "S2", "at": 1.15}]}, "delete": ["S4"]}). km = kilometres (1.25 or "1+250"). Missing optional data gets defaults and comes back as warnings; with errors nothing changes and they come back with line:col. dryRun=true only validates. Result: object counts, ids by kind, warnings, check_drawing summary. Grammar and examples: describe_railway_script. Example: {"data": {"name": "Line", "tracks": [{"id": "T1", "startKm": 0, "endKm": 2}], "signals": [{"id": "S1", "track": "T1", "at": 0.2, "type": "main"}]}}',
+    input_schema: obj({
+      script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT_CHARS, description: 'The complete Railway Script text (YAML preferred).' },
+      data: { type: 'object', description: 'The complete Railway Script as a JSON object: {name, tracks: [...], points: [...], signals: [...], sections: [...], baliseGroups: [...], routes: [...], ...}.' },
+      patch: SCRIPT_PATCH,
+      dryRun: { type: 'boolean', description: 'Validate only (what would be added / removed), draw nothing.' },
+    }),
     mutating: true,
   },
   {
-    name: 'add_shapes',
-    title: 'Add shapes',
+    name: 'get_railway_script',
+    title: 'Get Railway Script',
     description:
-      'Adds generic draw.io shapes (not railway layout: use apply_railway_script for tracks, points, signals, balises, routes...) and connectors in ONE undo step. `shape` is a name from search_shapes (e.g. "general-0-rectangle"), a shape title ("Rectangle", "Ellipse", "Text", "Cylinder"), or a draw.io style string ("shape=hexagon;fillColor=#dae8fc;"). x/y are the top-left corner in drawing units (the railway layout starts at about x=40, y=80; lanes are 80 apart). Edges connect `key`s of shapes of this call or ids of existing cells.',
+      'The Railway Script of the active tab (stored, or generated from the drawing when the tab has none) as YAML text or as a JSON object (format "json"), with the object ids by kind, its errors and whether it is in sync with the drawing. Example: {"format": "json"}',
+    input_schema: obj({ format: { type: 'string', enum: ['yaml', 'json'] } }),
+    mutating: false,
+  },
+  {
+    name: 'validate_railway_script',
+    title: 'Validate Railway Script',
+    description:
+      'Checks a Railway Script without drawing anything: give exactly one of script (text), data (JSON object) or patch (applied to the current script, as in apply_railway_script). Returns valid, errors and warnings with line:col, the object ids, and which objects an apply would add / remove; returnScript=true also returns the resulting text. Example: {"patch": {"delete": ["S3"]}}',
+    input_schema: obj({
+      script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT_CHARS },
+      data: { type: 'object' },
+      patch: SCRIPT_PATCH,
+      returnScript: { type: 'boolean' },
+    }),
+    mutating: false,
+  },
+  {
+    name: 'describe_railway_script',
+    title: 'Railway Script reference',
+    description:
+      'The Railway Script grammar for building layouts from semantic data: keys per list (catalogue fields with types and enums), units (km in kilometres, lengths in metres), defaults, the patch syntax and two worked examples (station with two points; ETCS Level 2 block with axle counters, sections, marker boards and balise groups). topic: all (default) | grammar | patch | examples.',
+    input_schema: obj({ topic: { type: 'string', enum: ['all', 'grammar', 'patch', 'examples'] } }),
+    mutating: false,
+  },
+  {
+    name: 'list_libraries',
+    title: 'List shape libraries',
+    description:
+      'The palette libraries of the Shapes tab with shape counts: railway (ertms = ERTMS/ETCS symbols, etcs-extra = ERTMS/ETCS extra boards/balises/RBC, rail-pl = Polish signalling PKP PLK semafory/tarcze/wskaźniki, track-layout = tracks, points 1:9/1:12, crossovers, platforms, km posts, speed/gradient boards), general draw.io palettes (general, misc, advanced, basic, arrows2, flowchart) and user libraries (user:<id>). includeDrawio=true adds the 500+ draw.io "More shapes" libraries (drawio:uml, drawio:bpmn, drawio:network…; query filters them). Next: list_library_shapes or search_shapes, then add_shapes with the shape id. Example: {"includeDrawio": true, "query": "uml"}',
+    input_schema: obj({
+      includeDrawio: { type: 'boolean', description: 'Also list the draw.io "More shapes" libraries (default false).' },
+      query: str('Filter for the draw.io libraries, e.g. "uml", "network".', 80),
+    }),
+    mutating: false,
+  },
+  {
+    name: 'list_library_shapes',
+    title: 'List library shapes',
+    description:
+      'Shapes of ONE library (id from list_libraries), optionally filtered by words: id (use as add_shapes `shape`), title, width/height (palette size), standardSize (railway symbol size standard used on insert), kind (railway object kind: signal, balise, points…), ports ([x,y] connection points, fractions). Paged (offset/limit). Example: {"library": "rail-pl", "query": "semafor wjazdowy"}',
+    input_schema: obj(
+      {
+        library: str('Library id, e.g. "ertms", "rail-pl", "track-layout", "general", "drawio:uml".', 120),
+        query: str('Words to filter by (optional).', 120),
+        offset: { type: 'integer', minimum: 0, maximum: 100_000 },
+        limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Default 60.' },
+      },
+      ['library']
+    ),
+    mutating: false,
+  },
+  {
+    name: 'search_shapes',
+    title: 'Search shapes',
+    description:
+      'Searches the palette libraries by words (title, tags; Polish words work for rail-pl, e.g. "tarcza manewrowa"). Each result: id (use as add_shapes `shape`), title, library, width/height, standardSize, kind (railway object kind), ports. library restricts the search; includeDrawio=true also searches the draw.io "More shapes" libraries. Example: {"query": "platform", "library": "track-layout"}',
+    input_schema: obj(
+      {
+        query: str('Search words, e.g. "km post", "semafor", "cylinder", "actor".', 120),
+        library: str('Library id to search in (optional), e.g. "track-layout" or "drawio:uml".', 120),
+        includeDrawio: { type: 'boolean', description: 'Also search the draw.io "More shapes" libraries.' },
+        limit: { type: 'integer', minimum: 1, maximum: 50 },
+      },
+      ['query']
+    ),
+    mutating: false,
+  },
+  {
+    name: 'add_shapes',
+    title: 'Add library shapes',
+    description:
+      'Adds ready-made library shapes (and optional connectors) in ONE undo step. NOT for railway layout (tracks, points, signals, sections, balise groups, routes: use apply_railway_script); for boards, platforms, km posts, legends, block diagrams, notes, UML boxes. `shape` (required): a shape id from search_shapes / list_library_shapes (preferred), an exact title ("Rectangle", "Platform"), search words, or a draw.io style ("shape=hexagon;"). Position: x/y (top-left, drawing units; the railway layout starts near x=40, y=80, lanes 80 apart, 0.5 units per metre) OR place {rightOf|leftOf|above|below: key or cell id or railway object id, gap (default 40)}; neither = right of the previous shape of this call, or below the drawing. Railway symbols get the symbol size standard, their railway kind and a free object id (objectId sets one). Returns ids. Example: {"shapes": [{"key": "a", "shape": "Rectangle", "label": "Interlocking", "x": 40, "y": 400}, {"key": "b", "shape": "Rectangle", "label": "RBC", "place": {"rightOf": "a"}}], "edges": [{"from": "a", "to": "b", "preset": "bidirectional"}]}',
     input_schema: obj(
       {
         shapes: {
@@ -133,42 +252,173 @@ export const AI_TOOLS: readonly AiToolDef[] = [
           maxItems: MAX_SHAPES,
           items: obj(
             {
-              key: str('Local name to connect edges to (optional).', 60),
-              shape: str('Shape name, title or draw.io style.', 400),
+              shape: str('Shape id, title, search words or draw.io style.', 400),
+              key: str('Local name for place / edges of this call (optional).', 60),
+              library: str('Library id to resolve titles / words in (optional).', 120),
               label: str('Text of the shape (optional).', 2000),
               x: num('Left (drawing units).'),
               y: num('Top (drawing units).'),
+              place: obj({
+                rightOf: str('Key, cell id or railway object id.', 80),
+                leftOf: str('Key, cell id or railway object id.', 80),
+                above: str('Key, cell id or railway object id.', 80),
+                below: str('Key, cell id or railway object id.', 80),
+                gap: { type: 'number', minimum: -1000, maximum: 5000, description: 'Distance (drawing units, default 40).' },
+              }),
               width: { type: 'number', minimum: 1, maximum: 5000 },
               height: { type: 'number', minimum: 1, maximum: 5000 },
-              style: str('Extra draw.io style keys, e.g. "fillColor=#fff2cc;strokeColor=#d6b656;rounded=1;" (optional).', 400),
+              style: str('Extra draw.io style keys, e.g. "fillColor=#fff2cc;strokeColor=#d6b656;" (optional).', 400),
+              objectId: str('Railway object id for a railway symbol, e.g. "S7" (default: next free id).', 80),
             },
-            ['shape', 'x', 'y']
+            ['shape']
           ),
         },
-        edges: {
-          type: 'array',
-          maxItems: MAX_EDGES,
-          items: obj(
-            {
-              from: str('Shape key of this call or an existing cell id.', 80),
-              to: str('Shape key of this call or an existing cell id.', 80),
-              label: str('Edge label (optional).', 500),
-              style: str('draw.io edge style (optional), e.g. "edgeStyle=orthogonalEdgeStyle;dashed=1;".', 400),
-            },
-            ['from', 'to']
-          ),
-        },
+        edges: { type: 'array', maxItems: MAX_EDGES, items: CONNECTION, description: 'Connectors (same fields as connect_cells).' },
       },
       []
     ),
     mutating: true,
   },
   {
-    name: 'search_shapes',
-    title: 'Search shapes',
-    description: 'Searches the shape catalogue (draw.io palettes, the ERTMS library, user libraries) by words. Returns names usable as add_shapes `shape`.',
-    input_schema: obj({ query: str('Search words, e.g. "cylinder", "cloud", "signal".', 120), limit: { type: 'integer', minimum: 1, maximum: 30 } }, ['query']),
+    name: 'connect_cells',
+    title: 'Connect cells',
+    description:
+      'Draws connectors between existing cells (cell ids, railway object ids, or add_shapes keys are not kept between calls: use the returned ids) in ONE undo step. preset: ' +
+      'connector (default, orthogonal with arrow), rounded, straight, curved, dashed, line (no arrow), bidirectional, track (a drawn track line; railway topology belongs in apply_railway_script), uml-message, uml-return, uml-async, uml-association, uml-dependency, uml-inheritance, uml-realization, uml-composition, uml-aggregation. fromPort/toPort: left|right|top|bottom|center or "x,y" fractions. Returns edge ids. Example: {"connections": [{"from": "4", "to": "7", "preset": "dashed", "label": "GSM-R", "fromPort": "right", "toPort": "left"}]}',
+    input_schema: obj({ connections: { type: 'array', minItems: 1, maxItems: MAX_EDGES, items: CONNECTION } }, ['connections']),
+    mutating: true,
+  },
+  {
+    name: 'update_cells',
+    title: 'Update cells',
+    description:
+      'Changes existing cells in ONE undo step: label, x/y (top-left) or dx/dy (move by), width/height, style (draw.io keys merged; "key=;" removes a key), data (attributes on the cell, e.g. {"rdSpeedLimit": "120"}; "" removes). id = cell id or railway object id. For railway objects drawn by the Railway Script change the script instead (apply_railway_script patch), or the next apply puts them back. Example: {"cells": [{"id": "12", "label": "RBC Warszawa", "style": "fillColor=#dae8fc;"}, {"id": "15", "dx": 40}]}',
+    input_schema: obj(
+      {
+        cells: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 300,
+          items: obj(
+            {
+              id: str('Cell id or railway object id.', 80),
+              label: str('New text.', 2000),
+              x: num('New left.'),
+              y: num('New top.'),
+              dx: num('Move right by.'),
+              dy: num('Move down by.'),
+              width: { type: 'number', minimum: 1, maximum: 5000 },
+              height: { type: 'number', minimum: 1, maximum: 5000 },
+              style: str('draw.io style keys to set, e.g. "strokeColor=#ff0000;dashed=1;".', 600),
+              data: { type: 'object', description: 'Attributes to set on the cell value (strings; "" removes).' },
+            },
+            ['id']
+          ),
+        },
+      },
+      ['cells']
+    ),
+    mutating: true,
+  },
+  {
+    name: 'arrange_cells',
+    title: 'Arrange cells',
+    description:
+      'Arranges cells in ONE undo step. action: group (label?, border?) | ungroup | align (align: left|center|right|top|middle|bottom) | distribute (direction: horizontal|vertical, 3+ shapes, equal centre spacing) | row | column | grid (columns?) laid out in the given order from x/y (default: the first cell) with gap (default 40) | front | back (z-order). Returns the ids. Example: {"action": "row", "ids": ["4", "5", "6"], "gap": 60}',
+    input_schema: obj(
+      {
+        action: { type: 'string', enum: ['group', 'ungroup', 'align', 'distribute', 'row', 'column', 'grid', 'front', 'back'] },
+        ids: { type: 'array', minItems: 1, maxItems: 500, items: str('Cell id or railway object id.', 80) },
+        align: { type: 'string', enum: ['left', 'center', 'right', 'top', 'middle', 'bottom'] },
+        direction: { type: 'string', enum: ['horizontal', 'vertical'] },
+        gap: { type: 'number', minimum: 0, maximum: 5000 },
+        columns: { type: 'integer', minimum: 1, maximum: 100 },
+        x: num('Start left (row/column/grid).'),
+        y: num('Start top (row/column/grid).'),
+        label: str('Group label.', 200),
+        border: { type: 'number', minimum: 0, maximum: 500 },
+      },
+      ['action', 'ids']
+    ),
+    mutating: true,
+  },
+  {
+    name: 'place_on_track',
+    title: 'Place along a track',
+    description:
+      'Places trackside items that are not Railway Script objects at a km of a drawn track, from the Track layout library, in ONE undo step: platform (from/to km span, below the track by default), kmPost (at; label = chainage), speedBoard, gradientBoard, bridge, tunnel, label, other (any shape). id (required) identifies the item: placing the same id again replaces it; remove deletes by id. km = kilometres. get_drawing lists them as `trackside`. Example: {"items": [{"id": "P1", "type": "platform", "track": "T2", "from": 0.65, "to": 0.95, "label": "Peron 1"}, {"id": "KM1", "type": "kmPost", "track": "T1", "at": 1.0}]}',
+    input_schema: obj({
+      items: {
+        type: 'array',
+        maxItems: 200,
+        items: obj(
+          {
+            id: str('Item id, e.g. "P1", "KM12".', 80),
+            track: str('Track id of the Railway Script, e.g. "T1".', 80),
+            type: { type: 'string', enum: [...TRACKSIDE_TYPE_IDS], description: 'Default other.' },
+            at: { type: ['number', 'string'], description: 'km (point items), e.g. 1.25 or "1+250".', maxLength: 20 },
+            from: { type: ['number', 'string'], description: 'Start km (spans: platforms, bridges, tunnels).', maxLength: 20 },
+            to: { type: ['number', 'string'], description: 'End km.', maxLength: 20 },
+            side: { type: 'string', enum: ['above', 'below'] },
+            offset: { type: 'number', minimum: 0, maximum: 500, description: 'Distance from the track (drawing units, default 10).' },
+            label: str('Text (default: platform id, km post chainage).', 200),
+            shape: str('Library shape id / title instead of the type default (search_shapes).', 200),
+          },
+          ['id', 'track']
+        ),
+      },
+      remove: { type: 'array', maxItems: 200, items: str('Item id.', 80) },
+    }),
+    mutating: true,
+  },
+  {
+    name: 'create_uml_diagram',
+    title: 'Create UML diagram',
+    description:
+      'Draws a UML diagram from PlantUML text as EDITABLE shapes in a group (like the PlantUML panel; the source stays with the group, so the user can select it and edit the text in the PlantUML panel), in ONE undo step. kind: sequence | class | state | activity | component (default: detected from the text). page: name of a page to draw on (created and shown when missing; omit = the shown page). Position: x/y (top-left), default below the drawing. Returns the group id for get_uml_source / update_uml_diagram. Example: {"plantuml": "@startuml\\nparticipant Train\\nparticipant RBC\\nTrain -> RBC: MA request\\nRBC --> Train: MA\\n@enduml", "kind": "sequence", "page": "Sequence"}',
+    input_schema: obj(
+      {
+        plantuml: str('PlantUML source (@startuml … @enduml optional).', 50_000),
+        kind: { type: 'string', enum: ['sequence', 'class', 'state', 'activity', 'component'] },
+        page: str('Page name to draw on (created when missing).', 120),
+        name: str('Group label (default "<KIND> Diagram").', 120),
+        x: num('Left.'),
+        y: num('Top.'),
+      },
+      ['plantuml']
+    ),
+    mutating: true,
+  },
+  {
+    name: 'get_uml_source',
+    title: 'Get UML source',
+    description: 'Without id: the UML diagrams (PlantUML groups) of the shown page with id, kind, name, line count. With id: the PlantUML source of that diagram. Example: {"id": "12"}',
+    input_schema: obj({ id: str('Group id from create_uml_diagram or the list.', 80) }),
     mutating: false,
+  },
+  {
+    name: 'update_uml_diagram',
+    title: 'Update UML diagram',
+    description: 'Replaces the PlantUML source of a UML diagram (group id) and redraws it in place, in ONE undo step (undo restores the shapes and the source). Example: {"id": "12", "plantuml": "@startuml\\nA -> B: hello\\n@enduml"}',
+    input_schema: obj({ id: str('Group id.', 80), plantuml: str('New PlantUML source.', 50_000), kind: { type: 'string', enum: ['sequence', 'class', 'state', 'activity', 'component'] } }, ['id', 'plantuml']),
+    mutating: true,
+  },
+  {
+    name: 'pages',
+    title: 'Pages',
+    description:
+      'Drawing pages of the active tab (View > Pages…). action: list | add (name, shown unless select=false) | rename (page, name) | select (page: show it; later tools act on it) | delete (page; dryRun=true first: cannot be undone). page = 1-based number or name; page 1 holds the Railway Script and scenarios and cannot be deleted. Page operations are not undo steps (showing a page clears the undo history, as in the app). Example: {"action": "add", "name": "Interlocking block diagram"}',
+    input_schema: obj(
+      {
+        action: { type: 'string', enum: ['list', 'add', 'rename', 'select', 'delete'] },
+        page: { type: ['integer', 'string'], minimum: 1, maxLength: 120, description: 'Page number (1 = first) or name.' },
+        name: str('Page name (add / rename).', 120),
+        select: { type: 'boolean', description: 'add: show the new page (default true).' },
+        dryRun: { type: 'boolean', description: 'delete: report only.' },
+      },
+      ['action']
+    ),
+    mutating: true,
   },
   {
     name: 'delete_cells',
@@ -261,6 +511,40 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     mutating: false,
   },
   {
+    name: 'renumber_objects',
+    title: 'Renumber objects',
+    description:
+      'Automatic numbering (Railway > Renumber Objects…): gives the objects of the chosen kinds new IDs in order along the line (km ascending = nominal direction, tie-break track lane top to bottom; or by x) by a convention per kind: template with {n} (number), {side} (direction token of signals / balise groups), {track}, routes also {entry}/{exit} (new signal IDs); start, step, digits (zero padded), prefix, suffix; parity oddNominal = PKP style (nominal direction odd numbers, reverse even), evenNominal the opposite; station = prefix of every new ID. Every reference follows (routes entry/exit/sections/points text, balise group refs, signal routes, axle counter sections). ONE undo step; the conventions are stored in the diagram. Locked objects keep their ID (keepLocked, default true); numbers taken by kept objects are skipped (skipTaken, default true). With conflicts (duplicate or invalid new IDs) nothing changes and the conflicting rows are returned. dryRun returns the plan only. Kinds not given use the diagram\'s stored conventions (defaults: signals S{n}, points W{n}, sections TC{n}, balise groups BG{n} on; axle counters AC{n}, joints J{n}, routes R{n} off).',
+    input_schema: obj({
+      kinds: obj(
+        Object.fromEntries(
+          ['signal', 'points', 'trackSection', 'baliseGroup', 'axleCounter', 'insulatedJoint', 'route'].map((k) => [
+            k,
+            obj({
+              enabled: { type: 'boolean', description: 'Renumber this kind.' },
+              template: str('e.g. S{n}, {side}{n}, W{n}, Zw{n}, TC{n}, {n}T, BG{n}, R{n}, {entry}-{exit}.', 40),
+              start: { type: 'integer', minimum: 0, maximum: 999999 },
+              step: { type: 'integer', minimum: 1, maximum: 1000 },
+              digits: { type: 'integer', minimum: 0, maximum: 6, description: 'Minimum digits of {n} (zero padded).' },
+              prefix: str('Text before the template.', 20),
+              suffix: str('Text after the template.', 20),
+              parity: { type: 'string', enum: ['none', 'oddNominal', 'evenNominal'], description: 'Direction parity (signals, balise groups).' },
+              sideNominal: str('{side} of nominal objects (default N).', 10),
+              sideReverse: str('{side} of reverse objects (default R).', 10),
+            }),
+          ])
+        )
+      ),
+      order: { type: 'string', enum: ['km', 'x'] },
+      station: str('Station prefix of every new ID, e.g. KR.', 20),
+      scope: { type: 'string', enum: ['page', 'selection'], description: 'page (default) or the current selection.' },
+      keepLocked: { type: 'boolean' },
+      skipTaken: { type: 'boolean' },
+      dryRun: { type: 'boolean', description: 'Only return the plan (nothing changes).' },
+    }),
+    mutating: true,
+  },
+  {
     name: 'get_interlocking_table',
     title: 'Interlocking table',
     description:
@@ -350,8 +634,8 @@ export const AI_TOOLS: readonly AiToolDef[] = [
   {
     name: 'list_scenarios',
     title: 'List scenarios',
-    description: 'Lists the scenarios of the active tab (right panel › Scenarios): ids, names, descriptions and steps (number, id, name, whether it has UML / text).',
-    input_schema: obj({ scenario: SCENARIO_REF }),
+    description: 'Lists the scenarios of the active tab (right panel › Scenarios): ids, names, descriptions and steps (number, id, name, whether it has UML / text). includeContent=true also returns each step\'s PlantUML and Markdown text.',
+    input_schema: obj({ scenario: SCENARIO_REF, includeContent: { type: 'boolean', description: 'Return the steps\' uml and text too.' } }),
     mutating: false,
   },
   {
@@ -511,6 +795,33 @@ export const AI_TOOLS: readonly AiToolDef[] = [
       ['routes', 'speedKmh', 'lengthM']
     ),
     mutating: true,
+  },
+  {
+    name: 'get_speed_profile',
+    title: 'Get speed profile',
+    description:
+      'Speed profile of a route, a chain of consecutive routes or the track between two signals (from/to) of the active tab, in metres from the first entry signal: static speed profile steps (rdSpeedLimit on points/sections/tracks, ETCS packet 27 where a balise group on the path has one for the travel direction), gradient steps (rdGradient, packet 21; + = uphill in the travel direction), markers (signals, balise groups, points, EoA, SvL = end of the overlap) with km, and SIMPLIFIED ETCS-like braking curves (not a certified SUBSET-026 3.13 implementation) for a train (preset etcs | passenger | freight, or values; default: the train stored in the diagram, else etcs): key points (indication / permitted / SBI / EBI start at line speed, EB stopping distance, release speed vs overlap) and warnings (indication point before the previous signal, overlap too short for the release speed, cannot stop before the SvL at line speed, missing data). curvePoints > 0 also returns that many sampled curve points. Read-only.',
+    input_schema: obj({
+      routes: { type: 'array', maxItems: 20, items: str('Route id, e.g. R1.', 80), description: 'Route ids in travel order (one route or consecutive routes).' },
+      from: str('Start signal id (when no routes are given).', 80),
+      to: str('End signal id (when no routes are given).', 80),
+      train: obj({
+        preset: { type: 'string', enum: ['etcs', 'passenger', 'freight'], description: 'Train preset (the other fields override it).' },
+        vMaxKmh: { type: 'number', minimum: 5, maximum: 500, description: 'Max train speed km/h.' },
+        brakeModel: { type: 'string', enum: ['decel', 'lambda'], description: 'Constant A_brake or brake percentage λ.' },
+        aBrake: { type: 'number', minimum: 0.1, maximum: 3, description: 'Emergency deceleration m/s² (decel model).' },
+        lambda: { type: 'number', minimum: 10, maximum: 250, description: 'Brake percentage % (lambda model).' },
+        serviceRatio: { type: 'number', minimum: 0.3, maximum: 1, description: 'Service / emergency deceleration.' },
+        tTraction: { type: 'number', minimum: 0, maximum: 30, description: 'T_traction s.' },
+        tBe: { type: 'number', minimum: 0, maximum: 60, description: 'T_be s.' },
+        tBs: { type: 'number', minimum: 0, maximum: 60, description: 'T_bs s.' },
+        tDriver: { type: 'number', minimum: 0, maximum: 30, description: 'T_driver s.' },
+        releaseKmh: { type: 'number', minimum: 0, maximum: 60, description: 'Release speed km/h (0 none).' },
+        gradientCorrection: { type: 'boolean', description: 'Correct the deceleration by the gradient (default true).' },
+      }),
+      curvePoints: { type: 'integer', minimum: 0, maximum: 200, description: 'Number of sampled curve points to return (default 0).' },
+    }),
+    mutating: false,
   },
   {
     name: 'set_title_block',

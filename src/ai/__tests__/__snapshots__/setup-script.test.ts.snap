@@ -1,0 +1,378 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`setup script generation > linux / both / local: key lines 1`] = `
+[
+  "#!/bin/sh",
+  "RD_NAME='railway-drawer-local'",
+  "RD_TOKEN='rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "RD_PORT=7391",
+  "RD_SERVER_PATH='/home/me/railway-drawer/tools/mcp-local/dist/railway-drawer-mcp.mjs'",
+  "RD_ENTRY='{"command":"node","args":["/home/me/railway-drawer/tools/mcp-local/dist/railway-drawer-mcp.mjs"],"env":{"RAILWAY_DRAWER_TOKEN":"rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB","RAILWAY_DRAWER_PORT":"7391"}}'",
+  "RD_CONFIG="\${XDG_CONFIG_HOME:-$HOME/.config}/Claude/claude_desktop_config.json"",
+  "RD_FAILED=0",
+  "RD_DESKTOP=none",
+  "RD_NODE=$(command -v node 2>/dev/null || true)",
+  "exit 1",
+  "exit 1",
+  "claude mcp remove "$RD_NAME" -s user >/dev/null 2>&1 || true",
+  "if claude mcp add --env "RAILWAY_DRAWER_TOKEN=$RD_TOKEN" --env "RAILWAY_DRAWER_PORT=$RD_PORT" --transport stdio --scope user "$RD_NAME" -- "$RD_NODE" "$RD_SERVER_PATH"; then",
+  "RD_FAILED=1",
+  "RD_FAILED=1",
+  "RD_SERVER="$RD_NAME"; export RD_SERVER",
+  "RD_COMMAND="$RD_NODE"",
+  "RD_ENV_PATH=""",
+  "exit "$RD_FAILED"",
+]
+`;
+
+exports[`setup script generation > linux / both / remote: key lines 1`] = `
+[
+  "#!/bin/sh",
+  "RD_NAME='railway-drawer'",
+  "RD_URL='https://railwaydrawer.mksystemdesign.org/mcp'",
+  "RD_TOKEN='rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "RD_EXPIRES=1796673600",
+  "RD_ENTRY='{"command":"npx","args":["-y","mcp-remote","https://railwaydrawer.mksystemdesign.org/mcp","--header","Authorization:\${RAILWAY_DRAWER_AUTH}"],"env":{"RAILWAY_DRAWER_AUTH":"Bearer rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"}}'",
+  "RD_CONFIG="\${XDG_CONFIG_HOME:-$HOME/.config}/Claude/claude_desktop_config.json"",
+  "RD_FAILED=0",
+  "RD_DESKTOP=none",
+  "if [ "$(date +%s)" -ge "$RD_EXPIRES" ]; then",
+  "exit 1",
+  "claude mcp remove "$RD_NAME" -s user >/dev/null 2>&1 || true",
+  "if claude mcp add --transport http --scope user "$RD_NAME" "$RD_URL" --header "Authorization: Bearer $RD_TOKEN"; then",
+  "RD_FAILED=1",
+  "RD_FAILED=1",
+  "RD_SERVER="$RD_NAME"; export RD_SERVER",
+  "RD_NPX=$(command -v npx 2>/dev/null || true)",
+  "RD_NODE=$(command -v node 2>/dev/null || true)",
+  "RD_FAILED=1",
+  "RD_COMMAND="$RD_NPX"",
+  "RD_ENV_PATH="$(dirname "$RD_NODE"):/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin"",
+  "exit "$RD_FAILED"",
+]
+`;
+
+exports[`setup script generation > linux / code / local: key lines 1`] = `
+[
+  "#!/bin/sh",
+  "RD_NAME='railway-drawer-local'",
+  "RD_TOKEN='rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "RD_PORT=7391",
+  "RD_SERVER_PATH='/home/me/railway-drawer/tools/mcp-local/dist/railway-drawer-mcp.mjs'",
+  "RD_FAILED=0",
+  "RD_DESKTOP=none",
+  "RD_NODE=$(command -v node 2>/dev/null || true)",
+  "exit 1",
+  "exit 1",
+  "claude mcp remove "$RD_NAME" -s user >/dev/null 2>&1 || true",
+  "if claude mcp add --env "RAILWAY_DRAWER_TOKEN=$RD_TOKEN" --env "RAILWAY_DRAWER_PORT=$RD_PORT" --transport stdio --scope user "$RD_NAME" -- "$RD_NODE" "$RD_SERVER_PATH"; then",
+  "RD_FAILED=1",
+  "RD_FAILED=1",
+  "exit "$RD_FAILED"",
+]
+`;
+
+exports[`setup script generation > linux / code / remote: key lines 1`] = `
+[
+  "#!/bin/sh",
+  "RD_NAME='railway-drawer'",
+  "RD_URL='https://railwaydrawer.mksystemdesign.org/mcp'",
+  "RD_TOKEN='rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "RD_EXPIRES=1796673600",
+  "RD_FAILED=0",
+  "RD_DESKTOP=none",
+  "if [ "$(date +%s)" -ge "$RD_EXPIRES" ]; then",
+  "exit 1",
+  "claude mcp remove "$RD_NAME" -s user >/dev/null 2>&1 || true",
+  "if claude mcp add --transport http --scope user "$RD_NAME" "$RD_URL" --header "Authorization: Bearer $RD_TOKEN"; then",
+  "RD_FAILED=1",
+  "RD_FAILED=1",
+  "exit "$RD_FAILED"",
+]
+`;
+
+exports[`setup script generation > linux / desktop / local: key lines 1`] = `
+[
+  "#!/bin/sh",
+  "RD_NAME='railway-drawer-local'",
+  "RD_TOKEN='rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "RD_PORT=7391",
+  "RD_SERVER_PATH='/home/me/railway-drawer/tools/mcp-local/dist/railway-drawer-mcp.mjs'",
+  "RD_ENTRY='{"command":"node","args":["/home/me/railway-drawer/tools/mcp-local/dist/railway-drawer-mcp.mjs"],"env":{"RAILWAY_DRAWER_TOKEN":"rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB","RAILWAY_DRAWER_PORT":"7391"}}'",
+  "RD_CONFIG="\${XDG_CONFIG_HOME:-$HOME/.config}/Claude/claude_desktop_config.json"",
+  "RD_FAILED=0",
+  "RD_DESKTOP=none",
+  "RD_NODE=$(command -v node 2>/dev/null || true)",
+  "exit 1",
+  "exit 1",
+  "RD_SERVER="$RD_NAME"; export RD_SERVER",
+  "RD_COMMAND="$RD_NODE"",
+  "RD_ENV_PATH=""",
+  "exit "$RD_FAILED"",
+]
+`;
+
+exports[`setup script generation > linux / desktop / remote: key lines 1`] = `
+[
+  "#!/bin/sh",
+  "RD_NAME='railway-drawer'",
+  "RD_URL='https://railwaydrawer.mksystemdesign.org/mcp'",
+  "RD_TOKEN='rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "RD_EXPIRES=1796673600",
+  "RD_ENTRY='{"command":"npx","args":["-y","mcp-remote","https://railwaydrawer.mksystemdesign.org/mcp","--header","Authorization:\${RAILWAY_DRAWER_AUTH}"],"env":{"RAILWAY_DRAWER_AUTH":"Bearer rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"}}'",
+  "RD_CONFIG="\${XDG_CONFIG_HOME:-$HOME/.config}/Claude/claude_desktop_config.json"",
+  "RD_FAILED=0",
+  "RD_DESKTOP=none",
+  "if [ "$(date +%s)" -ge "$RD_EXPIRES" ]; then",
+  "exit 1",
+  "RD_SERVER="$RD_NAME"; export RD_SERVER",
+  "RD_NPX=$(command -v npx 2>/dev/null || true)",
+  "RD_NODE=$(command -v node 2>/dev/null || true)",
+  "RD_FAILED=1",
+  "RD_COMMAND="$RD_NPX"",
+  "RD_ENV_PATH="$(dirname "$RD_NODE"):/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin"",
+  "exit "$RD_FAILED"",
+]
+`;
+
+exports[`setup script generation > macos / both / local: key lines 1`] = `
+[
+  "#!/bin/sh",
+  "RD_NAME='railway-drawer-local'",
+  "RD_TOKEN='rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "RD_PORT=7391",
+  "RD_SERVER_PATH='/Users/me/src/railway-drawer/tools/mcp-local/dist/railway-drawer-mcp.mjs'",
+  "RD_ENTRY='{"command":"node","args":["/Users/me/src/railway-drawer/tools/mcp-local/dist/railway-drawer-mcp.mjs"],"env":{"RAILWAY_DRAWER_TOKEN":"rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB","RAILWAY_DRAWER_PORT":"7391"}}'",
+  "RD_CONFIG="$HOME/Library/Application Support/Claude/claude_desktop_config.json"",
+  "RD_FAILED=0",
+  "RD_DESKTOP=none",
+  "RD_NODE=$(command -v node 2>/dev/null || true)",
+  "exit 1",
+  "exit 1",
+  "claude mcp remove "$RD_NAME" -s user >/dev/null 2>&1 || true",
+  "if claude mcp add --env "RAILWAY_DRAWER_TOKEN=$RD_TOKEN" --env "RAILWAY_DRAWER_PORT=$RD_PORT" --transport stdio --scope user "$RD_NAME" -- "$RD_NODE" "$RD_SERVER_PATH"; then",
+  "RD_FAILED=1",
+  "RD_FAILED=1",
+  "RD_SERVER="$RD_NAME"; export RD_SERVER",
+  "RD_COMMAND="$RD_NODE"",
+  "RD_ENV_PATH=""",
+  "exit "$RD_FAILED"",
+]
+`;
+
+exports[`setup script generation > macos / both / remote: key lines 1`] = `
+[
+  "#!/bin/sh",
+  "RD_NAME='railway-drawer'",
+  "RD_URL='https://railwaydrawer.mksystemdesign.org/mcp'",
+  "RD_TOKEN='rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "RD_EXPIRES=1796673600",
+  "RD_ENTRY='{"command":"npx","args":["-y","mcp-remote","https://railwaydrawer.mksystemdesign.org/mcp","--header","Authorization:\${RAILWAY_DRAWER_AUTH}"],"env":{"RAILWAY_DRAWER_AUTH":"Bearer rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"}}'",
+  "RD_CONFIG="$HOME/Library/Application Support/Claude/claude_desktop_config.json"",
+  "RD_FAILED=0",
+  "RD_DESKTOP=none",
+  "if [ "$(date +%s)" -ge "$RD_EXPIRES" ]; then",
+  "exit 1",
+  "claude mcp remove "$RD_NAME" -s user >/dev/null 2>&1 || true",
+  "if claude mcp add --transport http --scope user "$RD_NAME" "$RD_URL" --header "Authorization: Bearer $RD_TOKEN"; then",
+  "RD_FAILED=1",
+  "RD_FAILED=1",
+  "RD_SERVER="$RD_NAME"; export RD_SERVER",
+  "RD_NPX=$(command -v npx 2>/dev/null || true)",
+  "RD_NODE=$(command -v node 2>/dev/null || true)",
+  "RD_FAILED=1",
+  "RD_COMMAND="$RD_NPX"",
+  "RD_ENV_PATH="$(dirname "$RD_NODE"):/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin"",
+  "exit "$RD_FAILED"",
+]
+`;
+
+exports[`setup script generation > macos / code / local: key lines 1`] = `
+[
+  "#!/bin/sh",
+  "RD_NAME='railway-drawer-local'",
+  "RD_TOKEN='rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "RD_PORT=7391",
+  "RD_SERVER_PATH='/Users/me/src/railway-drawer/tools/mcp-local/dist/railway-drawer-mcp.mjs'",
+  "RD_FAILED=0",
+  "RD_DESKTOP=none",
+  "RD_NODE=$(command -v node 2>/dev/null || true)",
+  "exit 1",
+  "exit 1",
+  "claude mcp remove "$RD_NAME" -s user >/dev/null 2>&1 || true",
+  "if claude mcp add --env "RAILWAY_DRAWER_TOKEN=$RD_TOKEN" --env "RAILWAY_DRAWER_PORT=$RD_PORT" --transport stdio --scope user "$RD_NAME" -- "$RD_NODE" "$RD_SERVER_PATH"; then",
+  "RD_FAILED=1",
+  "RD_FAILED=1",
+  "exit "$RD_FAILED"",
+]
+`;
+
+exports[`setup script generation > macos / code / remote: key lines 1`] = `
+[
+  "#!/bin/sh",
+  "RD_NAME='railway-drawer'",
+  "RD_URL='https://railwaydrawer.mksystemdesign.org/mcp'",
+  "RD_TOKEN='rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "RD_EXPIRES=1796673600",
+  "RD_FAILED=0",
+  "RD_DESKTOP=none",
+  "if [ "$(date +%s)" -ge "$RD_EXPIRES" ]; then",
+  "exit 1",
+  "claude mcp remove "$RD_NAME" -s user >/dev/null 2>&1 || true",
+  "if claude mcp add --transport http --scope user "$RD_NAME" "$RD_URL" --header "Authorization: Bearer $RD_TOKEN"; then",
+  "RD_FAILED=1",
+  "RD_FAILED=1",
+  "exit "$RD_FAILED"",
+]
+`;
+
+exports[`setup script generation > macos / desktop / local: key lines 1`] = `
+[
+  "#!/bin/sh",
+  "RD_NAME='railway-drawer-local'",
+  "RD_TOKEN='rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "RD_PORT=7391",
+  "RD_SERVER_PATH='/Users/me/src/railway-drawer/tools/mcp-local/dist/railway-drawer-mcp.mjs'",
+  "RD_ENTRY='{"command":"node","args":["/Users/me/src/railway-drawer/tools/mcp-local/dist/railway-drawer-mcp.mjs"],"env":{"RAILWAY_DRAWER_TOKEN":"rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB","RAILWAY_DRAWER_PORT":"7391"}}'",
+  "RD_CONFIG="$HOME/Library/Application Support/Claude/claude_desktop_config.json"",
+  "RD_FAILED=0",
+  "RD_DESKTOP=none",
+  "RD_NODE=$(command -v node 2>/dev/null || true)",
+  "exit 1",
+  "exit 1",
+  "RD_SERVER="$RD_NAME"; export RD_SERVER",
+  "RD_COMMAND="$RD_NODE"",
+  "RD_ENV_PATH=""",
+  "exit "$RD_FAILED"",
+]
+`;
+
+exports[`setup script generation > macos / desktop / remote: key lines 1`] = `
+[
+  "#!/bin/sh",
+  "RD_NAME='railway-drawer'",
+  "RD_URL='https://railwaydrawer.mksystemdesign.org/mcp'",
+  "RD_TOKEN='rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "RD_EXPIRES=1796673600",
+  "RD_ENTRY='{"command":"npx","args":["-y","mcp-remote","https://railwaydrawer.mksystemdesign.org/mcp","--header","Authorization:\${RAILWAY_DRAWER_AUTH}"],"env":{"RAILWAY_DRAWER_AUTH":"Bearer rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"}}'",
+  "RD_CONFIG="$HOME/Library/Application Support/Claude/claude_desktop_config.json"",
+  "RD_FAILED=0",
+  "RD_DESKTOP=none",
+  "if [ "$(date +%s)" -ge "$RD_EXPIRES" ]; then",
+  "exit 1",
+  "RD_SERVER="$RD_NAME"; export RD_SERVER",
+  "RD_NPX=$(command -v npx 2>/dev/null || true)",
+  "RD_NODE=$(command -v node 2>/dev/null || true)",
+  "RD_FAILED=1",
+  "RD_COMMAND="$RD_NPX"",
+  "RD_ENV_PATH="$(dirname "$RD_NODE"):/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin"",
+  "exit "$RD_FAILED"",
+]
+`;
+
+exports[`setup script generation > windows / both / local: key lines 1`] = `
+[
+  "$RdName = 'railway-drawer-local'",
+  "$RdToken = 'rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "$RdPort = '7391'",
+  "$RdServerPath = 'C:\\src\\railway-drawer\\tools\\mcp-local\\dist\\railway-drawer-mcp.mjs'",
+  "$RdFailed = $false",
+  "$RdDesktop = 'none'",
+  "$RdNodeCmd = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1",
+  "exit 1",
+  "$RdNode = $RdNodeCmd.Source",
+  "exit 1",
+  "& claude mcp add --env "RAILWAY_DRAWER_TOKEN=$RdToken" --env "RAILWAY_DRAWER_PORT=$RdPort" --transport stdio --scope user $RdName '--' $RdNode $RdServerPath",
+  "$RdFailed = $true",
+  "$RdFailed = $true",
+  "$RdConfig = Join-Path $env:APPDATA 'Claude\\claude_desktop_config.json'",
+  "$RdEntry = [pscustomobject][ordered]@{ command = $RdNode; args = @($RdServerPath); env = [pscustomobject][ordered]@{ RAILWAY_DRAWER_TOKEN = $RdToken; RAILWAY_DRAWER_PORT = '7391' } }",
+  "$RdFailed = $true",
+]
+`;
+
+exports[`setup script generation > windows / both / remote: key lines 1`] = `
+[
+  "$RdName = 'railway-drawer'",
+  "$RdUrl = 'https://railwaydrawer.mksystemdesign.org/mcp'",
+  "$RdToken = 'rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "$RdExpires = 1796673600",
+  "$RdFailed = $false",
+  "$RdDesktop = 'none'",
+  "exit 1",
+  "& claude mcp add --transport http --scope user $RdName $RdUrl --header "Authorization: Bearer $RdToken"",
+  "$RdFailed = $true",
+  "$RdFailed = $true",
+  "$RdConfig = Join-Path $env:APPDATA 'Claude\\claude_desktop_config.json'",
+  "$RdFailed = $true",
+  "$RdEntry = [pscustomobject][ordered]@{ command = 'npx'; args = @('-y', 'mcp-remote', $RdUrl, '--header', 'Authorization:\${RAILWAY_DRAWER_AUTH}'); env = [pscustomobject][ordered]@{ RAILWAY_DRAWER_AUTH = "Bearer $RdToken" } }",
+  "$RdFailed = $true",
+]
+`;
+
+exports[`setup script generation > windows / code / local: key lines 1`] = `
+[
+  "$RdName = 'railway-drawer-local'",
+  "$RdToken = 'rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "$RdPort = '7391'",
+  "$RdServerPath = 'C:\\src\\railway-drawer\\tools\\mcp-local\\dist\\railway-drawer-mcp.mjs'",
+  "$RdFailed = $false",
+  "$RdDesktop = 'none'",
+  "$RdNodeCmd = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1",
+  "exit 1",
+  "$RdNode = $RdNodeCmd.Source",
+  "exit 1",
+  "& claude mcp add --env "RAILWAY_DRAWER_TOKEN=$RdToken" --env "RAILWAY_DRAWER_PORT=$RdPort" --transport stdio --scope user $RdName '--' $RdNode $RdServerPath",
+  "$RdFailed = $true",
+  "$RdFailed = $true",
+]
+`;
+
+exports[`setup script generation > windows / code / remote: key lines 1`] = `
+[
+  "$RdName = 'railway-drawer'",
+  "$RdUrl = 'https://railwaydrawer.mksystemdesign.org/mcp'",
+  "$RdToken = 'rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "$RdExpires = 1796673600",
+  "$RdFailed = $false",
+  "$RdDesktop = 'none'",
+  "exit 1",
+  "& claude mcp add --transport http --scope user $RdName $RdUrl --header "Authorization: Bearer $RdToken"",
+  "$RdFailed = $true",
+  "$RdFailed = $true",
+]
+`;
+
+exports[`setup script generation > windows / desktop / local: key lines 1`] = `
+[
+  "$RdName = 'railway-drawer-local'",
+  "$RdToken = 'rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "$RdPort = '7391'",
+  "$RdServerPath = 'C:\\src\\railway-drawer\\tools\\mcp-local\\dist\\railway-drawer-mcp.mjs'",
+  "$RdFailed = $false",
+  "$RdDesktop = 'none'",
+  "$RdNodeCmd = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1",
+  "exit 1",
+  "$RdNode = $RdNodeCmd.Source",
+  "exit 1",
+  "$RdConfig = Join-Path $env:APPDATA 'Claude\\claude_desktop_config.json'",
+  "$RdEntry = [pscustomobject][ordered]@{ command = $RdNode; args = @($RdServerPath); env = [pscustomobject][ordered]@{ RAILWAY_DRAWER_TOKEN = $RdToken; RAILWAY_DRAWER_PORT = '7391' } }",
+  "$RdFailed = $true",
+]
+`;
+
+exports[`setup script generation > windows / desktop / remote: key lines 1`] = `
+[
+  "$RdName = 'railway-drawer'",
+  "$RdUrl = 'https://railwaydrawer.mksystemdesign.org/mcp'",
+  "$RdToken = 'rdp1.AAAAAAAAAAAAAAAAAAAAAA.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'",
+  "$RdExpires = 1796673600",
+  "$RdFailed = $false",
+  "$RdDesktop = 'none'",
+  "exit 1",
+  "$RdConfig = Join-Path $env:APPDATA 'Claude\\claude_desktop_config.json'",
+  "$RdFailed = $true",
+  "$RdEntry = [pscustomobject][ordered]@{ command = 'npx'; args = @('-y', 'mcp-remote', $RdUrl, '--header', 'Authorization:\${RAILWAY_DRAWER_AUTH}'); env = [pscustomobject][ordered]@{ RAILWAY_DRAWER_AUTH = "Bearer $RdToken" } }",
+  "$RdFailed = $true",
+]
+`;

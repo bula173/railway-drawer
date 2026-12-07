@@ -25,6 +25,8 @@
  * The marks lie on a text-transparent mirror of the textarea (`data-contrast-skip`, see
  * auditInPage); their underline and the editor text over them are checked instead (MarkCheck).
  *
+ * A fourth test per theme covers Railway > Renumber Objects… (conventions and the filled preview) and the
+ * live problem badges on the canvas (an error badge with its outline, the hover popup with the message).
  * Runs on any port.
  */
 import { test, expect } from '@playwright/test';
@@ -473,14 +475,35 @@ async function auditAllSurfaces(page: Page, a: Auditor): Promise<void> {
   await expect(page.locator('[data-testid="scenario-view"]')).toBeVisible();
   await page.locator('.rd-scn-exit').click();
   await expect(page.locator('[data-testid="scenario-view"]')).toBeHidden();
-  // AI panel: settings (no key: open, key note), MCP pairing code
+  // AI panel: "Connect AI API" (no key: open; provider, Test key error, Advanced) and "Connect via
+  // MCP to local app" (setup script with the pairing controls); groups are opened idempotently (their
+  // open state is remembered between theme passes)
   await page.locator('[data-right-panel="ai"]').click();
   await expect(page.getByTestId('ai-panel')).toBeVisible();
-  await page.getByTestId('ai-connect').locator('summary').click();
-  await page.getByTestId('ai-pair-create').click();
-  await expect(page.getByTestId('ai-pair-url')).toBeVisible();
-  await a.check('right: AI panel (settings, pairing)', '#rightpanel-container');
+  const openGroup = async (id: string): Promise<void> => {
+    if (!(await page.getByTestId(id).evaluate((d) => (d as HTMLDetailsElement).open))) await page.getByTestId(`${id}-summary`).click();
+  };
+  await openGroup('ai-api');
+  await expect(page.getByTestId('ai-provider')).toBeVisible();
+  await page.getByTestId('ai-api-advanced').evaluate((d) => ((d as HTMLDetailsElement).open = true));
+  await page.getByTestId('ai-key-test').click();
+  await expect(page.getByTestId('ai-key-test-result')).toHaveAttribute('data-status', 'error');
+  await openGroup('ai-connect');
+  await page.getByTestId('ai-setup-pair').click();
+  await expect(page.getByTestId('ai-setup-script')).toBeVisible();
+  await a.check('right: AI panel (Connect via MCP, Connect AI API)', '#rightpanel-container');
   await a.shot('ai-panel');
+  // MCP setup script: selects, secret warning, script box, Test connection result
+  await page.route('**/mcp', (route) => route.fulfill({ status: 302, headers: { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login' } }));
+  await page.getByTestId('ai-setup-test').click();
+  await expect(page.getByTestId('ai-setup-test-result')).toHaveAttribute('data-status', 'blocked');
+  await a.check('right: AI panel, MCP setup script (warning, script, Access warning)', '[data-testid="ai-setup"]');
+  await page.getByTestId('ai-setup-mode').selectOption('local');
+  await expect(page.getByTestId('ai-setup-error')).toBeVisible();
+  await a.check('right: AI panel, MCP setup script (local, path error)', '[data-testid="ai-setup"]');
+  await a.shot('ai-setup-script');
+  await page.getByTestId('ai-setup-mode').selectOption('remote');
+  await page.unroute('**/mcp');
   await page.getByTestId('ai-pair-disconnect').click();
   await page.locator('[data-right-panel="properties"]').click();
 
@@ -739,7 +762,7 @@ async function auditFeatureSurfaces(page: Page, a: Auditor): Promise<void> {
   await openMenu(page, 'railway');
   await page.locator('.menu-dropdown[data-menu="railway"] [data-action="railwayRoute:ruleSettings"]').click();
   const rules = page.locator('[data-testid="rule-settings-dialog"]');
-  await expect(rules.locator('tr[data-rule]')).toHaveCount(17);
+  await expect(rules.locator('tr[data-rule]')).toHaveCount(19);
   await a.check('Rule settings dialog', '.rd-route-dialog-overlay');
   await a.shot('rule-settings');
   await page.keyboard.press('Escape');
@@ -779,6 +802,17 @@ async function auditFeatureSurfaces(page: Page, a: Auditor): Promise<void> {
   await a.shot('train-run');
   await run.locator('[data-testid="train-run-close"]').click();
   await expect(run).toBeHidden();
+
+  // Speed profile dialog of the same route (chart with curves and markers, data warnings, key points)
+  await openMenu(page, 'railway');
+  await page.locator('.menu-dropdown[data-menu="railway"] [data-action="railwayRoute:speedProfile"]').click();
+  const speed = page.locator('[data-testid="speed-profile-dialog"]');
+  await expect(speed).toHaveAttribute('data-state', 'ready');
+  await expect(speed.locator('path[data-curve="permitted"]')).toHaveCount(1);
+  await a.check('Speed profile dialog (chart, warnings, key points)', '.rd-route-dialog-overlay');
+  await a.shot('speed-profile');
+  await page.keyboard.press('Escape');
+  await expect(speed).toHaveCount(0);
 
   // Scenario with two steps (S1 moved in step 2), viewed with "Show changes" and autoplay
   await page.locator('[data-right-panel="scenarios"]').click();
@@ -930,6 +964,40 @@ async function auditRailwayScript(page: Page, a: Auditor): Promise<void> {
   await a.shot('railway-script');
 }
 
+/** Railway > Renumber Objects… (preview filled) and the live problem badges with their popup, on a script layout. */
+async function auditNumberingAndProblems(page: Page, a: Auditor): Promise<void> {
+  await openLeftTab(page, 'railwayScript');
+  const panel = page.locator('[data-testid="railway-script-panel"]');
+  await panel.locator('.rd-rs-examples').selectOption('simple-line');
+  await expect(panel.locator('[data-testid="railway-script-status"]')).toContainText('Applied:');
+
+  await openMenu(page, 'railway');
+  await page.locator('.menu-dropdown[data-menu="railway"] [data-action="railwayRoute:renumber"]').click();
+  const dialog = page.getByTestId('numbering-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('tr[data-kind="signal"] [data-field="preset"]').selectOption('S-pkp');
+  await expect(dialog.getByTestId('numbering-preview').locator('tr').nth(1)).toBeVisible();
+  await a.check('dialog: Renumber Objects (preview)', '[data-testid="numbering-dialog"]');
+  await a.shot('numbering-dialog');
+  await dialog.locator('.rd-route-dialog-close').click();
+  await expect(dialog).toHaveCount(0);
+
+  // an error (aspects out of range) on S1: badge + outline; hover opens the popup
+  await inGraph(
+    page,
+    `const cell = graph.getDefaultParent().children.find((c) => c.value && c.value.nodeType === 1 && c.value.getAttribute('rdId') === 'S1');
+     const v = cell.value.cloneNode(true);
+     v.setAttribute('rdAspects', '9');
+     graph.getDataModel().setValue(cell, v);`
+  );
+  const badge = page.locator('[data-testid="problem-badge"].rd-problem-error').first();
+  await expect(badge).toBeVisible();
+  await badge.hover();
+  await expect(page.locator('.rd-problem-pop')).toBeVisible();
+  await a.check('canvas: problem badges and popup', '[data-testid="problems-layer"]');
+  await a.shot('problem-badges');
+}
+
 test.describe('theme contrast', () => {
   for (const theme of ['light', 'dark'] as const) {
     test(`${theme} theme (localStorage rd.theme): all surfaces meet WCAG AA contrast`, async ({ page }) => {
@@ -976,6 +1044,22 @@ test.describe('theme contrast', () => {
       const a = new Auditor(page, theme);
       await auditRailwayScript(page, a);
       await test.info().attach(`contrast-railway-script-${theme}.txt`, { body: a.report() || 'no offenders', contentType: 'text/plain' });
+      expect(a.surfaces).toHaveLength(2);
+      expect(a.offenders, `contrast offenders:\n${a.report()}`).toEqual([]);
+      expect(pageErrors).toEqual([]);
+    });
+  }
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`${theme} theme: Renumber Objects dialog and problem badges meet WCAG AA contrast`, async ({ page }) => {
+      const pageErrors: string[] = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openApp(page, theme);
+
+      const a = new Auditor(page, theme);
+      await auditNumberingAndProblems(page, a);
+      await test.info().attach(`contrast-numbering-problems-${theme}.txt`, { body: a.report() || 'no offenders', contentType: 'text/plain' });
       expect(a.surfaces).toHaveLength(2);
       expect(a.offenders, `contrast offenders:\n${a.report()}`).toEqual([]);
       expect(pageErrors).toEqual([]);

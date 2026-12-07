@@ -39,7 +39,7 @@
   datalist of IDs, problems from the last check under the field), multi-select edits common fields ("(mixed)", ID
   disabled). Edits go to the cells the fields were rendered for (a field's blur `change` fires after a canvas click
   already changed the selection). `checks-panel.ts`: Run checks, Live (debounced 400 ms on model changes; localStorage
-  `rd.railway.liveChecks`), badge on the switch, issue click selects the cell, "Edit" opens Data on the field, report
+  `rd.railway.liveChecks`; the same run also feeds the canvas problem badges, [live-checks.md](live-checks.md)), badge on the switch, issue click selects the cell, "Edit" opens Data on the field, report
   buttons. Global listeners bound to the active tab's selection/data model (rebound on `tab-changed`/`tab-closed`).
   Menu commands emit bus events: `railway-edit-data-request` (Railway > Edit Data…, context menu Edit Data...),
   `railway-checks-request` (Railway > Run Checks, toolbar `#btn-railway-checks`), `railway-export-request` (File > Export > Railway Data submenu,
@@ -56,3 +56,6 @@
   Reports: File > Export > Railway Data > Balise ETCS data (CSV / .xlsx / JSON) and Balise telegram report (HTML).
 - Tests: `src/railway/__tests__/` (catalogue + real ERTMS library mapping, object data round trip/undo/insert,
   every rule, CSV/xlsx, panels with real tabs).
+- IDs: the in-place ID editor (double-click) and Railway > Renumber Objects… both rename through `rename-id.ts`
+  (`renameObjectIds`: simultaneous renames, every reference follows, one undo step; on a Railway Script tab the
+  `rdScript` key follows and the script text gets the new IDs): [numbering.md](numbering.md).

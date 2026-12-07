@@ -5,14 +5,15 @@
  *        localStorage `rd.ai.settings`, never sent anywhere but api.anthropic.com. Chat: a typed
  *        request -> mocked tool calls draw tracks/signals on the canvas -> "Undo AI turn" removes
  *        them; confirm mode shows a Keep/Discard card and Discard undoes the change (the model is
- *        told). Pairing: "Create pairing code" shows the MCP URL / Claude Code command, kept over a
- *        reload. MCP relay: a local bridge server (tools/mcp-local/src/bridge-server.ts, in this
- *        test process) relays a tool call to the page, which draws it and answers. Any port.
+ *        told). Pairing ("Connect via MCP to local app"): "Create pairing code" puts the code into
+ *        the setup script, kept over a reload; no manual setup fields. MCP relay: a local bridge
+ *        server (tools/mcp-local/src/bridge-server.ts, in this test process) relays a tool call to
+ *        the page, which draws it and answers. Any port.
  */
 import { test, expect } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 import { autosaveText } from './autosave-cache';
-import { hashSecret, parsePairingToken } from '../../src/ai/bridge/protocol';
+import { formatPairingToken, hashSecret, parsePairingToken } from '../../src/ai/bridge/protocol';
 import { sseBody } from '../../src/ai/__tests__/sse';
 import type { FakeReply } from '../../src/ai/__tests__/sse';
 import { startBridgeServer } from '../../tools/mcp-local/src/bridge-server';
@@ -73,9 +74,22 @@ async function openAi(page: Page): Promise<void> {
   await showAi(page);
 }
 
+/** Opens the "Connect AI API" group (lazy block) if closed. */
+async function openApiGroup(page: Page): Promise<void> {
+  const group = page.getByTestId('ai-api');
+  if (!(await group.evaluate((d) => (d as HTMLDetailsElement).open))) await page.getByTestId('ai-api-summary').click();
+  await expect(page.getByTestId('ai-provider')).toBeVisible();
+}
+
+/** Opens the "Connect via MCP to local app" group (lazy setup script block) if closed. */
+async function openMcpGroup(page: Page): Promise<void> {
+  const group = page.getByTestId('ai-connect');
+  if (!(await group.evaluate((d) => (d as HTMLDetailsElement).open))) await page.getByTestId('ai-connect-summary').click();
+  await expect(page.getByTestId('ai-setup-os')).toBeVisible();
+}
+
 async function saveKey(page: Page): Promise<void> {
-  const settings = page.getByTestId('ai-settings');
-  if (!(await settings.evaluate((d) => (d as HTMLDetailsElement).open))) await settings.locator('summary').click();
+  await openApiGroup(page);
   await page.getByTestId('ai-key').fill(KEY);
   await page.getByTestId('ai-key-save').click();
   await expect(page.getByTestId('ai-key-status')).toContainText('sk-ant-…cdef');
@@ -90,8 +104,10 @@ test.describe('AI assistant', () => {
       if (text.includes(KEY)) leaks.push(r.url());
     });
     await openAi(page);
-    await expect(page.getByTestId('ai-key-hint')).toContainText('Add your Anthropic API key');
+    await expect(page.getByTestId('ai-key-hint')).toHaveText("Choose a provider and add your API key in Connect AI API to chat. MCP clients (Connect via MCP to local app) don't need a key.");
     await expect(page.getByTestId('ai-send')).toBeDisabled();
+    // no key yet: the "Connect AI API" group is open, Anthropic is the default provider
+    await expect(page.getByTestId('ai-provider')).toHaveValue('anthropic');
     const key = page.getByTestId('ai-key');
     await expect(key).toHaveAttribute('type', 'password');
     await key.fill(KEY);
@@ -110,18 +126,18 @@ test.describe('AI assistant', () => {
       for (let i = 0; i < sessionStorage.length; i++) out[`session:${sessionStorage.key(i)!}`] = sessionStorage.getItem(sessionStorage.key(i)!) ?? '';
       return out;
     });
-    expect(JSON.parse(stored['rd.ai.settings']).apiKey).toBe(KEY);
+    expect(JSON.parse(stored['rd.ai.settings']).providers.anthropic.apiKey).toBe(KEY);
     expect(Object.entries(stored).filter(([k, v]) => k !== 'rd.ai.settings' && v.includes(KEY))).toEqual([]);
     await page.reload();
     await showAi(page);
+    await openApiGroup(page);
     await expect(page.getByTestId('ai-key-status')).toHaveText('Key saved in this browser: sk-ant-…cdef');
     // the diagram cache and a .drawio download never contain the key
     const cache = await autosaveText(page);
     expect(cache).not.toContain(KEY);
-    await page.getByTestId('ai-settings').locator('summary').click();
     await page.getByTestId('ai-key-remove').click();
     await expect(page.getByTestId('ai-key-status')).toHaveText('No key saved.');
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rd.ai.settings') ?? '{}').apiKey)).toBe('');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rd.ai.settings') ?? '{}').providers.anthropic.apiKey)).toBe('');
     expect(leaks).toEqual([]);
   });
 
@@ -190,35 +206,38 @@ test.describe('AI assistant', () => {
     expect(result.content).toContain('discarded');
   });
 
-  test('pairing: the MCP URL and Claude Code command are shown and kept over a reload', async ({ page }) => {
+  test('pairing: the code goes into the setup script and is kept over a reload; no manual setup fields', async ({ page }) => {
     await openAi(page);
-    const connect = page.getByTestId('ai-connect');
-    await connect.locator('summary').click();
-    await page.getByTestId('ai-pair-create').click();
-    const url = await page.getByTestId('ai-pair-url').inputValue();
-    expect(url).toMatch(/^http:\/\/localhost:\d+\/mcp\?pair=rdp1\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/);
-    const token = await page.getByTestId('ai-pair-token').inputValue();
-    expect(parsePairingToken(token)).not.toBeNull();
-    await expect(page.getByTestId('ai-pair-cmd')).toHaveValue(`claude mcp add --transport http railway-drawer ${new URL(url).origin}/mcp --header "Authorization: Bearer ${token}"`);
+    await openMcpGroup(page);
+    for (const id of ['ai-pair-url', 'ai-pair-token', 'ai-pair-cmd', 'ai-local-config', 'ai-local-port']) await expect(page.getByTestId(id)).toHaveCount(0);
+    await page.getByTestId('ai-setup-pair').click();
+    const stored = await page.evaluate(() => JSON.parse(sessionStorage.getItem('rd.ai.pairing') ?? '{}') as { token?: string });
+    const token = parsePairingToken(stored.token);
+    expect(token).not.toBeNull();
+    await expect(page.getByTestId('ai-setup-script')).toHaveValue(new RegExp(formatPairingToken(token!).replace(/\./g, '\\.')));
     await expect(page.getByTestId('ai-pair-status')).not.toBeEmpty();
     await page.reload();
     await showAi(page);
-    await page.getByTestId('ai-connect').locator('summary').click();
-    await expect(page.getByTestId('ai-pair-token')).toHaveValue(token);
+    // the group stays open (remembered) and the pairing is kept
+    await expect(page.getByTestId('ai-setup-os')).toBeVisible();
+    await expect(page.getByTestId('ai-setup-script')).toHaveValue(new RegExp(formatPairingToken(token!).replace(/\./g, '\\.')));
     await page.getByTestId('ai-pair-disconnect').click();
-    await expect(page.getByTestId('ai-pair-create')).toBeVisible();
+    await expect(page.getByTestId('ai-setup-pair')).toBeVisible();
     expect(await page.evaluate(() => sessionStorage.getItem('rd.ai.pairing'))).toBeNull();
   });
 
   test('MCP relay round trip through the local bridge draws in the page', async ({ page }) => {
     await openAi(page);
-    await page.getByTestId('ai-connect').locator('summary').click();
-    const config = JSON.parse(await page.getByTestId('ai-local-config').inputValue()) as { mcpServers: Record<string, { env: Record<string, string> }> };
-    const token = parsePairingToken(config.mcpServers['railway-drawer-local'].env.RAILWAY_DRAWER_TOKEN)!;
+    // the local bridge token (in the setup script) lives in this browser; the port is the script's default
+    const local = await page.evaluate(() => JSON.parse(localStorage.getItem('rd.ai.local') ?? '{}') as { token: string });
+    const token = parsePairingToken(local.token)!;
     const server = await startBridgeServer({ token, port: 0, callTimeoutMs: 20_000 });
     try {
-      await page.getByTestId('ai-local-port').fill(String(server.port));
-      await page.getByTestId('ai-local-port').dispatchEvent('change');
+      await page.evaluate((port) => localStorage.setItem('rd.ai.local', JSON.stringify({ ...JSON.parse(localStorage.getItem('rd.ai.local') ?? '{}'), port })), server.port);
+      await page.reload();
+      await showAi(page);
+      await openMcpGroup(page);
+      await page.getByTestId('ai-setup-mode').selectOption('local');
       await page.getByTestId('ai-local-connect').click();
       await expect(page.getByTestId('ai-local-status')).toHaveAttribute('data-status', 'connected');
       const result = await server.relay.call(hashSecret(token.secret), 'apply_railway_script', { script: SCRIPT });

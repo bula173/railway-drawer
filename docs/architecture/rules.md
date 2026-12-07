@@ -34,6 +34,8 @@
 | `etcs-packet-direction` | Packet direction vs the group / Kierunek pakietu a grupa | warning | — | Q_DIR nominal/reverse needs the group's orientation; a single unlinked balise needs Q_DIR both; packet 5 / 12 look towards the groups / main signals of that direction. |
 | `etcs-tsr-revocation` | TSR without revocation / TSR bez odwołania | warning | — | A revocable packet 65 (NID_TSR ≠ 255) has a packet 66 with its NID_TSR somewhere in the drawing. |
 | `etcs-packet-invalid` | Invalid ETCS packet data / Błędne dane pakietów ETCS | error | — | The group's ETCS data passes the editor validation (one finding per group). |
+| `overlap-braking` | Overlap too short for line speed / Zakładka za krótka dla prędkości | warning, **off by default** | speed 0 (= line speed), decel 0.7 m/s², reaction 3 s | Simplified braking model ([speed-profiles.md](speed-profiles.md)): overlap ≥ v·reaction + v²/2a at the speed of a train passing the exit signal (level track). |
+| `indication-before-signal` | Indication point before the previous signal / Punkt wskazania przed poprzednim semaforem | warning, **off by default** | speed 0 (= highest line speed of the route), decel 0.5 m/s², T_bs 3 s, T_driver 4 s | Simplified ETCS-like: the indication point for the EoA at the exit signal lies after the route's entry signal. |
 
 The ETCS rules (`etcs/etcs-checks.ts`, [etcs-data.md](etcs-data.md)) only run on drawings with ETCS data
 (`rdEtcs` on a group), except the duplicate NID_BG rule; the built-in templates have none (0 findings).
@@ -120,3 +122,7 @@ and track-layout have no templates) and the 3 Railway Script examples (`SCRIPT_T
 - Tests: `src/railway/__tests__/interlocking.test.ts` (single points station, crossover, opposing routes on
   parallel tracks, matrix symmetry, PL/EN tables, xlsx), `rule-checks.test.ts` (every rule pass/fail, no km,
   settings persistence/undo/round trip, all ERTMS templates), `tests/e2e/interlocking.spec.ts`.
+
+## Results on the canvas
+The live / manual checks run emits `railway-checks-result` (issues + rule notes with `cellIds`); View > Show
+Problems on Canvas draws them as badges on the objects (F8 / Shift+F8 next / previous): [live-checks.md](live-checks.md).

@@ -21,10 +21,14 @@ import type { Topology, TopoLocation } from './topology';
 import { buildTopology, directionAt, forwardIsNominal, locateObject, passage } from './topology';
 import type { Issue, RailObject } from './validation';
 import { checkEtcsRules } from './etcs/etcs-checks';
+import { readAttr } from './object-data';
+import { indicationDistance, stopDistance } from './speed-profile/braking-core';
 
 export interface RuleNote {
   rule: RuleSetId;
   message: string;
+  /** Cells of the objects the note is about (skipped objects): info badges on the canvas (live-problems). */
+  cellIds?: string[];
 }
 
 export interface RuleCheckResult {
@@ -193,8 +197,10 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
     });
   };
   const label = (id: RuleSetId): string => getRuleDef(id)!.label.en;
-  const noteSkipped = (id: RuleSetId, ids: string[], why: string): void => {
-    if (ids.length > 0) notes.push({ rule: id, message: `${label(id)}: skipped for ${[...new Set(ids)].join(', ')} (${why})` });
+  const noteSkipped = (id: RuleSetId, skipped: Array<{ name: string; cellId: string }>, why: string): void => {
+    if (skipped.length > 0) {
+      notes.push({ rule: id, message: `${label(id)}: skipped for ${[...new Set(skipped.map((x) => x.name))].join(', ')} (${why})`, cellIds: [...new Set(skipped.map((x) => x.cellId))] });
+    }
   };
   const NO_SCALE = 'no km or track length to measure metres: set the tracks\' length or km start/end';
   const hasDetectionData = (): boolean => objects.some((o) => o.kind.id === 'trackSection' || DETECTION_KINDS.has(o.kind.id));
@@ -209,7 +215,7 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
       const groupOf = (o: RailObject): RailObject | null => (o.kind.id === 'baliseGroup' ? o : o.kind.id === 'balise' ? byId.get(upper(o.values.groupId ?? '')) ?? null : null);
       const min = Number(c.params.min);
       const max = Number(c.params.max);
-      const skipped: string[] = [];
+      const skipped: Array<{ name: string; cellId: string }> = [];
       for (const s of signals(isMainSignal)) {
         const ends = walk(topo(), on(), s, !s.forward, (h) => groupOf(h.o) !== null || readsTravel(topo(), h, !h.forward))
           .map((b) => b.end)
@@ -223,7 +229,7 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
         const g = groupOf(ends[0].o)!;
         const m = metresOf(ends[0], s.o);
         if (m === null) {
-          skipped.push(name);
+          skipped.push({ name, cellId: s.o.cellId });
           continue;
         }
         if (m < min - 1e-6 || m > max + 1e-6) {
@@ -276,7 +282,7 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
   const overlapRequired = enabled('overlap-required');
   if ((overlapLength || overlapRequired) && objects.some((o) => o.kind.id === 'route')) {
     const signalById = new Map(objects.filter((o) => o.kind.id === 'signal' && o.id).map((o) => [upper(o.id), o]));
-    const skipped: string[] = [];
+    const skipped: Array<{ name: string; cellId: string }> = [];
     const min = Number(overlapLength?.params.min ?? 0);
     for (const r of il().routes) {
       const route = objects.find((o) => o.cellId === r.cellId)!;
@@ -285,7 +291,7 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
         push('overlap-required', route, `Route ${r.id} ends at main signal ${exit.id} but has no overlap`, 'overlap', [exit]);
       }
       if (overlapLength && r.overlap.length > 0 && r.pathFound) {
-        if (r.overlapMetres === null) skipped.push(r.id);
+        if (r.overlapMetres === null) skipped.push({ name: r.id, cellId: r.cellId });
         else if (r.overlapMetres < min - 1e-6) {
           push('overlap-length', route, `Overlap of route ${r.id} (${r.overlap.join(', ')}) is ${fmt(r.overlapMetres)} beyond ${r.exit}; rule: at least ${fmt(min)}`, 'overlap', exit ? [exit] : []);
         }
@@ -301,7 +307,7 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
     else {
       const min = Number(c.params.min);
       const max = Number(c.params.max);
-      const skipped: string[] = [];
+      const skipped: Array<{ name: string; cellId: string }> = [];
       for (const s of signals(isMainSignal)) {
         const ends = walk(topo(), on(), s, s.forward, (h) => DETECTION_KINDS.has(h.o.kind.id) || readsTravel(topo(), h, h.forward))
           .map((b) => b.end)
@@ -313,7 +319,7 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
           continue;
         }
         const m = metresOf(ends[0], s.o);
-        if (m === null) skipped.push(name);
+        if (m === null) skipped.push({ name, cellId: s.o.cellId });
         else if (m < min - 1e-6 || m > max + 1e-6) {
           push('detection-at-signal', s.o, `Detection point ${ends[0].o.id || '(no ID)'} is ${fmt(m)} beyond signal ${name}; rule: ${fmt(min)}–${fmt(max)}`, 'km', [ends[0].o]);
         }
@@ -344,7 +350,7 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
   c = enabled('signal-spacing');
   if (c) {
     const min = Number(c.params.min);
-    const skipped: string[] = [];
+    const skipped: Array<{ name: string; cellId: string }> = [];
     const seen = new Set<string>();
     for (const s of signals(isMainSignal)) {
       const name = s.o.id || `(cell ${s.o.cellId})`;
@@ -354,7 +360,7 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
         if (seen.has(key)) continue;
         seen.add(key);
         const m = metresOf(b.end, s.o);
-        if (m === null) skipped.push(name);
+        if (m === null) skipped.push({ name, cellId: s.o.cellId });
         else if (m < min - 1e-6) push('signal-spacing', b.end.o, `Main signal ${b.end.o.id || '(no ID)'} follows signal ${name} after ${fmt(m)}; rule: at least ${fmt(min)} (minimum block length)`, 'km', [s.o]);
       }
     }
@@ -414,6 +420,63 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
         const o = objects.find((x) => x.cellId === cellId);
         if (o) push('points-detection', o, `Points ${o.id || `(cell ${o.cellId})`} lie in no track section and have no detection point on their legs`, 'trackId');
       }
+    }
+  }
+
+  // ---- braking model (speed-profile/braking-core.ts; both off by default)
+  const overlapBraking = enabled('overlap-braking');
+  const indication = enabled('indication-before-signal');
+  if ((overlapBraking || indication) && objects.some((o) => o.kind.id === 'route')) {
+    const find = (kind: string, id: string): RailObject | undefined => (id ? objects.find((o) => o.kind.id === kind && upper(o.id) === upper(id)) : undefined);
+    const speedOf = (o: RailObject | undefined): number | null => {
+      for (const attr of ['rdSpeedLimit', 'rdVmax']) {
+        const v = o ? parseNumber(readAttr(o.cell, attr), 'number') : null;
+        if (v !== null && v > 0) return v;
+      }
+      return null;
+    };
+    const blockSpeed = (id: string): number | null => speedOf(find('trackSection', id) ?? find('track', id));
+    const noSpeed: Record<string, { name: string; cellId: string }[]> = { o: [], i: [] };
+    const noScale: Record<string, { name: string; cellId: string }[]> = { o: [], i: [] };
+    for (const r of il().routes) {
+      const route = objects.find((o) => o.cellId === r.cellId)!;
+      const entry = find('signal', r.entry);
+      const exit = find('signal', r.exit);
+      if (!r.pathFound || !exit) continue;
+      const trackSpeed = (sig: RailObject): number | null => speedOf(find('track', sig.values.trackId ?? ''));
+      if (overlapBraking && r.overlap.length > 0) {
+        const last = r.sections[r.sections.length - 1];
+        const v = Number(overlapBraking.params.speed) || (last ? blockSpeed(last) : null) || trackSpeed(exit);
+        const need = v ? stopDistance(v, Number(overlapBraking.params.decel), Number(overlapBraking.params.reaction)) : null;
+        if (!v) noSpeed.o.push({ name: r.id, cellId: r.cellId });
+        else if (r.overlapMetres === null) noScale.o.push({ name: r.id, cellId: r.cellId });
+        else if (need !== null && r.overlapMetres < need - 1e-6) {
+          push('overlap-braking', route, `Overlap of route ${r.id} is ${fmt(r.overlapMetres)} beyond ${r.exit}; a train passing it at ${v} km/h needs ${fmt(need)} to stop (simplified braking model)`, 'overlap', [exit]);
+        }
+      }
+      if (indication && entry && isMainSignal(entry) && isMainSignal(exit)) {
+        const speeds = r.sections.map(blockSpeed).filter((x): x is number => x !== null);
+        const v = Number(indication.params.speed) || (speeds.length > 0 ? Math.max(...speeds) : trackSpeed(entry));
+        const start = signals(isMainSignal).find((x) => x.o === entry);
+        if (!v) noSpeed.i.push({ name: r.id, cellId: r.cellId });
+        else if (start) {
+          const ends = walk(topo(), on(), start, start.forward, (h) => h.o === exit).filter((b) => b.end?.o === exit).map((b) => metresOf(b.end!, entry));
+          const length = ends.some((m) => m === null) || ends.length === 0 ? null : Math.min(...(ends as number[]));
+          const need = indicationDistance(v, Number(indication.params.decel), Number(indication.params.tBs), Number(indication.params.tDriver));
+          if (length === null) noScale.i.push({ name: r.id, cellId: r.cellId });
+          else if (need !== null && need > length + 1e-6) {
+            push('indication-before-signal', route, `Indication point for the EoA at ${r.exit} (${v} km/h) lies ${fmt(need)} before it, ${fmt(need - length)} before the previous signal ${r.entry} (simplified braking model)`, 'entrySignal', [entry, exit]);
+          }
+        }
+      }
+    }
+    if (overlapBraking) {
+      noteSkipped('overlap-braking', noSpeed.o, 'no speed limit (rdSpeedLimit) at the exit signal: set it or the rule\'s speed');
+      noteSkipped('overlap-braking', noScale.o, NO_SCALE);
+    }
+    if (indication) {
+      noteSkipped('indication-before-signal', noSpeed.i, 'no speed limit (rdSpeedLimit) on the route: set it or the rule\'s speed');
+      noteSkipped('indication-before-signal', noScale.i, NO_SCALE);
     }
   }
 

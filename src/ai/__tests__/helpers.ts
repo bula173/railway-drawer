@@ -3,6 +3,11 @@
  * track, a Railway Script session and the real ERTMS library (catalogue + templates).
  */
 import { vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parseMxLibrary } from '../../drawio-shapes/engine';
+import { libraryToPaletteDef } from '../../ui/drawio-palette/library-adapter';
+import { RAILWAY_LIBRARIES } from '../../ui/railway-libraries';
 import { Graph } from '@maxgraph/core';
 import { fixture as scriptFixture } from '../../railway-script/__tests__/helpers';
 import type { Fixture } from '../../railway-script/__tests__/helpers';
@@ -28,11 +33,23 @@ const GENERAL: PaletteEntry[] = [
   { id: 'general-5-cylinder', title: 'Cylinder', kind: 'vertex', width: 60, height: 80, style: 'shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;', shapeNames: ['cylinder3'], cls: 'a', tags: 'database db', source: 'test' },
 ];
 
+let railwayShapes: CatalogShape[] | null = null;
+
+/** The railway libraries of the Shapes tab (public/libraries/*.xml), as the app loads them. */
+export function railwayLibraryShapes(): CatalogShape[] {
+  railwayShapes ??= RAILWAY_LIBRARIES.flatMap((lib) => {
+    const def = libraryToPaletteDef(parseMxLibrary(readFileSync(resolve(__dirname, '../../../public', lib.file), 'utf8')), { id: lib.id, title: lib.title, tags: lib.tags, source: lib.file });
+    return def.entries.map((entry) => ({ name: entry.id, title: entry.title, palette: lib.title, library: lib.id, entry }));
+  });
+  return railwayShapes;
+}
+
 export function catalogShapes(): CatalogShape[] {
   const ertms = ertmsElementsPaletteDef(ertmsEntries());
   return [
-    ...GENERAL.map((entry) => ({ name: entry.id, title: entry.title, palette: 'General', entry })),
-    ...ertms.entries.map((entry) => ({ name: entry.id, title: entry.title, palette: 'ERTMS', entry })),
+    ...ertms.entries.map((entry) => ({ name: entry.id, title: entry.title, palette: 'ERTMS', library: 'ertms', entry })),
+    ...railwayLibraryShapes(),
+    ...GENERAL.map((entry) => ({ name: entry.id, title: entry.title, palette: 'General', library: 'general', entry })),
   ];
 }
 

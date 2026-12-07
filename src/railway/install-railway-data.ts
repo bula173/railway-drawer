@@ -6,7 +6,7 @@
  *        CSV/xlsx reports (File > Export Railway Data, Checks panel).
  */
 import { onModelChange as onGraphModelChange, onSelectionChange as onGraphSelectionChange } from '../core/graph-events';
-import { off, on } from '../core/event-bus';
+import { emit, off, on } from '../core/event-bus';
 import type { Cell, EventObject, EventSource, Graph } from '@maxgraph/core';
 import './railway-data.css';
 import type { TabManager } from '../ui/tabs';
@@ -29,6 +29,9 @@ import { etcsEnvFromModel } from './etcs/etcs-compute';
 import type { ReportId } from './report';
 import { REPORTS, buildReportTable, fileBaseName, getReport, tableToCsv } from './report';
 import { readItem, writeItem } from '../core/safe-storage';
+import type { RuleNote } from './rule-checks';
+// View > Show Problems on Canvas: the live run also feeds the canvas badges (and runs for them)
+import { isCanvasProblemsOn } from './live-problems';
 import { STORAGE_KEYS } from '../core/storage-keys';
 
 export interface RailwayNotifier {
@@ -120,6 +123,9 @@ export function installRailwayData(tabManager: TabManager, notify: RailwayNotifi
   const liveDelay = options.liveDelay ?? 400;
   let live = readLive();
   let lastResult: ChecksResult | null = null;
+  let lastNotes: RuleNote[] = [];
+  /** The live run happens while the Checks panel's Live or View > Show Problems on Canvas is on. */
+  const liveRun = (): boolean => live || isCanvasProblemsOn();
   let lastGraph: Graph | null = null;
   let currentView: RightPanelView = 'properties';
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -141,7 +147,13 @@ export function installRailwayData(tabManager: TabManager, notify: RailwayNotifi
     badge.title = `${errors} error${errors === 1 ? '' : 's'}, ${warnings} warning${warnings === 1 ? '' : 's'}`;
   };
 
-  const runChecks = (): Issue[] => {
+  /** Whether the Checks panel / switch badge show `lastResult` (a canvas-only run leaves them as they were). */
+  let panelFresh = false;
+  /**
+   * Runs the checks. `panel: false` (live run only for the problems on the canvas while the panel's Live is
+   * off): the Checks panel and its badge keep what they show.
+   */
+  const runChecks = (opts: { panel?: boolean } = {}): Issue[] => {
     bind();
     if (timer) clearTimeout(timer);
     timer = null;
@@ -149,6 +161,7 @@ export function installRailwayData(tabManager: TabManager, notify: RailwayNotifi
     if (!graph) {
       lastResult = null;
       lastGraph = null;
+      lastNotes = [];
     } else {
       const model = graph.getDataModel();
       const objects = collectObjects(model);
@@ -158,18 +171,24 @@ export function installRailwayData(tabManager: TabManager, notify: RailwayNotifi
       }).filter(([, n]) => n > 0);
       const report = validateModelReport(model);
       lastResult = { issues: report.issues, notes: report.notes.map((n) => n.message), objectCounts: counts, at: new Date() };
+      lastNotes = report.notes;
       lastGraph = graph;
     }
-    checksPanel.show(lastResult);
-    updateBadge();
+    if (opts.panel !== false) {
+      checksPanel.show(lastResult);
+      updateBadge();
+      panelFresh = true;
+    } else panelFresh = false;
+    // the same run feeds the problems on the canvas (live-problems.ts): no second validation
+    emit('railway-checks-result', { graph: lastGraph, issues: lastResult?.issues ?? [], notes: lastNotes });
     if (currentView === 'data') dataPanel.refresh();
     return lastResult?.issues ?? [];
   };
 
   const scheduleChecks = (): void => {
-    if (!live) return;
+    if (!liveRun()) return;
     if (timer) clearTimeout(timer);
-    timer = setTimeout(runChecks, liveDelay);
+    timer = setTimeout(() => runChecks({ panel: live }), liveDelay);
   };
 
   const selectIssue = (issue: Issue, edit: boolean): void => {
@@ -267,16 +286,19 @@ export function installRailwayData(tabManager: TabManager, notify: RailwayNotifi
       lastResult = null;
       checksPanel.show(null);
       updateBadge();
+      panelFresh = false;
+      if (isCanvasProblemsOn()) runChecks({ panel: false });
+      else emit('railway-checks-result', { graph: null, issues: [], notes: [] });
     }
   };
   bind();
-  if (live) runChecks();
+  if (liveRun()) runChecks({ panel: live });
 
   const onView = (detail: { view: RightPanelView } | undefined): void => {
     bind();
     currentView = detail?.view ?? 'properties';
     if (currentView === 'data') dataPanel.refresh();
-    if (currentView === 'checks' && (!lastResult || lastGraph !== getGraph())) runChecks();
+    if (currentView === 'checks' && (!lastResult || !panelFresh || lastGraph !== getGraph())) runChecks();
   };
   const onEditData = (): void => {
     bind();

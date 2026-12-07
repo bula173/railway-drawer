@@ -35,8 +35,9 @@ async function openAiWithKey(page: Page): Promise<void> {
     await page.locator('[data-right-panel="ai"]').click();
     await expect(page.getByTestId('ai-panel')).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 15_000 });
-  const settings = page.getByTestId('ai-settings');
-  if (!(await settings.evaluate((d) => (d as HTMLDetailsElement).open))) await settings.locator('summary').click();
+  // the "Connect AI API" group (lazy block; open when no key is saved yet)
+  const group = page.getByTestId('ai-api');
+  if (!(await group.evaluate((d) => (d as HTMLDetailsElement).open))) await page.getByTestId('ai-api-summary').click();
   await page.getByTestId('ai-key').fill(KEY);
   await page.getByTestId('ai-key-save').click();
   await expect(page.getByTestId('ai-key-status')).toContainText('sk-ant-…cdef');

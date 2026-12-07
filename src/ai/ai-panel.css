@@ -285,3 +285,58 @@ textarea.rd-ai-readonly {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+/* the two groups below the chat: "Connect via MCP to local app", "Connect AI API" */
+.rd-ai-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rd-ai-group-body[hidden],
+.rd-ai-group-body *[hidden] {
+  display: none;
+}
+.rd-ai-setup-controls,
+.rd-ai-remote,
+.rd-ai-local,
+.rd-ai-api-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rd-ai-advanced {
+  border-top: 1px solid var(--rd-border);
+  padding-top: 4px;
+}
+.rd-ai-advanced > *:not(summary) {
+  margin-top: 6px;
+}
+.rd-ai-summary-small {
+  cursor: pointer;
+  min-height: 24px;
+  line-height: 24px;
+  color: var(--rd-text);
+}
+.rd-ai-panel .rd-ai-summary-small:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 1px;
+}
+.rd-ai-field-error {
+  margin: 2px 0;
+  font-size: 11px;
+  color: var(--rd-danger);
+}
+.rd-ai-test-result {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--rd-text);
+}
+.rd-ai-test-result[data-status='ok'] {
+  color: var(--rd-success);
+}
+.rd-ai-test-result[data-status='error'] {
+  color: var(--rd-danger);
+}
+.rd-ai-test-result:empty {
+  display: none;
+}
