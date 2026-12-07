@@ -16,6 +16,11 @@ import { AI_TOOLS } from '../tool-defs';
 
 export const MCP_SERVER_NAME = 'railway-drawer';
 
+/** Tools that can remove the user's work (they offer dryRun or undo). */
+const DESTRUCTIVE: ReadonlySet<string> = new Set(['delete_cells', 'apply_railway_script', 'pages', 'arrange_cells', 'update_uml_diagram']);
+/** Tools whose repeated call with the same input changes nothing more. */
+const IDEMPOTENT: ReadonlySet<string> = new Set(['apply_railway_script', 'place_on_track', 'update_uml_diagram']);
+
 export type McpExecutor = (tool: string, input: Record<string, unknown>) => Promise<RelayCallResult>;
 
 /** A JSON Schema as a Standard Schema (validation by schema-check.ts, JSON Schema advertised as is). */
@@ -60,8 +65,8 @@ export function createRailwayMcpServer(execute: McpExecutor, version = '1'): Mcp
         annotations: {
           title: def.title,
           readOnlyHint: !def.mutating,
-          destructiveHint: def.name === 'delete_cells' || def.name === 'apply_railway_script',
-          idempotentHint: def.name === 'apply_railway_script',
+          destructiveHint: DESTRUCTIVE.has(def.name),
+          idempotentHint: IDEMPOTENT.has(def.name),
           openWorldHint: false,
         },
       },

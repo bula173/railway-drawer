@@ -69,6 +69,8 @@ export interface ScenariosPanelOptions {
   onExportScenario?(tabId: string, scenarioId: string): void;
   /** "Export as PDF" / "Export as slides" of a scenario (buttons hidden when missing). */
   onExportScenarioDoc?(tabId: string, scenarioId: string, format: 'pdf' | 'slides'): void;
+  /** "Test specification…" of a scenario (⋯ and Export ▾). */
+  onTestSpec?(tabId: string, scenarioId: string): void;
 }
 
 export interface ScenariosPanel {
@@ -589,6 +591,8 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
         { className: 'rd-scn-export-slides', label: 'Export Slides', title: 'HTML slideshow, one step per slide', disabled: n === 0, run: () => options.onExportScenarioDoc?.(t.id, scenario.id, 'slides') },
       );
     }
+    const testSpecItem = { className: 'rd-scn-test-spec', label: 'Test specification…', title: 'Test cases (Given / When / Then per step) as XLSX, CSV, Markdown or PDF', disabled: n === 0, run: () => options.onTestSpec?.(t.id, scenario.id) };
+    if (options.onTestSpec) menuActions.push(testSpecItem);
     menuActions.push({ className: 'rd-scn-delete', label: 'Delete…', danger: true, run: () => run(() => deleteScenario(t, scenario)) });
     actions.appendChild(play);
     if (options.onExportScenario || options.onExportScenarioDoc) {
@@ -603,6 +607,7 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
           {
             className: 'rd-scn-export-row',
             formats: [...(options.onExportScenarioDoc ? (['pdf', 'slides'] as const) : []), ...(options.onExportScenario ? (['html'] as const) : [])],
+            extra: options.onTestSpec ? [{ ...testSpecItem, className: 'rd-scn-export-menu-testspec' }] : [],
           }
         )
       );

@@ -5,13 +5,11 @@
  *        made are reported, so the chat can undo a whole AI turn), a compact JSON result for the
  *        model and a one-line summary for the visible log. Nothing here talks to the network.
  */
+import { generateTestSpec } from './test-spec-tool';
 import { onModelEvent } from '../core/graph-events';
 import { InternalEvent } from '@maxgraph/core';
 import type { Cell, EventObject, EventSource, Graph } from '@maxgraph/core';
-import type { PaletteEntry } from '../drawio-shapes/palettes';
-import { getKind, kindForPaletteEntry } from '../railway/catalogue';
 import type { KindId } from '../railway/catalogue';
-import { applyPresetToNewCells, getCellKind } from '../railway/object-data';
 import { ROUTES_LAYER_ID, addRoute } from '../railway/route-store';
 import { describePath, detectConflicts, findRoutePaths, routeRecords } from '../railway/routes';
 import { buildInterlockingTable, computeInterlocking, conflictMatrix, formatAspect, formatFlank } from '../railway/interlocking';
@@ -19,12 +17,11 @@ import { applyObjectStates, resetAllStates, resetObjectStates, runRouteCommand }
 import { resolveStateItems } from './step-actions';
 import { buildTopology } from '../railway/topology';
 import { collectObjects, validateModel } from '../railway/validation';
+import { applyNumbering, normalizeNumberingSettings, planNumbering, readNumberingSettings } from '../railway/numbering';
 import type { RailObject } from '../railway/validation';
 import { generateScript } from '../railway-script/generate';
 import { parseScript } from '../railway-script/parse';
-import type { Diagnostic } from '../railway-script/parse';
 import { exportRailml } from '../railml/export';
-import { parseDrawioStyle } from '../services/drawio-xml';
 import { cloneWithTerminals, createCellsForEntry } from '../ui/drawio-palette/entry-cells';
 import { checkInput, describeProblems } from './schema-check';
 import {
@@ -39,14 +36,20 @@ import {
   updateScenarioStep,
   viewScenario,
 } from './scenario-tools';
-import { resolveShape, searchShapes } from './shape-search';
+import { makeAddShapes, arrangeCells, connectCells, updateCells } from './cell-tools';
+import { applyRailwayScript, describeRailwayScript, getRailwayScript, validateRailwayScript } from './script-tools';
+import { listLibraries, listLibraryShapes, searchShapesTool } from './library-tools';
 import { describeTemplate, insertTemplateTool, listTemplates } from './template-tools';
 import type { AiTarget } from './target';
-import { ToolError, fail, findObject, ok, validIdsText } from './tool-kit';
+import { ToolError, describeCounts, fail, findObject, idsByKind, ok, validIdsText } from './tool-kit';
+import { makePlaceOnTrack, readAnchor } from './track-tools';
+import { createUmlDiagram, getUmlSource, updateUmlDiagram } from './uml-tools';
+import { pagesTool } from './page-tools';
 import type { Executor, Input, ToolOutcome } from './tool-kit';
 import { getToolDef } from './tool-defs';
 import type { AiToolName } from './tool-defs';
 import { simulateTrainRun } from './train-run-tool';
+import { getSpeedProfile } from './speed-profile-tool';
 import { getBaliseData, recomputeBaliseData, setBalisePackets } from './etcs-tools';
 
 /** Most characters of text a tool returns (exports, scripts). */
@@ -82,29 +85,10 @@ function shapeOf(cell: Cell): string {
 
 const r1 = (n: number | undefined | null): number => Math.round((Number(n) || 0) * 10) / 10;
 
-/** "3 tracks, 2 points, 5 signals" */
-export function describeCounts(counts: Partial<Record<string, number | undefined>>): string {
-  const parts: string[] = [];
-  for (const [kind, n] of Object.entries(counts)) {
-    if (!n) continue;
-    const def = getKind(kind);
-    const label = def ? (n === 1 ? def.label : def.plural).toLowerCase() : kind;
-    parts.push(`${n} ${label}`);
-  }
-  return parts.join(', ') || 'no railway objects';
-}
-
 function objectCounts(objects: RailObject[]): Partial<Record<KindId, number>> {
   const out: Partial<Record<KindId, number>> = {};
   for (const o of objects) out[o.kind.id] = (out[o.kind.id] ?? 0) + 1;
   return out;
-}
-
-function diagnosticsOut(list: Diagnostic[], severity: 'error' | 'warning', max = 15): Array<{ line: number; col: number; message: string }> {
-  return list
-    .filter((d) => d.severity === severity)
-    .slice(0, max)
-    .map((d) => ({ line: d.line, col: d.col, message: d.message }));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -124,10 +108,16 @@ const getDrawing: Executor = async (target, input) => {
     for (let p: Cell | null = cell; p; p = p.getParent()) if (railwayCellIds.has(p)) return true;
     return false;
   };
+  const trackside: Array<Record<string, unknown>> = [];
   for (const layer of model.getRoot()?.children ?? []) {
     if (layer.getId() === ROUTES_LAYER_ID) continue;
     for (const cell of layer.children ?? []) {
       if (isInsideRailway(cell)) continue;
+      const anchor = readAnchor(cell);
+      if (anchor) {
+        trackside.push({ cell: cell.getId(), ...anchor });
+        continue;
+      }
       otherCount++;
       if (others.length >= maxCells) continue;
       const geo = cell.getGeometry();
@@ -144,152 +134,32 @@ const getDrawing: Executor = async (target, input) => {
       others.push(item);
     }
   }
-  const result: Record<string, unknown> = { tab: target.tabName(), railwayObjects: objectCounts(objects), otherCells: { count: otherCount, items: others } };
+  const result: Record<string, unknown> = {
+    tab: target.tabName(),
+    ...(target.pages ? { pages: target.pages.list().map((p) => ({ page: p.index + 1, name: p.name, ...(p.shown ? { shown: true } : {}) })) } : {}),
+    railwayObjects: objectCounts(objects),
+    ids: idsByKind(objects),
+    ...(trackside.length > 0 ? { trackside } : {}),
+    otherCells: { count: otherCount, items: others },
+  };
   if (input.includeScript !== false) {
     const stored = target.scriptStore.get();
+    const json = input.scriptFormat === 'json';
+    const body = (text: string): Record<string, unknown> => {
+      if (!json) return cut(text);
+      const parsed = parseScript(text);
+      return parsed.doc.errors.length > 0 ? { ...cut(text), note: 'YAML errors: returned as text' } : { data: parsed.doc.toJS() };
+    };
     if (stored.trim()) {
       const session = await target.scriptSession();
-      result.railwayScript = { source: 'stored', inSyncWithDrawing: !session.isDirty() && !session.status().conflict, ...cut(stored) };
+      result.railwayScript = { source: 'stored', inSyncWithDrawing: !session.isDirty() && !session.status().conflict, ...body(stored) };
     } else if (objects.length > 0) {
-      result.railwayScript = { source: 'generated from the drawing (the tab has no script yet)', ...cut(generateScript(model, target.tabName()).text) };
+      result.railwayScript = { source: 'generated from the drawing (the tab has no script yet)', ...body(generateScript(model, target.tabName()).text) };
     } else {
       result.railwayScript = { source: 'none', text: '' };
     }
   }
   return ok(`Read the drawing: ${describeCounts(objectCounts(objects))}${otherCount ? `, ${otherCount} other cells` : ''}`, result);
-};
-
-const applyRailwayScript: Executor = async (target, input) => {
-  const script = String(input.script);
-  const parsed = parseScript(script);
-  if (parsed.hasErrors) {
-    return {
-      ok: false,
-      summary: `Railway Script has ${parsed.diagnostics.filter((d) => d.severity === 'error').length} error(s): nothing changed`,
-      result: { ok: false, applied: false, errors: diagnosticsOut(parsed.diagnostics, 'error'), warnings: diagnosticsOut(parsed.diagnostics, 'warning', 5) },
-    };
-  }
-  const store = target.scriptStore;
-  const previous = store.get();
-  const session = await target.scriptSession();
-  store.set(script, 'api');
-  const out = await session.apply();
-  if (!out.ok) {
-    store.set(previous, 'api');
-    return {
-      ok: false,
-      summary: 'Railway Script could not be drawn: nothing changed',
-      result: { ok: false, applied: false, errors: diagnosticsOut(out.diagnostics, 'error'), warnings: diagnosticsOut(out.diagnostics, 'warning', 5) },
-    };
-  }
-  const objects = session.status().lastApply?.objects ?? {};
-  const counts = out.counts ?? { added: 0, updated: 0, replaced: 0, removed: 0 };
-  const changed = counts.added + counts.updated + counts.replaced + counts.removed;
-  return ok(changed ? `Applied Railway Script: ${describeCounts(objects)}` : 'Railway Script unchanged (the drawing already matches)', {
-    ok: true,
-    applied: true,
-    objects,
-    changes: counts,
-    warnings: diagnosticsOut(out.diagnostics, 'warning'),
-  });
-};
-
-async function catalogShapes(target: AiTarget) {
-  return target.catalog ? target.catalog.all() : [];
-}
-
-const searchShapesTool: Executor = async (target, input) => {
-  const limit = typeof input.limit === 'number' ? input.limit : 12;
-  const hits = searchShapes(await catalogShapes(target), String(input.query), limit);
-  return ok(`Searched shapes "${String(input.query)}": ${hits.length} found`, {
-    results: hits.map((h) => ({ name: h.name, title: h.title, palette: h.palette, width: h.entry.width, height: h.entry.height })),
-  });
-};
-
-function mergeStyle(base: string, extra: string): string {
-  const b = base.trim();
-  const e = extra.trim();
-  if (!e) return b;
-  return `${b}${b && !b.endsWith(';') ? ';' : ''}${e}${e.endsWith(';') ? '' : ';'}`;
-}
-
-function cellsForShape(entry: PaletteEntry, label: string | undefined, extraStyle: string | undefined, width?: number, height?: number): Cell[] {
-  const single = entry.kind === 'vertex' && !!entry.style;
-  if (single) {
-    const style = mergeStyle(entry.style ?? '', extraStyle ?? '');
-    return createCellsForEntry({ ...entry, style, value: label ?? entry.value, width: width ?? entry.width, height: height ?? entry.height });
-  }
-  const cells = createCellsForEntry(entry);
-  if (cells.length === 1 && label !== undefined && typeof cells[0].getValue() !== 'object') cells[0].setValue(label);
-  return cells;
-}
-
-const addShapes: Executor = async (target, input) => {
-  const graph = target.graph;
-  const model = graph.getDataModel();
-  const shapes = (input.shapes as Input[] | undefined) ?? [];
-  const edges = (input.edges as Input[] | undefined) ?? [];
-  if (shapes.length === 0 && edges.length === 0) fail('nothing to add: give shapes and/or edges');
-  const catalog = shapes.length > 0 ? await catalogShapes(target) : [];
-  const prepared: Array<{ key: string; cells: Cell[]; entry: PaletteEntry }> = [];
-  const unknown: string[] = [];
-  for (const s of shapes) {
-    const entry = resolveShape(catalog, String(s.shape));
-    if (!entry) {
-      unknown.push(String(s.shape));
-      continue;
-    }
-    const cells = cellsForShape(entry, s.label as string | undefined, s.style as string | undefined, s.width as number | undefined, s.height as number | undefined);
-    if (cells.length === 0) {
-      unknown.push(String(s.shape));
-      continue;
-    }
-    const clones = cloneWithTerminals(graph, cells);
-    const bounds = graph.getBoundingBoxFromGeometry(clones, true);
-    for (const c of clones) c.getGeometry()?.translate(Number(s.x) - (bounds?.x ?? 0), Number(s.y) - (bounds?.y ?? 0));
-    const preset = kindForPaletteEntry(entry);
-    if (preset) applyPresetToNewCells(model, clones.filter((c) => !c.isEdge()), preset);
-    prepared.push({ key: String(s.key ?? ''), cells: clones, entry });
-  }
-  if (unknown.length > 0) fail(`unknown shape(s): ${unknown.slice(0, 5).join(', ')} — use search_shapes, a title like "Rectangle" or a draw.io style "shape=...;"`);
-  const byKey = new Map<string, Cell>();
-  const objects = collectObjects(model);
-  const resolveEnd = (ref: string): Cell | null => {
-    const local = byKey.get(ref);
-    if (local) return local;
-    const cell = model.getCell(ref);
-    if (cell && cell !== model.getRoot()) return cell;
-    return findObject(objects, ref)[0]?.cell ?? null;
-  };
-  const added: Array<{ key?: string; id: string | null; kind?: string; objectId?: string }> = [];
-  const edgeIds: Array<string | null> = [];
-  model.beginUpdate();
-  try {
-    const parent = graph.getDefaultParent();
-    for (const p of prepared) {
-      const inserted = graph.addCells(p.cells, parent, null, null, null);
-      const top = inserted.find((c) => !c.isEdge()) ?? inserted[0];
-      if (p.key && top) byKey.set(p.key, top);
-      const kind = top ? getCellKind(top) : null;
-      const value = top?.getValue();
-      added.push({
-        ...(p.key ? { key: p.key } : {}),
-        id: top?.getId() ?? null,
-        ...(kind ? { kind, objectId: value instanceof Element ? value.getAttribute('rdId') ?? '' : '' } : {}),
-      });
-    }
-    for (const e of edges) {
-      const source = resolveEnd(String(e.from));
-      const targetCell = resolveEnd(String(e.to));
-      if (!source || !targetCell) fail(`edge ${String(e.from)} -> ${String(e.to)}: unknown end ${!source ? String(e.from) : String(e.to)}`);
-      const style = parseDrawioStyle(typeof e.style === 'string' && e.style.trim() ? e.style : 'edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;');
-      const edge = graph.insertEdge(parent, null, typeof e.label === 'string' ? e.label : '', source, targetCell, style);
-      edgeIds.push(edge.getId());
-    }
-  } finally {
-    model.endUpdate();
-  }
-  return ok(`Added ${prepared.length} shape(s)${edgeIds.length ? ` and ${edgeIds.length} connector(s)` : ''}`, { added, edges: edgeIds });
 };
 
 const deleteCells: Executor = async (target, input) => {
@@ -398,6 +268,34 @@ const routesTool: Executor = async (target, input) => {
   const route = findObject(objects, routeId, 'route')[0] ?? fail(`route ${routeId} not found`);
   const res = runRouteCommand(graph, route.cell, action as 'set' | 'occupy' | 'release');
   return ok(`Route ${route.id}: ${action}`, { id: route.id, changedCells: res.changed.length, missing: res.missing });
+};
+
+const renumberObjects: Executor = async (target, input) => {
+  const model = target.graph.getDataModel();
+  const stored = readNumberingSettings(model);
+  const kindsIn = (input.kinds ?? {}) as Record<string, Record<string, unknown>>;
+  const settings = normalizeNumberingSettings({
+    ...stored,
+    ...Object.fromEntries(['order', 'station', 'scope', 'keepLocked', 'skipTaken'].filter((k) => input[k] !== undefined).map((k) => [k, input[k]])),
+    kinds: Object.fromEntries(Object.entries(stored.kinds).map(([k, c]) => [k, { ...c, ...(kindsIn[k] ?? {}) }])),
+  });
+  const plan = planNumbering(model, settings, target.graph.getSelectionCells());
+  const rows = (status?: string) =>
+    plan.rows
+      .filter((r) => !status || r.status === status)
+      .slice(0, 300)
+      .map((r) => ({ kind: r.kind, from: r.old, to: r.next, status: r.status, ...(r.reason ? { reason: r.reason } : {}), position: r.position }));
+  if (plan.conflicts > 0) {
+    return { ok: false, summary: `Renumber: ${plan.conflicts} conflict(s), nothing changed`, result: { error: 'conflicting new IDs: change the conventions', conflicts: rows('conflict'), notes: plan.notes }, edits: [] };
+  }
+  if (input.dryRun === true) return ok(`Renumber plan: ${plan.changes} rename(s)`, { renames: rows('rename'), notes: plan.notes, changes: plan.changes });
+  const result = applyNumbering(model, plan, settings);
+  if (!result.ok) return fail(result.error);
+  return ok(`Renumbered ${result.renamed?.length ?? 0} object(s), ${result.references} reference(s) updated`, {
+    renamed: (result.renamed ?? []).slice(0, 300),
+    references: result.references,
+    notes: plan.notes,
+  });
 };
 
 const checkDrawing: Executor = async (target) => {
@@ -527,11 +425,32 @@ const exportSheetsTool: Executor = async (target, input) => {
   return ok(`Exported ${out.sheets} sheet(s) as ${out.fileName}`, out);
 };
 
+const exportDesignReportTool: Executor = async (target, input) => {
+  if (!target.exportDesignReport) fail('the design report is not available here');
+  const sections = Array.isArray(input.sections) ? (input.sections as string[]) : [];
+  const lang = input.lang === 'pl' || input.lang === 'en' ? input.lang : undefined;
+  const out = await target.exportDesignReport!(sections, lang);
+  return ok(`Exported the design report (${out.pages} pages) as ${out.fileName}`, out);
+};
+
 const EXECUTORS: Record<AiToolName, Executor> = {
   get_drawing: getDrawing,
   apply_railway_script: applyRailwayScript,
-  add_shapes: addShapes,
+  get_railway_script: getRailwayScript,
+  validate_railway_script: validateRailwayScript,
+  describe_railway_script: describeRailwayScript,
+  add_shapes: makeAddShapes({ createCellsForEntry, cloneWithTerminals }),
   search_shapes: searchShapesTool,
+  list_libraries: listLibraries,
+  list_library_shapes: listLibraryShapes,
+  connect_cells: connectCells,
+  update_cells: updateCells,
+  arrange_cells: arrangeCells,
+  create_uml_diagram: createUmlDiagram,
+  get_uml_source: getUmlSource,
+  update_uml_diagram: updateUmlDiagram,
+  pages: pagesTool,
+  place_on_track: makePlaceOnTrack({ createCellsForEntry, cloneWithTerminals }),
   delete_cells: deleteCells,
   set_states: setStates,
   routes: routesTool,
@@ -539,6 +458,7 @@ const EXECUTORS: Record<AiToolName, Executor> = {
   describe_template: describeTemplate,
   insert_template: insertTemplateTool,
   check_drawing: checkDrawing,
+  renumber_objects: renumberObjects,
   get_interlocking_table: getInterlockingTable,
   get_route_conflicts: getRouteConflicts,
   get_balise_data: getBaliseData,
@@ -557,8 +477,11 @@ const EXECUTORS: Record<AiToolName, Executor> = {
   view_scenario: viewScenario,
   export_scenario: exportScenario,
   simulate_train_run: simulateTrainRun,
+  get_speed_profile: getSpeedProfile,
   set_title_block: setTitleBlock,
   export_sheets: exportSheetsTool,
+  generate_test_spec: generateTestSpec,
+  export_design_report: exportDesignReportTool,
 };
 
 /**

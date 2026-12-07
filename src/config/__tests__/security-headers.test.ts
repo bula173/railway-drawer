@@ -29,7 +29,7 @@ describe('public/_headers', () => {
       expect(values).not.toContain('*');
     }
     // Anthropic API, GitLab (any https host), the local MCP bridge
-    expect(csp.get('connect-src')).toEqual(expect.arrayContaining(["'self'", 'https:', 'ws://127.0.0.1:*']));
+    expect(csp.get('connect-src')).toEqual(expect.arrayContaining(["'self'", 'https:', 'ws://127.0.0.1:*', 'http://localhost:*', 'http://127.0.0.1:*']));
     expect(csp.get('connect-src')).not.toContain('http:');
   });
 
@@ -53,6 +53,7 @@ describe('public/_headers', () => {
     expect(csp.get('script-src')).toEqual(["'self'"]);
     const htaccess = htaccessFor(lan);
     expect(htaccess).toContain('<IfModule mod_headers.c>');
+    expect(htaccess).toContain('http://localhost:* http://127.0.0.1:*');
     expect(htaccess).toMatch(/Header always set Content-Security-Policy "default-src 'self';/);
     expect(htaccess).toContain('Header always set X-Content-Type-Options "nosniff"');
   });

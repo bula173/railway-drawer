@@ -167,7 +167,7 @@ export function exportMenu(
   scenarioName: string,
   stepCount: number,
   run: (format: ScenarioExportFormat) => void,
-  options: { formats?: ScenarioExportFormat[]; className?: string } = {}
+  options: { formats?: ScenarioExportFormat[]; className?: string; extra?: Array<{ className: string; label: string; title: string; run: () => void }> } = {}
 ): HTMLElement {
   const formats = options.formats ?? ['pdf', 'slides', 'html'];
   const icon = el('span', 'rd-scn-export-icon', '⇩');
@@ -182,11 +182,14 @@ export function exportMenu(
       title: stepCount === 0 ? 'Add a step first' : 'Export the scenario as PDF, slides or an HTML document',
       disabled: stepCount === 0,
     },
-    EXPORT_ITEMS.filter((item) => formats.includes(item.format)).map((item) => ({
-      className: item.className,
-      label: item.label,
-      title: item.title,
-      run: () => run(item.format),
-    }))
+    [
+      ...EXPORT_ITEMS.filter((item) => formats.includes(item.format)).map((item) => ({
+        className: item.className,
+        label: item.label,
+        title: item.title,
+        run: () => run(item.format),
+      })),
+      ...(options.extra ?? []),
+    ]
   );
 }

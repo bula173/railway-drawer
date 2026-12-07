@@ -26,7 +26,9 @@
   = take drawing as synced; undo/redo of an apply edit (UndoableEdit remembered from the model UNDO event) = text before/after
   it; otherwise debounced `sync.ts`: diff against the snapshot of matched cells (moves -> `at`/`track` or `x`/`y`, tracks ->
   `lane`/`y`/`x`, Data edits -> keys, deletes (+ routes of a deleted signal), new palette objects on script tracks and Route
-  tool routes -> appended). `editText` splices changed scalars into the original text (byte-exact elsewhere), structural edits
+  tool routes -> appended; renamed objects (ID editor, Renumber Objects: rename-id.ts moves the cell's `rdScript` key to
+  the new ID, the snapshot keeps matching that cell even in swaps) -> `id`, and sections' `from`/`to` naming a renamed
+  detection point; [numbering.md](numbering.md)). `editText` splices changed scalars into the original text (byte-exact elsewhere), structural edits
   re-print via the yaml Document (comments kept); JSON stays JSON. Only while the text is in sync (= last applied/synced text);
   else `conflict` (banner: Apply script / Use drawing).
 - Storage: `tab.document.railwayScript` (a project section, `railway-script/project-section.ts`; `RailwayScriptStore`, `script-store.ts`, main chunk) -> main page `<diagram

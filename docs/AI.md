@@ -1,13 +1,25 @@
 # AI assistant (in-app chat + MCP)
 
 Describe what the drawing should show and have it drawn in the active diagram tab — either in the
-app's own **AI** panel with your own Anthropic API key, or from an MCP client (Claude Desktop,
-Claude Code, a claude.ai custom connector) paired with your open browser tab.
+app's own **AI** panel with your own API key (Anthropic, OpenAI, Google Gemini, Mistral, Azure OpenAI,
+OpenRouter, Groq, DeepSeek, xAI or any OpenAI-compatible server such as Ollama / LM Studio / vLLM), or
+from an MCP client (Claude Desktop, Claude Code) paired with your open browser tab.
+
+The **AI** tab: the chat on top, below it two collapsible groups (open state remembered in this
+browser, localStorage `rd.ai.groups`):
+
+1. **Connect via MCP to local app** — only the setup script generator (OS / client / Remote or Local,
+   script, Copy, Download, Test connection) with the minimal pairing controls (Create pairing code,
+   status with expiry, New code, Disconnect; in Local mode Connect local server / Disconnect). There is
+   no manual setup UI (no raw token, URL, command or JSON fields): the script is the one way in.
+2. **Connect AI API** — provider, API key (stored only in this browser), model (free text with
+   suggestions), base URL / Azure endpoint + deployment + api-version where needed, **Test key**,
+   **Confirm each change**, and **Advanced** (Anthropic effort, max output tokens).
 
 ```
                          ┌──────────────────────────── browser tab (railwaydrawer.mksystemdesign.org) ───────────────────────────┐
  you ── prompt ──► AI panel (src/ai/ai-panel.ts, lazy chunk)                                                                     │
-                   │  ChatSession (chat-loop.ts) ── HTTPS, your key ──► api.anthropic.com /v1/messages (stream, tools)          │
+                   │  ChatSession (chat-loop.ts) ── HTTPS, your key ──► provider API (adapter in chat/providers/*, stream)      │
                    │        ▲ tool_use / tool_result                                                                             │
                    │        ▼                                                                                                    │
                    │  runTool (confirm mode, turn undo) ──► executeAiTool (tools.ts) ──► ACTIVE TAB: graph, undo, Railway Script │
@@ -47,6 +59,7 @@ step** per call, compact JSON result + a one-line summary for the visible log.
 | `describe_template` | One template as a Railway Script generated from its drawing (ids, kinds, tracks, km) + ids by kind + its other labels, to plan edits. |
 | `insert_template` | `mode: newTab` (default where tabs exist: opens it as a new, now active, tab; ids unchanged) or `intoTab` (one undo step, at `at` or the view centre; taken ids renumbered, returned as `renamed` template id → new id). Returns the object ids by kind. |
 | `check_drawing` | The railway data checks (Checks panel), incl. the configurable rule checks of the diagram (Railway > Rule Settings…). |
+| `renumber_objects` | Automatic numbering (Railway > Renumber Objects…): conventions per kind (templates `S{n}`, `{side}{n}`, `W{n}`, `TC{n}`, ..., start, step, prefix/suffix, station prefix, PKP direction parity), order by km or x; references follow; one undo step; `dryRun` returns the plan. |
 | `get_interlocking_table` | The interlocking table of the drawn routes (points + facing/trailing, sections, overlap, flank protection, conflicting routes with codes, entry signal aspect); `lang: pl` = PKP-style Polish text. |
 | `get_route_conflicts` | Conflicting route pairs with reason codes (S/O/P/F/D) and details, plus the conflict matrix. |
 | `get_balise_data` | ETCS data of the balise groups: all groups (NID_C / NID_BG / balises / orientation / packet numbers) or one group (header, packets with physical values, telegram bits, problems). |
@@ -60,10 +73,29 @@ step** per call, compact JSON result + a one-line summary for the visible log.
 | `update_scenario_step`, `delete_scenario_step`, `reorder_scenario_steps` | Edit name/description/UML/text, or apply states/routes to the current drawing and recapture (`recapture: true` without changes); delete; move `step` to `to` or a full `order`. Steps are addressed by number, id or name; scenarios by id or name. |
 | `build_scenario` | `{name, description?, resetStates = true, restoreDrawing = false, steps: [...]}` (≤ 30 steps): creates the scenario and every step in ONE call / undo step. |
 | `simulate_train_run` | `{routes: [R1, R2], speedKmh, lengthM, train?, useSpeedLimits?, dwellS?, overlapReleaseS?, setupS?, createScenario?, scenarioName?, uml?}`: simulates a train over consecutive routes and returns the timed events (route set, sections occupied / freed, signals back to stop, arrival, overlap release); `createScenario` also adds a scenario (one step per moment, text + Interlocking/RBC/Train sequence) in ONE undo step. The drawing is not changed. |
+| `get_speed_profile` | `{routes: [R1, R2]` or `from`, `to`, `train?: {preset: etcs\|passenger\|freight, vMaxKmh, brakeModel, aBrake, lambda, tBe, ...}`, `curvePoints?}`: static speed profile, gradients, markers (signals, balise groups, points, EoA, SvL) and the key points / warnings of the simplified braking curves (not certified SUBSET-026; docs/architecture/speed-profiles.md). Read-only. |
 | `view_scenario` | Opens the read-only scenario view at a step for the user (not in headless mode). |
 | `export_scenario` | `pdf` / `slides` / `html` (+ `orientation`, `showChanges`), saved in the browser without the options dialog (not in headless mode). |
 | `set_title_block` | Title block fields (project, title, drawing number, designed / checked / approved, date, revision, company, status, `lang` pl/en), the revision table, and with `sheet` the shown page's sheet (A0–A4, orientation, `scale` n of 1:n or 0 = fit, sheet title / number). |
 | `export_sheets` | The drawing sheets as one PDF (frame, title block, revisions, legend), saved in the browser; `pages` = 1-based page numbers (default all). |
+| `generate_test_spec` | Test cases from scenarios (Given / When / Then per step, requirement IDs set in one undo step); optional file `xlsx` / `csv` / `md` / `pdf` saved in the browser. |
+| `export_design_report` | The design report as one PDF saved in the browser: `sections` in the given order (cover, toc, sheets, interlocking, routes, balises, checks, speed, scenarios, testSpec, appendix; default all but speed), `lang` pl / en; returns file name, page count and contents. |
+| `get_railway_script` | The tab's Railway Script as YAML text or a JSON object (`format: json`), ids by kind, errors, in sync with the drawing. |
+| `validate_railway_script` | `script` / `data` / `patch` checked without drawing: errors and warnings with `line:col`, ids, what an apply would add / remove. |
+| `describe_railway_script` | Grammar, keys per list, units (km in kilometres, lengths in metres), defaults, patch syntax, 2 worked examples. |
+| `apply_railway_script` (extended) | Also `data` (complete script as a JSON object) or `patch` (`upsert` by id incl. items nested in tracks, `delete` ids; comments kept), `dryRun`; result: ids by kind, warnings, checks summary. Refused while a page other than page 1 is shown. |
+| `place_on_track` | Platforms, km posts, speed / gradient boards, bridges, tunnels, labels from the Track layout library at a km (or km span) of a drawn track, above / below; upsert by id, `remove`; listed by `get_drawing` as `trackside`. |
+| `list_libraries` | Shapes-tab libraries with counts (ertms, etcs-extra, rail-pl, track-layout, general…, user:*); `includeDrawio` adds the draw.io "More shapes" libraries (`drawio:uml`…). |
+| `list_library_shapes` | Shapes of one library (paged, optional words): id, title, size, standard size, railway kind, ports. |
+| `search_shapes` (extended) | All app libraries (optional `library`, `includeDrawio`); results carry library, shape id, size, standard size, kind, ports. |
+| `add_shapes` (extended) | `shape` = library shape id / title / words / style; `place: {rightOf\|leftOf\|above\|below, gap}` or x/y; railway symbols in the symbol size standard with railway data and free ids; validated before the first change. |
+| `connect_cells` | Connectors between cells with presets (connector, straight, curved, dashed, line, bidirectional, track, uml-*) and ports (side or `"x,y"`). |
+| `update_cells` | Label, x/y, dx/dy, width/height, style keys (merge / remove), data attributes; one undo step. |
+| `arrange_cells` | group / ungroup / align / distribute / row / column / grid / front / back. |
+| `create_uml_diagram` | PlantUML (sequence, class, state, activity, component) drawn as editable shapes in a group with its source (re-editable in the PlantUML panel), optionally on a new `page`. |
+| `get_uml_source`, `update_uml_diagram` | List the UML groups / read one's source; replace the source and redraw in place (undoable incl. the source). |
+| `pages` | list / add / rename / select / delete (`dryRun`) the tab's drawing pages (not undoable, as in the app; not in headless mode). |
+| `list_scenarios` (extended) | `includeContent: true` returns each step's PlantUML and Markdown. |
 
 **Scenario semantics.** Step states are *incremental*: a step starts from the drawing as the previous
 step left it and changes only the listed objects (`""` = back to the default of that dimension).
@@ -97,11 +129,36 @@ track section, przebieg = route, wjazd/wyjazd = entry/exit, zajęty/wolny = occu
 
 ## In-app chat
 
-Right panel **AI** (`[data-right-panel="ai"]`; the chunk with the Anthropic SDK loads on first show).
+Right panel **AI** (`[data-right-panel="ai"]`, lazy chunk loaded on first show).
 
-- **Settings**: API key (password field, Show/Hide, Save, Remove; shown masked `sk-ant-…abcd`),
-  model (default **Claude Opus 5.5**, also Sonnet 5.5, Haiku 5.5, Fable 5.1 or any model id), effort
-  (default high), **Confirm each change**.
+- **Connect AI API** group (lazy chunk `chat/api-ui.ts`): **Provider**, the provider's **API key**
+  (password field, Show/Hide, Save, Remove; shown masked `sk-ant-…abcd`; one key per provider),
+  **Model** (free text with suggestions; empty = the provider's default), **Base URL** (custom server;
+  Azure: **Endpoint**, **Deployment name**, **API version** default `2024-10-21`), **Test key** (a free
+  model-list request: `GET /v1/models`, `GET …/models`, Azure `GET {endpoint}/openai/models`), **Confirm
+  each change**, **Advanced**: effort (Anthropic, default high), max output tokens (empty = default:
+  64000 for Anthropic, the provider's own otherwise). The hint under Send says what is missing.
+
+| Provider | API (adapter) | Default model (editable) | Browser (CORS) |
+|---|---|---|---|
+| Anthropic (Claude) | Messages (`anthropic.ts`, official SDK) | `claude-opus-5-5` (also Sonnet / Haiku 5.5, Fable 5.1) | allowed with `anthropic-dangerous-direct-browser-access: true` (the SDK sends it) |
+| OpenAI (GPT) | Chat Completions (`openai.ts`) | `gpt-5` | allowed |
+| Google Gemini | `streamGenerateContent?alt=sse` (`gemini.ts`) | `gemini-2.5-pro` | allowed (key in `x-goog-api-key`, never in the URL) |
+| Mistral | OpenAI-compatible `https://api.mistral.ai/v1` | `mistral-large-latest` | allowed |
+| Azure OpenAI | `{endpoint}/openai/deployments/{deployment}/chat/completions?api-version=…`, `api-key` header | the deployment | only if the resource allows this site's origin (CORS) — otherwise a gateway |
+| OpenRouter | `https://openrouter.ai/api/v1` | `anthropic/claude-sonnet-4.5` | allowed |
+| Groq | `https://api.groq.com/openai/v1` | `openai/gpt-oss-120b` | allowed |
+| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` | allowed |
+| xAI (Grok) | `https://api.x.ai/v1` | `grok-4` | allowed |
+| OpenAI-compatible (custom) | `{base URL}/chat/completions`, key optional | `llama3.1` | the server must allow the origin: Ollama `OLLAMA_ORIGINS`, LM Studio "Enable CORS", vLLM `--allowed-origins` |
+
+A base URL must be `https://…`, or plain `http://` only to `localhost` / `127.0.0.1` (the CSP's
+`connect-src` allows exactly `http://localhost:*` and `http://127.0.0.1:*`; a key never travels in
+clear text over a network). A blocked or unreachable call (CORS, offline, firewall, extension) shows
+"Could not reach <host>: the provider may not allow calls from a browser (CORS) …"; for a local server
+"Is it running, and does it allow requests from this site (CORS …)?". The model must support tool
+(function) calling.
+
 - **Prompt box**: Enter sends, Shift+Enter new line, Esc stops while running. The answer streams;
   the model's summarized thinking is in a collapsed "Thinking" line; Markdown is rendered (images are
   never loaded).
@@ -118,7 +175,20 @@ Right panel **AI** (`[data-right-panel="ai"]`; the chunk with the Anthropic SDK 
   their tab; later manual edits are kept and reported).
 - **New conversation** forgets the history (the drawing stays).
 
-API details (claude-api skill): `client.beta.messages.stream` (official SDK `@anthropic-ai/sdk`,
+Engine (`chat/chat-loop.ts` + `chat/providers/*`): one provider-neutral tool loop with an
+append-only neutral history (`user` text, `assistant` text + tool calls, `tool` results); each adapter
+translates it on every request and keeps an assistant message's native form for its own family
+(Anthropic thinking blocks, Gemini thought signatures). OpenAI family: `tools: [{type:"function",
+function:{name, description, parameters}}]`, streamed `delta.tool_calls` assembled by index, results
+as `role:"tool"` messages (`tool_call_id`; Mistral also `name`), PNG exports as a following user
+message with an `image_url` data URL for vision providers; broken tool-call JSON is re-issued (twice),
+`finish_reason: "length"` answers the calls as errors. Gemini: `functionDeclarations` with the JSON
+Schema in `parametersJsonSchema` (sanitized: `$schema`, `$id`, `examples`, `default`, … stripped; tools
+without parameters declare none), `functionCall` / `functionResponse` (`response: {output}` or
+`{error}`; Gemini's call ids echoed), `SAFETY`-like finish reasons = refusal. Errors map to one set
+(auth / forbidden / not found / rate limit / bad request / network / server), never containing the key.
+
+Anthropic details (claude-api skill): `client.beta.messages.stream` (official SDK `@anthropic-ai/sdk`,
 `dangerouslyAllowBrowser: true`), `max_tokens` 64000, adaptive thinking with summarized display,
 `output_config.effort`, top-level `cache_control` (tools + system + history cached), tools with
 `eager_input_streaming` (inputs are validated before running; `max_tokens`/`refusal` stops never run
@@ -128,28 +198,31 @@ tool rounds per turn.
 
 ### Security of the key
 
-- Stored only in this browser: localStorage `rd.ai.settings`. Never in the diagram cache, files,
-  share links or any Railway Drawer server; never logged. Sent only to `api.anthropic.com`.
-- The browser calls the API directly; the SDK marks this with the header
-  `anthropic-dangerous-direct-browser-access: true`. Anyone who can run script in this page
+- Stored only in this browser: localStorage `rd.ai.settings` (`{ provider, providers: { <id>: { apiKey,
+  model, baseUrl, deployment, apiVersion } }, effort, maxTokens, confirmChanges, confirmRemoteChanges }`;
+  older Anthropic-only settings are read as the Anthropic entry). Never in the diagram cache, files,
+  share links or any Railway Drawer server; never logged. Each key is sent only to its provider's API.
+- The browser calls the API directly (for Anthropic the SDK marks this with the header
+  `anthropic-dangerous-direct-browser-access: true`). Anyone who can run script in this page
   (an XSS, a malicious browser extension) or use this browser profile can read the key. Use a key
   with a spending limit (Console > Limits), don't use shared computers, press Remove when done.
 - What the model receives: your prompts and the tool results (the active tab's script, cell
   summaries, exports you ask for). Tools never send data anywhere else; assistant Markdown is
   sanitized and images in it are not loaded (no exfiltration through image URLs).
-- No CSP `connect-src` is set by the site (index.html / Worker); if one is added, allow
-  `https://api.anthropic.com` (and `wss:` same origin for the bridge).
+- CSP (`public/_headers`): `connect-src 'self' https: wss: ws://127.0.0.1:* ws://localhost:*
+  http://localhost:* http://127.0.0.1:* …` — every https provider, the local MCP bridge, and local
+  OpenAI-compatible servers.
 
 ## MCP
 
 ### Remote (production site)
 
-1. Open the app, right panel **AI** > **Connect to AI assistant (MCP)** > **Create pairing code**.
-   The panel shows the status (Connected / Connecting), the Claude Code command, the bare pairing
-   code `rdp1.<session>.<secret>` (send it as `Authorization: Bearer`) and, last, the MCP URL with the
-   code in it. Keep the tab open (calls run in it, on the active
+1. Open the app, right panel **AI** > **Connect via MCP to local app** > **Create pairing code**, then
+   download and run the setup script (next section). The panel shows the status (Connected /
+   Connecting, valid until …); the pairing code `rdp1.<session>.<secret>` exists only inside the
+   script (the panel has no manual setup fields). Keep the tab open (calls run in it, on the active
    tab). The code is valid while you keep it, at most 12 hours; **New code** / **Disconnect** revoke it.
-2. Configure the client. Prefer the **Bearer header**: `?pair=` puts the code into the URL, which
+2. What the script configures (for reference, e.g. other clients). Prefer the **Bearer header**: `?pair=` puts the code into the URL, which
    clients, proxies and request logs (Cloudflare's own included) may keep. The URL form is only for
    clients that cannot send headers; the code expires after at most 12 h and **New code** revokes it.
    The app never logs URLs with the code (`redactUrl`), and the MCP handler gets the request without it.
@@ -165,7 +238,7 @@ tool rounds per turn.
      ```
 3. Ask: "Draw a station with two points and four signals in Railway Drawer". The calls appear in the
    AI panel log as `MCP · ✓ …`. Changes from REMOTE MCP clients wait for Keep / Discard by default
-   (AI settings > **Confirm changes from remote MCP clients**, on unless turned off; the in-app chat
+   (Connect via MCP to local app > **Confirm changes from remote MCP clients**, on unless turned off; the in-app chat
    and the local bridge follow **Confirm each change**). The MCP call waits up to 3 minutes; an
    undecided change is discarded 10 s before that, so the drawing never keeps a change the client was
    told failed.
@@ -197,6 +270,45 @@ the Agents SDK `McpAgent` — the Agents docs mark `McpAgent` deprecated in favo
 own Durable Object), and the `agents` package would add a large dependency tree (esbuild, babel,
 rolldown plugins) to the build for nothing.
 
+### Setup script (Claude Desktop / Claude Code)
+
+AI panel > **Connect via MCP to local app** generates a script for your computer (the only setup
+path in the UI; nothing to copy by hand):
+
+- **Operating system** (detected from the browser, can be changed): Windows → PowerShell
+  `railway-drawer-mcp-setup.ps1`, macOS → `railway-drawer-mcp-setup.command`, Linux →
+  `railway-drawer-mcp-setup.sh`. **Client**: Claude Desktop + Claude Code, Claude Desktop, or Claude Code.
+  **Connection**: *Remote* (this site's `/mcp` with this tab's pairing code; create the code first) or
+  *Local MCP server* (enter the absolute path of `tools/mcp-local/dist/railway-drawer-mcp.mjs`: the local
+  server is not published as a package, it needs a clone of this repository, Node.js 24 and
+  `npm ci && npm run build:mcp-local`).
+- **Copy** / **Download**, then run it:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\Downloads\railway-drawer-mcp-setup.ps1"`,
+  `sh ~/Downloads/railway-drawer-mcp-setup.command` (or `chmod +x` and double-click), `sh ~/Downloads/railway-drawer-mcp-setup.sh`.
+- **Claude Code**: removes an existing `railway-drawer` entry (`claude mcp remove railway-drawer -s user`, errors
+  ignored), then `claude mcp add --transport http --scope user railway-drawer https://<site>/mcp --header
+  "Authorization: Bearer <code>"`. If `claude` is not on PATH it says so (install Claude Code / open a new terminal).
+- **Claude Desktop**: merges one entry into `claude_desktop_config.json` (macOS `~/Library/Application
+  Support/Claude/`, Windows `%APPDATA%\Claude\`, Linux `~/.config/Claude/` — Claude Desktop has no official
+  Linux build; that is where community builds read it). The file is created if missing; otherwise a
+  timestamped backup `claude_desktop_config.json.bak-YYYYMMDD-HHMMSS` is made and all other servers and
+  settings are kept; an unchanged entry is not rewritten. The JSON is edited with a JSON parser (PowerShell
+  `ConvertFrom-Json` / `ConvertTo-Json -Depth 20`; `node` on macOS / Linux), never with sed. The config file
+  only takes local (stdio) commands, so the remote server runs through
+  `npx -y mcp-remote https://<site>/mcp --header Authorization:${RAILWAY_DRAWER_AUTH}` with
+  `RAILWAY_DRAWER_AUTH=Bearer <code>` in the entry's `env` — this needs **Node.js** (the script checks
+  `node` / `npx`). Restart Claude Desktop afterwards (quit it completely).
+- Scripts are safe to run again (they replace only their own entry) and print every change; the exit code
+  is non-zero when a part could not be done.
+- **The script contains the pairing code (a secret).** Don't share or commit it; delete it after running. A
+  remote script stops by itself after the code's expiry (at most 12 h; New code / Disconnect revoke it
+  earlier): generate a new one then. Every value in the script (site origin, code, port, path) is validated
+  and quoted, so nothing in it can run as a command.
+- **Test connection** asks `https://<site>/mcp` like an MCP client (no cookies, redirects not followed): a
+  redirect (or 403) means **"MCP endpoint blocked by Cloudflare Access — ask the admin to add a Bypass policy
+  for /mcp"** (see "Cloudflare Access" below); the Worker's own 401 `pairing_required` answer means OK; any
+  other answer means this server has no MCP endpoint (a dev or static copy).
+
 ### Local (offline / LAN, `tools/mcp-local`)
 
 ```bash
@@ -204,11 +316,10 @@ npm ci
 npm run build:mcp-local          # -> tools/mcp-local/dist/railway-drawer-mcp.mjs
 ```
 
-1. In the app: AI panel > Connect to AI assistant > **Local MCP server**: copy the config. It holds a
-   long-lived local token (this browser's localStorage `rd.ai.local`; **New local token** rotates it)
-   and the port (default 7391).
-2. Put it into Claude Desktop (`claude_desktop_config.json`) or Claude Code (`.mcp.json` /
-   `claude mcp add-json railway-drawer-local '<json>'`):
+1. In the app: AI panel > Connect via MCP to local app > Connection **Local MCP server**: enter the
+   path of `railway-drawer-mcp.mjs`, download and run the script. It carries a long-lived local token
+   (this browser's localStorage `rd.ai.local`) and the default port 7391.
+2. The script writes this entry into Claude Desktop (`claude_desktop_config.json`) / Claude Code:
    ```json
    { "mcpServers": { "railway-drawer-local": { "command": "node",
        "args": ["/path/to/railway-drawer/tools/mcp-local/dist/railway-drawer-mcp.mjs"],
@@ -288,7 +399,9 @@ page reload).
 
 - `src/ai/tool-defs.ts`, `schema-check.ts`, `tools.ts`, `target.ts`, `shape-search.ts`, `system-prompt.ts`
 - `src/ai/app-target.ts` (active tab), `src/ai/ai-panel.ts` + `.css`, `src/ai/install-ai.ts` (main chunk)
-- `src/ai/chat/chat-loop.ts`, `chat/settings.ts`
+- `src/ai/setup-script/` (setup script: `generate.ts`, `detect.ts`, `setup-ui.ts` + `.css`, lazy)
+- `src/ai/chat/chat-loop.ts` (neutral tool loop), `chat/settings.ts`, `chat/api-ui.ts` (Connect AI API, lazy),
+  `chat/providers/` (`catalog.ts`, `types.ts`, `http.ts`, `load.ts`; lazy adapters `anthropic.ts`, `openai.ts`, `gemini.ts`)
 - `src/ai/bridge/protocol.ts`, `relay.ts`, `client.ts`, `pairing.ts`; `src/ai/mcp/mcp-server.ts`, `mcp/http.ts`
 - `worker/index.ts`, `worker/ai-bridge.ts`, `worker/env.ts`, `worker/tsconfig.json`; `wrangler.jsonc`
 - `tools/mcp-local/` (Node stdio server: `src/main.ts`, `src/bridge-server.ts`, `src/headless.ts`, `vite.config.ts`)

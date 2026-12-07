@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { collectObjects } from '../../railway/validation';
-import { ChatSession, apiTools, createBrowserClient, describeApiError } from '../chat/chat-loop';
+import { ChatSession, apiTools, describeApiError } from '../chat/chat-loop';
 import type { ToolRunner } from '../chat/chat-loop';
-import { DEFAULT_SETTINGS } from '../chat/settings';
-import type { AiSettings } from '../chat/settings';
+import { anthropicAdapter } from '../chat/providers/anthropic';
+import { defaultSettings, withProvider } from '../chat/settings';
+import type { AiSettings, ProviderConfig } from '../chat/settings';
 import { buildSystemPrompt, languageReference } from '../system-prompt';
 import { AI_TOOLS } from '../tool-defs';
 import { executeAiTool } from '../tools';
@@ -26,8 +27,9 @@ afterEach(() => {
   t = null;
 });
 
-function session(fetchImpl: typeof fetch, settings: Partial<AiSettings> = {}): ChatSession {
-  return new ChatSession(createBrowserClient(KEY, fetchImpl), buildSystemPrompt(), () => ({ ...DEFAULT_SETTINGS, apiKey: KEY, ...settings }));
+function session(fetchImpl: typeof fetch, settings: Partial<AiSettings> = {}, anthropic: Partial<ProviderConfig> = {}): ChatSession {
+  const s = withProvider({ ...defaultSettings(), ...settings }, 'anthropic', { apiKey: KEY, ...anthropic });
+  return new ChatSession(buildSystemPrompt(), () => s, { fetchImpl, loadAdapter: async () => anthropicAdapter });
 }
 
 describe('system prompt', () => {
@@ -132,7 +134,7 @@ describe('ChatSession (mocked Messages API)', () => {
 
   it('models without server-side fallback get no fallbacks parameter', async () => {
     const api = fakeMessagesApi([{ blocks: [{ type: 'text', text: 'hi' }] }]);
-    await session(api.fetch, { model: 'claude-haiku-5-5', effort: 'low' }).send('hi', async () => {
+    await session(api.fetch, { effort: 'low' }, { model: 'claude-haiku-5-5' }).send('hi', async () => {
       throw new Error('no tools');
     });
     expect(api.requests[0].body.fallbacks).toBeUndefined();
@@ -155,9 +157,11 @@ describe('ChatSession (mocked Messages API)', () => {
       return { ok: true, summary: 'done', result: {}, edits: [] };
     });
     expect(result.end).toBe('stopped');
-    const last = s.messages[s.messages.length - 1].content as Array<{ tool_use_id: string; is_error?: boolean; content: string }>;
-    expect(last.map((r) => r.tool_use_id)).toEqual(['a', 'b']);
-    expect(last[1]).toMatchObject({ is_error: true, content: 'Stopped by the user before this tool ran.' });
+    const last = s.messages[s.messages.length - 1];
+    expect(last.role).toBe('tool');
+    const results = last.role === 'tool' ? last.results : [];
+    expect(results.map((r) => r.call.id)).toEqual(['a', 'b']);
+    expect(results[1]).toMatchObject({ ok: false, content: 'Stopped by the user before this tool ran.' });
     expect(s.running).toBe(false);
   });
 

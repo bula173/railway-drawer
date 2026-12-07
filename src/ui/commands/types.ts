@@ -69,6 +69,8 @@ export const HELP_SECTIONS = [
   'File',
   'Edit',
   'View',
+  'Selection',
+  'Mouse',
   'Arrange',
   'Connection arrows (hover a shape)',
   'Object states (selected railway objects)',

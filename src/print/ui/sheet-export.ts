@@ -46,7 +46,7 @@ interface JsPdfDoc {
   output(type: 'arraybuffer'): ArrayBuffer;
 }
 type JsPdfCtor = new (options: Record<string, unknown>) => JsPdfDoc;
-type Svg2Pdf = (element: Element, doc: unknown, options: { x: number; y: number; width: number; height: number }) => Promise<unknown>;
+export type Svg2Pdf = (element: Element, doc: unknown, options: { x: number; y: number; width: number; height: number }) => Promise<unknown>;
 
 // ---- drawing ---------------------------------------------------------------------------------------
 
@@ -252,6 +252,47 @@ export interface SheetPdfResult {
   raster: number;
 }
 
+/**
+ * Draws the sheet of `plan` on the current page of `pdf` at (0, 0) - `size` (document units: the
+ * sheets PDF uses mm, the design report pt): vectors through svg2pdf, else a raster image.
+ */
+export async function drawSheetPage(
+  pdf: Pick<JsPdfDoc, 'setFont' | 'addImage'>,
+  plan: SheetPlan,
+  svg2pdf: Svg2Pdf | null,
+  fontFamily: string,
+  size: { width: number; height: number }
+): Promise<'vector' | 'raster'> {
+  const svg = await buildSheetSvg(plan, fontFamily);
+  if (svg2pdf) {
+    const vectorSvg = svg.cloneNode(true) as SVGSVGElement;
+    foreignObjectsToText(vectorSvg, fontFamily);
+    for (const t of Array.from(vectorSvg.getElementsByTagNameNS(SVG_NS, 'text'))) {
+      t.setAttribute('font-family', fontFamily);
+      (t as SVGElement).style.removeProperty('font-family');
+    }
+    // svg2pdf reads computed styles: draw from an attached, invisible copy
+    const holder = document.createElement('div');
+    holder.className = 'rd-print-offscreen';
+    holder.style.cssText = 'position:fixed;left:-20000px;top:0;width:0;height:0;overflow:hidden;';
+    holder.appendChild(vectorSvg);
+    document.body.appendChild(holder);
+    try {
+      pdf.setFont(fontFamily, 'normal');
+      await svg2pdf(vectorSvg, pdf, { x: 0, y: 0, width: size.width, height: size.height });
+      return 'vector';
+    } catch (error) {
+      console.warn('[Print] Sheet as vector failed, using an image:', error);
+    } finally {
+      holder.remove();
+    }
+  }
+  const { width, height } = plan.geometry.paper;
+  const png = await rasterize(svg, width, height, rasterDpi(width, height, 200));
+  pdf.addImage(png, 'PNG', 0, 0, size.width, size.height, undefined, 'FAST');
+  return 'raster';
+}
+
 /** The PDF of the planned sheets (one page each, in its paper size). */
 export async function buildSheetsPdf(plans: readonly SheetPlan[], title: string): Promise<SheetPdfResult> {
   const [{ jsPDF }, svg2pdfModule, fonts] = await Promise.all([import('jspdf'), import('svg2pdf.js').catch(() => null), loadPdfFonts()]);
@@ -271,37 +312,8 @@ export async function buildSheetsPdf(plans: readonly SheetPlan[], title: string)
     } else {
       pdf.addPage([width, height], orientation);
     }
-    const svg = await buildSheetSvg(plan, fontFamily);
-    let drawn = false;
-    if (svg2pdf) {
-      const vectorSvg = svg.cloneNode(true) as SVGSVGElement;
-      foreignObjectsToText(vectorSvg, fontFamily);
-      for (const t of Array.from(vectorSvg.getElementsByTagNameNS(SVG_NS, 'text'))) {
-        t.setAttribute('font-family', fontFamily);
-        (t as SVGElement).style.removeProperty('font-family');
-      }
-      // svg2pdf reads computed styles: draw from an attached, invisible copy
-      const holder = document.createElement('div');
-      holder.className = 'rd-print-offscreen';
-      holder.style.cssText = 'position:fixed;left:-20000px;top:0;width:0;height:0;overflow:hidden;';
-      holder.appendChild(vectorSvg);
-      document.body.appendChild(holder);
-      try {
-        pdf.setFont(fontFamily, 'normal');
-        await svg2pdf(vectorSvg, pdf, { x: 0, y: 0, width, height });
-        drawn = true;
-        vector++;
-      } catch (error) {
-        console.warn('[Print] Sheet as vector failed, using an image:', error);
-      } finally {
-        holder.remove();
-      }
-    }
-    if (!drawn) {
-      const png = await rasterize(svg, width, height, rasterDpi(width, height, 200));
-      pdf.addImage(png, 'PNG', 0, 0, width, height, undefined, 'FAST');
-      raster++;
-    }
+    if ((await drawSheetPage(pdf, plan, svg2pdf, fontFamily, { width, height })) === 'vector') vector++;
+    else raster++;
   }
   if (!pdf) throw new Error('No sheet to export');
   return { bytes: pdf.output('arraybuffer'), pages: plans.length, vector, raster };

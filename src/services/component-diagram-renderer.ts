@@ -20,7 +20,7 @@ export class ComponentDiagramRenderer {
     this.graph = graph;
   }
 
-  renderIntoGroup(diagramData: DiagramData, groupCell: Cell): void {
+  renderIntoGroup(diagramData: DiagramData, groupCell: Cell, options: { fit?: boolean } = {}): void {
     logger.debug('ComponentDiagram', 'Rendering into group');
     const parent = groupCell;
 
@@ -71,6 +71,8 @@ export class ComponentDiagramRenderer {
       });
     });
 
-    setTimeout(() => this.graph.fit(50), 100);
+    // the PlantUML panel fits the view to the new diagram; the AI tools keep the view (fit: false)
+
+    if (options.fit !== false) setTimeout(() => this.graph.fit(50), 100);
   }
 }

@@ -12,7 +12,7 @@
 /** The jsPDF methods used by the layout (structural, so the lazily loaded class needs no static import). */
 export interface PdfDoc {
   internal: { pageSize: { getWidth(): number; getHeight(): number } };
-  addPage(): unknown;
+  addPage(...args: unknown[]): unknown;
   setPage(n: number): unknown;
   getNumberOfPages(): number;
   setFont(family: string, style?: string): unknown;
@@ -105,6 +105,8 @@ export interface FlowOptions {
   bottom: number;
   /** Called after a page was added (e.g. a running header). */
   onNewPage?(flow: PdfFlow): void;
+  /** jsPDF `addPage` arguments of new pages (format, orientation); default: the document's format. */
+  pageArgs?: unknown[];
 }
 
 /** A vertical flow of content over pages: `y` is the cursor, `ensure(h)` breaks the page. */
@@ -152,7 +154,7 @@ export class PdfFlow {
   }
 
   newPage(): void {
-    this.doc.addPage();
+    this.doc.addPage(...(this.opts.pageArgs ?? []));
     this.y = this.top;
     this.opts.onNewPage?.(this);
   }

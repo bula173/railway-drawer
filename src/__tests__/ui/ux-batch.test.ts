@@ -26,8 +26,8 @@ afterEach(() => {
 describe('shortcut hints', () => {
   it('formats Ctrl on Windows/Linux and Cmd symbols on macOS', () => {
     expect(formatShortcut(shortcutSpecFor('undo')!, false)).toBe('Ctrl+Z');
-    expect(formatShortcut(shortcutSpecFor('ungroup')!, false)).toBe('Ctrl+Shift+G');
-    expect(formatShortcut(shortcutSpecFor('ungroup')!, true)).toBe('⇧⌘G');
+    expect(formatShortcut(shortcutSpecFor('ungroup')!, false)).toBe('Ctrl+Shift+U');
+    expect(formatShortcut(shortcutSpecFor('ungroup')!, true)).toBe('⇧⌘U');
     expect(formatShortcut(shortcutSpecFor('toggleConnectionArrows')!, true)).toBe('⌥⇧A');
     expect(formatShortcut(shortcutSpecFor('delete')!, false)).toBe('Delete');
     expect(ariaKeyShortcut(shortcutSpecFor('zoomIn')!, false)).toBe('Control+Plus');

@@ -1,0 +1,92 @@
+/* Design report dialog (design-report-dialog.ts); colours only as --rd-* tokens */
+.rd-tpl-modal.rd-dr-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+
+.rd-dr-hint,
+.rd-dr-status {
+  margin: 0 0 8px;
+  color: var(--rd-text-muted);
+  font-size: 12px;
+}
+
+.rd-dr-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+
+.rd-dr-lang {
+  min-height: 24px;
+  border: 1px solid var(--rd-input-border);
+  border-radius: 3px;
+  background: var(--rd-input-bg);
+  color: var(--rd-input-text);
+  font: inherit;
+}
+
+.rd-dr-sections {
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--rd-border);
+  border-radius: 4px;
+}
+
+.rd-dr-sections legend {
+  padding: 0 4px;
+  color: var(--rd-text-muted);
+  font-size: 12px;
+}
+
+.rd-dr-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rd-dr-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(160px, 1.4fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--rd-divider);
+}
+
+.rd-dr-row:last-child {
+  border-bottom: 0;
+}
+
+.rd-dr-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.rd-dr-row-hint {
+  color: var(--rd-text-muted);
+  font-size: 12px;
+}
+
+.rd-dr-moves {
+  display: flex;
+  gap: 4px;
+}
+
+.rd-tpl-btn.rd-dr-move {
+  min-width: 26px;
+  padding: 1px 4px;
+  font-size: 10px;
+}
+
+.rd-dr-progress {
+  width: 100%;
+  margin: 0 0 6px;
+  accent-color: var(--rd-accent);
+}

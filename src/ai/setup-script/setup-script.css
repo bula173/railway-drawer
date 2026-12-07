@@ -1,0 +1,50 @@
+/* AI panel > Connect to AI assistant (MCP) > Setup script (lazy chunk with setup-ui.ts) */
+.rd-ai-setup-body > * + * {
+  margin-top: 6px;
+}
+.rd-ai-setup-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 6px;
+}
+.rd-ai-setup-detected,
+.rd-ai-setup-file {
+  font-size: 11px;
+  color: var(--rd-text-muted);
+}
+.rd-ai-setup-warning {
+  margin: 4px 0;
+  padding: 4px 6px;
+  border: 1px solid var(--rd-border-strong);
+  border-radius: 4px;
+  background: var(--rd-warning-bg);
+  color: var(--rd-text);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.rd-ai-setup-error {
+  margin: 4px 0;
+  font-size: 11px;
+  color: var(--rd-danger);
+}
+.rd-ai-setup-code {
+  width: 100%;
+  box-sizing: border-box;
+  white-space: pre;
+  overflow: auto;
+}
+.rd-ai-setup-result {
+  margin: 4px 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--rd-text);
+}
+.rd-ai-setup-result[data-status='ok'] {
+  color: var(--rd-success);
+}
+.rd-ai-setup-result[data-status='blocked'] {
+  color: var(--rd-danger);
+}
+.rd-ai-setup-result:empty {
+  display: none;
+}

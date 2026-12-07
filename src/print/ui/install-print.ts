@@ -9,20 +9,20 @@
 import { InternalEvent, type Cell, type EventObject } from '@maxgraph/core';
 import { on } from '../../core/event-bus';
 import { onGraphEvent, type Disposers } from '../../core/graph-events';
+import { globalNotificationManager } from '../../ui/notification';
 import { ActiveSessionBinding, type DiagramSession } from '../../ui/session';
 import { refreshSheetRefsInModel, sheetRefTarget } from '../sheet-refs';
 import { sheetNumbers } from '../sheet-plan';
 import { installSheetOverlay, isSheetBorderShown } from './sheet-overlay';
 import { ensureLegendLibrary } from './legend-library';
 
-/** Goes to the page a continuation marker points to (lazy dialogs chunk for the notification). */
+/** Goes to the page a continuation marker points to (lazy dialogs chunk; the notification module is in the main chunk). */
 export async function followSheetRef(session: DiagramSession, cell: Cell): Promise<boolean> {
   const target = sheetRefTarget(cell);
   if (!target) return false;
   const page = session.document.listPages().find((p) => p.id === target);
   const { goToPage } = await import('./sheet-dialogs');
   if (!page) {
-    const { globalNotificationManager } = await import('../../ui/notification');
     globalNotificationManager.warning('The page this reference points to is not in this file any more.');
     return false;
   }

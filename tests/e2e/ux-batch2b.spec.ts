@@ -138,7 +138,7 @@ test.describe('UX batch 2b', () => {
     }
     await head.locator('.rd-scn-more').click();
     const menu = panel.locator('.rd-scn-menu:not([hidden])');
-    await expect(menu.locator('[role="menuitem"]')).toHaveText(['Edit…', 'Duplicate', 'Export HTML', 'Export PDF', 'Export Slides', 'Delete…']);
+    await expect(menu.locator('[role="menuitem"]')).toHaveText(['Edit…', 'Duplicate', 'Export HTML', 'Export PDF', 'Export Slides', 'Test specification…', 'Delete…']);
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     await expect(head.locator('.rd-scn-more')).toBeFocused();

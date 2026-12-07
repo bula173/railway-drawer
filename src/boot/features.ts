@@ -10,8 +10,9 @@ import { installSharing } from '../share/install-sharing';
 import { installAccessIdentity } from '../ui/access-identity';
 import { confirmDialog } from '../ui/app-dialogs';
 import { installScenarios, type ScenariosHandle } from '../scenarios/install-scenarios';
-import { installRailwayData } from '../railway/install-railway-data';
+import { installRailwayData, type RailwayDataHandle } from '../railway/install-railway-data';
 import { installRailwayRoutes } from '../railway/install-railway-routes';
+import { installLiveProblems } from '../railway/live-problems';
 import { installRailwayStates } from '../railway/install-railway-states';
 import { installRailml } from '../railml/install-railml';
 import { installTrainRun } from '../railway/train-run/install-train-run';
@@ -40,7 +41,16 @@ export function bootRailwayFeatures(tabManager: TabManager, graphContainer: HTML
    * attributes (`rdKind`, `rdId`, ...). ERTMS library entries and the app's railway shapes get their
    * kind on insert; Checks validates the data live; File > Export Railway Data writes CSV/xlsx lists.
    */
-  installRailwayData(tabManager, globalNotificationManager, { showPanel: scenarios.showPanel });
+  // View > Show Problems on Canvas, F8 / Shift+F8: badges from the live checks run (lazy renderer);
+  // installed first so it receives the first run of installRailwayData
+  let railwayData: RailwayDataHandle | null = null;
+  installLiveProblems({
+    getGraph: () => tabManager.getActiveTab()?.graph ?? null,
+    runChecks: () => railwayData?.runChecks(),
+    showChecksPanel: () => scenarios.showPanel('checks'),
+    notify: globalNotificationManager,
+  });
+  railwayData = installRailwayData(tabManager, globalNotificationManager, { showPanel: scenarios.showPanel });
   // Route tool, route/interlocking tables, snap to track, km ruler (src/railway/install-railway-routes.ts)
   installRailwayRoutes(tabManager, globalNotificationManager);
   installRailwayStates(tabManager, globalNotificationManager);

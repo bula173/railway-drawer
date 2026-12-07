@@ -1,6 +1,6 @@
 # AI assistant
 
-- One tool core for the in-app chat and MCP: `tool-defs.ts` (31 tools, JSON Schemas, `additionalProperties: false`),
+- One tool core for the in-app chat and MCP: `tool-defs.ts` (47 tools, JSON Schemas, `additionalProperties: false`),
   `schema-check.ts` (strict validator, also used by the Worker / local server), `tools.ts` `executeAiTool(target, name,
   input)` (never throws; at most ONE undoable edit per call, edits reported for "Undo AI turn"), `target.ts` `AiTarget`
   (graph, undo, Railway Script store/session, optional catalogue/templates/render/download), `app-target.ts` (the ACTIVE
@@ -17,18 +17,32 @@
   drawing changes + `ScenarioSetChange` (execute() swaps `ScenarioSet.captureState/restoreState` of the touched scenarios;
   others, e.g. made in the panel meanwhile, stay), so Ctrl+Z, Undo AI turn and confirm Discard revert both. App target:
   `scenariosChanged` flushes the tab cache, `showScenario`/`exportScenario` via `installedScenarios()` (install-scenarios
-  `exportScenarioFile`: no dialog). `etcs-tools.ts` (`get_balise_data`, `set_balise_packets`, `recompute_balise_data`: [etcs-data.md](etcs-data.md)). `train-run-tool.ts` `simulate_train_run` (train run events, optional scenario in one
+  `exportScenarioFile`: no dialog). `etcs-tools.ts` (`get_balise_data`, `set_balise_packets`, `recompute_balise_data`: [etcs-data.md](etcs-data.md)). `speed-profile-tool.ts` `get_speed_profile` ([speed-profiles.md](speed-profiles.md)). `train-run-tool.ts` `simulate_train_run` (train run events, optional scenario in one
   undoable edit via `scenarioEdit`; [train-run.md](train-run.md)). Headless MCP: scenarios from/to the step pages. Pure modules (no DOM at import): tool-defs,
   schema-check, system-prompt, bridge/protocol, bridge/relay, mcp/* — keep them so (the Worker bundles them).
 - Panel UX: the empty chat shows "Try:" example chips (`ai-example`, `AI_EXAMPLE_PROMPTS`) that fill the message box; the
   key privacy note is behind the "About your key" disclosure (`ai-about-key`); opening the panel focuses the message box,
   never the key field.
 - Chat: right panel view `ai` (`index.html` `[data-right-panel="ai"]` -> `#ai-panel`; `install-ai.ts` in the main chunk
-  lazy-loads `ai-panel.ts` with `@anthropic-ai/sdk`). `chat/chat-loop.ts` `ChatSession`: manual streaming loop on
-  `client.beta.messages.stream` (user's key, `dangerouslyAllowBrowser`), adaptive thinking (summarized), effort, top-level
-  `cache_control`, `eager_input_streaming` tools, `fallbacks: "default"` for models that support it, append-only history,
-  30 tool rounds, Stop closes open tool_use blocks. `chat/settings.ts`: localStorage `rd.ai.settings` (key, model default
-  `claude-opus-5-5`, effort, confirmChanges). Confirm mode applies, shows a diffSnapshots summary and waits Keep/Discard
+  lazy-loads `ai-panel.ts`; the Anthropic SDK is in the lazy `providers/anthropic.ts` chunk). Below the chat two
+  `<details>` groups (`ai-connect` "Connect via MCP to local app", `ai-api` "Connect AI API"; open state in localStorage
+  `rd.ai.groups`, `STORAGE_KEYS.aiPanelGroups`); each body is a lazy chunk loaded on first open
+  (`setup-script/setup-ui.ts`, `chat/api-ui.ts`). No manual MCP setup fields: the setup script is the only way in; the
+  panel passes its pairing controls (status/expiry, New code, Disconnect) and local controls (Connect / Disconnect)
+  into the setup block, which shows them per mode.
+  `chat/chat-loop.ts` `ChatSession`: provider-neutral manual loop over `chat/providers/*` adapters
+  (`ProviderAdapter.step` / `testKey`, `types.ts`): neutral append-only history (user / assistant + tool calls + `native`
+  per family / tool results), 30 tool rounds, Stop closes open calls, `malformed` tool JSON re-issued twice, errors as
+  `ProviderError` kinds -> `describeApiError` (CORS / local-server hints, never the key). Adapters are lazy chunks
+  (`providers/load.ts`): `anthropic.ts` (official SDK `client.beta.messages.stream`, `dangerouslyAllowBrowser`, adaptive
+  thinking, effort, top-level `cache_control`, `eager_input_streaming`, `fallbacks: "default"` where supported),
+  `openai.ts` (Chat Completions + function calling, SSE or plain JSON; OpenAI, Azure (deployment URL, `api-key`),
+  Mistral, OpenRouter, Groq, DeepSeek, xAI, custom/Ollama), `gemini.ts` (`streamGenerateContent?alt=sse`,
+  `parametersJsonSchema` sanitized, functionCall / functionResponse, parts with thought signatures sent back unchanged);
+  `http.ts` (SSE reader, status -> kind, key scrubbed from messages). `providers/catalog.ts`: provider metadata (family,
+  base URL, suggested models, CORS note, `isValidBaseUrl`: https or http only to localhost/127.0.0.1 = CSP).
+  `chat/settings.ts`: localStorage `rd.ai.settings` (`provider`, per-provider `{apiKey, model, baseUrl, deployment,
+  apiVersion}`, effort, maxTokens, confirmChanges, confirmRemoteChanges; legacy Anthropic-only settings migrate). Confirm mode applies, shows a diffSnapshots summary and waits Keep/Discard
   (Discard = `undoOwnEdits`). Assistant Markdown via scenarios/markdown.ts, images removed (no exfiltration via URLs).
 - Bridge/MCP: `bridge/protocol.ts` (token `rdp1.<session>.<secret>`, SHA-256 hash via the pure-JS sha256 of gitlab/pkce.ts,
   frames, limits), `bridge/relay.ts` `BridgeRelay` (hello/claim, constant-time auth, expiry <= 12 h, one browser,
@@ -42,8 +56,38 @@
   else ASSETS), `worker/ai-bridge.ts` Durable Object `AiBridge` (hibernation API, pairing in storage, alarm cleanup).
   Local: `tools/mcp-local/src` (`main.ts` stdio, `bridge-server.ts` ws on 127.0.0.1 with origin allow-list,
   `headless*.ts` jsdom + tool core on a `.drawio` file).
+- MCP setup script: `setup-script/` (lazy chunk, imported when the "Connect via MCP to local app" group first opens;
+  the panel calls `refresh()` after New code / Disconnect). `generate.ts` (pure)
+  builds PowerShell (Windows `.ps1`) or POSIX sh (macOS `.command`, Linux `.sh`) for Claude Code (`claude mcp remove -s
+  user` then `claude mcp add --transport http --scope user <name> <origin>/mcp --header "Authorization: Bearer …"`; local:
+  stdio `node <mjs>` with `--env`) and / or Claude Desktop (claude_desktop_config.json at the OS path, merged by a JSON
+  parser: `MERGE_JS` run as `node -` on macOS / Linux, `MERGE_PS` ConvertFrom-Json / ConvertTo-Json -Depth 20 on Windows;
+  timestamped backup, other keys kept, canonical compare = no write when unchanged, temp file + rename, mode 600; remote
+  entry `npx -y mcp-remote <url> --header Authorization:${RAILWAY_DRAWER_AUTH}` with the code in `env`, absolute npx +
+  PATH with node's dir on macOS / Linux). No python fallback: both Desktop entries run on node, so node is required
+  anyway. Injection: origin / token / port / path validated (`SetupInputError`), then `shQuote` / `psQuote`; the merge
+  programs are constants reading the environment; scripts are ASCII. Remote scripts refuse to run after the pairing
+  expiry. `detect.ts`: `detectOs` (userAgentData > platform > userAgent) and `probeMcpEndpoint` (GET `<origin>/mcp`,
+  `redirect: 'manual'`, `credentials: 'omit'` so the page's Access cookie cannot hide the problem: opaque redirect /
+  3xx / 403 = blocked by Cloudflare Access, 401 `pairing_required` = OK, anything else = no Worker here). `setup-ui.ts`
+  renders it (Copy, Download via Blob URL). Tests: `setup-script.test.ts` (18 OS x client x mode key-line snapshots,
+  hostile origins / tokens / paths, quoting, OS detection, probe, block), `setup-script-run.test.ts` (node env: the merge
+  program on every path and the generated macOS / Linux scripts in a temporary HOME with a fake `claude`),
+  `tests/e2e/mcp-setup-script.spec.ts`.
+- Toolbox-first / semantic modules (audit: [ai-tools-audit.md](ai-tools-audit.md)): `script-tools.ts` (apply with
+  script / data / patch / dryRun, get / validate / describe_railway_script; patches edit the YAML document in place),
+  `track-tools.ts` (`place_on_track`, rdAnchor* attributes read back by get_drawing), `library-tools.ts` (libraries of the
+  Shapes tab incl. the railway libraries, lazy draw.io More shapes via `shape-catalogue.ts`, entry facts: kind, standard
+  size, ports; palette-drop preparation), `cell-tools.ts` (add_shapes, connect_cells, update_cells, arrange_cells; the
+  palette cell factory is injected by tools.ts to keep the layer rule), `uml-tools.ts` (PlantUML groups like the
+  PlantUML panel, renderers with `fit: false`, undoable source change), `page-tools.ts` (`pages`, via
+  `AiTarget.pages` = DiagramDocument pages). Every call validates before its first change and makes one undo edit.
 - Tests: `src/ai/__tests__/` (tools on a jsdom tab, `scenario-tools.test.ts` (scenario tools, undo, errors, template
   analysis/ranking PL/EN, id mapping), system prompt, chat loop against a fake SSE Messages API incl. the template-first
   flow, protocol/relay, MCP endpoint over HTTP (tool list), local bridge + headless file incl. scenarios),
-  `tests/e2e/ai.spec.ts`, `tests/e2e/ai-scenarios.spec.ts`; the AI panel is in theme-contrast.
+  `providers.test.ts` (adapters with fetch mocked: request shape incl. tools, streamed tool calls, multi-turn results,
+  Azure / custom URLs, Gemini schema + thought signatures, error mapping), `ai-panel-ui.test.ts` (groups, API block),
+  `tests/e2e/ai.spec.ts`, `tests/e2e/ai-scenarios.spec.ts`, `tests/e2e/ai-providers.spec.ts` (OpenAI-compatible on
+  localhost and Gemini, mocked, one tool call end to end); the AI panel is in theme-contrast.
 - Print sheets: `set_title_block` / `export_sheets` run on `AiTarget.setTitleBlock` / `exportSheets` (app-target.ts -> lazy `src/print/ui/ai-sheets.ts`); see [print-sheets.md](print-sheets.md).
+- Test specification / design report: `generate_test_spec` (`test-spec-tool.ts`, [test-spec.md](test-spec.md)); `export_design_report` runs on `AiTarget.exportDesignReport` (app-target.ts -> lazy `src/ui/design-report/ai-report.ts`): sections in the given order (default all but speed), lang; returns file name, page count and contents ([design-report.md](design-report.md)).

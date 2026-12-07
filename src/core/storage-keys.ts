@@ -43,6 +43,8 @@ export const STORAGE_KEYS = {
   aiRemotePairing: 'rd.ai.pairing',
   /** AI chat settings incl. the user's API key (ai/chat/settings.ts). */
   aiSettings: 'rd.ai.settings',
+  /** Open / closed state of the AI panel groups `{ mcp, api }` (ai/ai-panel.ts). */
+  aiPanelGroups: 'rd.ai.groups',
   /** Hover connection arrows on/off ('1' | '0'; hover-arrows.ts). */
   connectionArrows: 'rd.connectionArrows',
   /** User-imported draw.io libraries (JSON; library-adapter.ts). */
@@ -77,6 +79,10 @@ export const STORAGE_KEYS = {
   railwayKmRuler: 'rd.railway.kmRuler',
   /** Railway live checks on/off ('1' | '0'). */
   railwayLiveChecks: 'rd.railway.liveChecks',
+  /** Railway problems shown on the canvas (live checks badges) on/off ('1' | '0'; railway/live-problems.ts). */
+  railwayCanvasProblems: 'rd.railway.canvasProblems',
+  /** Railway > Renumber Objects… user presets (JSON `{ name, settings }[]`; railway/numbering-dialog.ts). */
+  railwayNumberingPresets: 'rd.railway.numberingPresets',
   /** Railway snap to track on/off ('1' | '0'). */
   railwaySnapToTrack: 'rd.railway.snapToTrack',
   /** Railway object state legend shown ('1' | '0'). */
@@ -93,6 +99,10 @@ export const STORAGE_KEYS = {
   scenarioShowChanges: 'rd.scenario.showChanges',
   /** Scenario view side panel ('collapsed' | 'open'). */
   scenarioSidePanel: 'rd.scenario.sidePanel',
+  /** Test specification options `{ prefix, includeUml, format }` (scenarios/test-spec-dialog.ts). */
+  scenarioTestSpec: 'rd.scenario.testSpec',
+  /** Design report options `{ sections, order, format, lang }` (ui/design-report). */
+  designReport: 'rd.report.design',
   /** Side panel widths and collapsed state (JSON). */
   sidePanels: 'rd.sidePanels',
   /** Dev/e2e: '1' shows the start card to automated browsers too. */

@@ -142,3 +142,10 @@
   real DejaVu files vs. transliteration, svg2pdf vs. raster fallback), `scenario-slides.test.ts` (structure, escaping, CSP
   hash = node:crypto SHA-256, navigation script run in jsdom), `scenario-doc-view.test.ts` (Show changes in the view graph,
   autoplay with fake timers, Space, exports through `installScenarios`, options dialog), `tests/e2e/scenario-doc.spec.ts`.
+
+## Test specification and design report
+
+Scenarios double as test cases: File > Export > Scenario > Test Specification… / scenario row ⋯ derive a test
+specification (Given / When / Then per step, requirement IDs saved in the scenarios; XLSX / CSV / Markdown / PDF), see
+[test-spec.md](test-spec.md). The design report ([design-report.md](design-report.md)) prints every scenario through
+`renderScenarioSteps` and the test specification through `renderTestSpecSection`.

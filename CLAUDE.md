@@ -49,7 +49,7 @@ tools/mcp-local/src + stylelint), test:run, build, `wrangler deploy --dry-run` a
 Playwright subset (legacy-smoke, drawio-palette, templates, scenarios, style-edit, share, gitlab, ertms-data,
 scenario-uml-text, theme-contrast, remote-persist, scenario-doc, editor-commands, dark-shapes, ertms-routes, railml, drawio-compat,
 interaction, hover-arrows, railway-script, ux-batch, ux-batch2a, ux-batch2b, ux-batch3, move-connect, object-states, canvas-scroll,
-railway-shapes, backlog-ui, ai, ai-scenarios, all-shapes, access-identity, press-to-move, print-sheets, train-run, interlocking, etcs-data, csp). No
+railway-shapes, backlog-ui, ai, ai-scenarios, mcp-setup-script, numbering-live-checks, all-shapes, access-identity, press-to-move, deselect, print-sheets, train-run, interlocking, etcs-data, speed-profile, test-spec-report, csp). No
 draw.io download is needed (`scripts/drawio-palettes` only runs locally, its output is committed). It does not deploy.
 
 E2E specs (what each covers, helpers, CI rules): [docs/architecture/e2e.md](docs/architecture/e2e.md). CI fails on flaky
@@ -94,6 +94,8 @@ tests (a test that passes only on a retry fails) and on CSP violations; all spec
 | Railway symbol size standard (library generators, schematic builder, Normalize Symbol Sizes) | `src/railway/symbol-sizes.{json,ts}`, `scripts/ertms-library`, `scripts/railway-libraries` | [symbol-sizes.md](docs/architecture/symbol-sizes.md) |
 | Templates | `src/ui/templates` | [templates.md](docs/architecture/templates.md) |
 | Railway object data, Data / Checks panels | `src/railway` | [railway-data.md](docs/architecture/railway-data.md) |
+| Renumber Objects (numbering conventions, batch ID renames) | `src/railway/{numbering,numbering-dialog,rename-id}.ts` | [numbering.md](docs/architecture/numbering.md) |
+| Live checks on the canvas (problem badges, F8) | `src/railway/live-problems{,-overlay}.ts` | [live-checks.md](docs/architecture/live-checks.md) |
 | Topology, routes, snapping, km | `src/railway` | [railway-tools.md](docs/architecture/railway-tools.md) |
 | Interlocking table, conflict matrix, rule checks + settings | `src/railway/{interlocking,rule-checks,rule-settings}.ts` | [rules.md](docs/architecture/rules.md) |
 | ETCS balise data (packets, editor, computed values, checks, exports) | `src/railway/etcs` | [etcs-data.md](docs/architecture/etcs-data.md) |
@@ -102,6 +104,9 @@ tests (a test that passes only on a retry fails) and on CSP violations; all spec
 | Railway Script | `src/railway-script` | [railway-script.md](docs/architecture/railway-script.md), docs/RAILWAY-SCRIPT.md |
 | Pages, print sheets (page setup, title block, revisions, legend, sheet references, sheet PDF / Print…) | `src/document/diagram-document.ts` (pages), `src/print`, `src/print/ui` | [print-sheets.md](docs/architecture/print-sheets.md) |
 | Scenarios (steps, view, exports, UML, Markdown) | `src/scenarios` | [scenarios.md](docs/architecture/scenarios.md) |
+| Test specification (scenarios as test cases: XLSX / CSV / Markdown / PDF, requirement IDs) | `src/scenarios/test-spec*.ts` | [test-spec.md](docs/architecture/test-spec.md) |
+| Design report (one PDF: cover, contents, sheets, tables, checks, speed profiles, scenarios, test spec, appendix) | `src/ui/design-report` | [design-report.md](docs/architecture/design-report.md) |
+| Speed profiles, simplified braking curves (dialog, rules, AI tool) | `src/railway/speed-profile` | [speed-profiles.md](docs/architecture/speed-profiles.md) |
 | Train run (simulation, run view, scenario from run, AI tool) | `src/railway/train-run`, `src/scenarios/train-run-scenario.ts` | [train-run.md](docs/architecture/train-run.md) |
 | PlantUML (editor tab, step UML) | `src/ui/plantuml-editor.ts`, `src/services/plantuml-*.ts`, `src/services/*-diagram-renderer.ts` | [plantuml.md](docs/architecture/plantuml.md) |
 | AI assistant | `src/ai`, `worker/`, `tools/mcp-local` | [ai.md](docs/architecture/ai.md), docs/AI.md |

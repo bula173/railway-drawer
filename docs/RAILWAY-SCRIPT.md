@@ -177,6 +177,8 @@ underlined in the text; line numbers of problem lines are coloured.
     `track`; move it away from every track → `x`/`y`;
   - move a track → `lane` (when it lands on the lane grid) or `y`, sideways → `x`;
   - Data panel edits → the matching keys (`km` → `at`, `signalType` → `type`, …);
+  - renamed IDs (double-click ID editor, Railway › Renumber Objects…) → the item's `id`, the routes' `from` / `to` /
+    `via` and the sections' `from` / `to` that name the object (one undo step restores both);
   - delete → the item is removed (a deleted signal also removes the routes from/to it);
   - a railway object inserted from the palette onto a script track, a new route made with the
     Route tool between script signals → appended to its list (`{ id, track, at, … }`).

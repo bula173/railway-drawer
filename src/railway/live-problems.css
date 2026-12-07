@@ -1,0 +1,135 @@
+/*
+  Problems on the canvas (lazy chunk live-problems-overlay.ts): severity badges, outline glow and the
+  message popup over the tab graph. An HTML layer in the scroll container, not diagram content: chrome
+  colours from the --rd-* theme tokens (styles/variables.css), readable in both themes.
+*/
+
+.rd-problems-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  width: 0;
+  height: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.rd-problem-outline {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--rd-problem-color, var(--rd-danger));
+  border-radius: 4px;
+  box-shadow: 0 0 6px 1px var(--rd-problem-color, var(--rd-danger));
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.rd-problem-outline-error {
+  --rd-problem-color: var(--rd-danger);
+}
+
+.rd-problem-outline-warning {
+  --rd-problem-color: var(--rd-warning);
+}
+
+.rd-problem-outline-info {
+  --rd-problem-color: var(--rd-info);
+  opacity: 0.45;
+}
+
+.rd-problem-badge {
+  position: absolute;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border: 1.5px solid var(--rd-surface);
+  border-radius: 8px;
+  background: var(--rd-danger-solid);
+  color: var(--rd-accent-text);
+  font: 700 10px/13px system-ui, sans-serif;
+  text-align: center;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 1px 3px var(--rd-shadow);
+}
+
+.rd-problem-badge.rd-problem-warning {
+  background: var(--rd-warning-solid);
+}
+
+.rd-problem-badge.rd-problem-info {
+  background: var(--rd-accent);
+}
+
+.rd-problem-badge:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 1px;
+}
+
+.rd-problem-pop {
+  position: absolute;
+  max-width: 320px;
+  min-width: 200px;
+  padding: 8px 10px;
+  border: 1px solid var(--rd-border-strong);
+  border-radius: 4px;
+  background: var(--rd-surface);
+  color: var(--rd-text);
+  font: 12px/1.4 system-ui, sans-serif;
+  box-shadow: 0 4px 12px var(--rd-shadow);
+  pointer-events: auto;
+}
+
+.rd-problem-pop[hidden] {
+  display: none;
+}
+
+.rd-problem-pop-title {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.rd-problem-pop-list {
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.rd-problem-item {
+  margin: 2px 0;
+}
+
+.rd-problem-sev {
+  margin-right: 6px;
+  font-weight: 700;
+}
+
+.rd-problem-item-error .rd-problem-sev {
+  color: var(--rd-danger);
+}
+
+.rd-problem-item-warning .rd-problem-sev {
+  color: var(--rd-warning);
+}
+
+.rd-problem-item-info .rd-problem-sev {
+  color: var(--rd-info);
+}
+
+.rd-problem-pop-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--rd-link);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media print {
+  .rd-problems-layer {
+    display: none !important;
+  }
+}

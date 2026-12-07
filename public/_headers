@@ -9,10 +9,12 @@
 # - connect-src https: / wss: — the GitLab URL (self-hosted allowed), the PlantUML server and
 #   library-by-URL imports are user-configured at runtime, so no fixed host list is possible
 #   (api.anthropic.com, graph.microsoft.com, login.microsoftonline.com, gitlab.com are among them);
-#   ws://127.0.0.1 / localhost = the local MCP bridge (tools/mcp-local); data: / blob: = image export.
+#   ws://127.0.0.1 / localhost = the local MCP bridge (tools/mcp-local); http://localhost /
+#   127.0.0.1 = local OpenAI-compatible model servers (Ollama, LM Studio, vLLM) for the AI chat
+#   (browsers treat loopback as potentially trustworthy, so no mixed-content block); data: / blob: = image export.
 # - frame-src: MSAL's silent token renewal iframe (SharePoint).
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: wss: ws://127.0.0.1:* ws://localhost:* data: blob:; frame-src 'self' https://login.microsoftonline.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: wss: ws://127.0.0.1:* ws://localhost:* http://localhost:* http://127.0.0.1:* data: blob:; frame-src 'self' https://login.microsoftonline.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin

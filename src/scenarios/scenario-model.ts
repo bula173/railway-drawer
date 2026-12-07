@@ -18,6 +18,8 @@ export interface ScenarioStepData {
   uml: string;
   /** Markdown text of the step; '' = none. */
   text: string;
+  /** Linked requirement IDs (test specification, test-spec.ts); missing = none. */
+  requirements?: string[];
 }
 
 export interface ScenarioData {
@@ -25,6 +27,8 @@ export interface ScenarioData {
   name: string;
   description: string;
   steps: ScenarioStepData[];
+  /** Linked requirement IDs of the whole scenario (test specification); missing = none. */
+  requirements?: string[];
 }
 
 export const MAX_SCENARIO_NAME = 80;
@@ -32,6 +36,9 @@ export const MAX_SCENARIO_DESCRIPTION = 200;
 /** Caps of a step's PlantUML source and Markdown text (characters). */
 export const MAX_STEP_UML = 100_000;
 export const MAX_STEP_TEXT = 100_000;
+/** Caps of the linked requirement IDs: per list, per ID (characters). */
+export const MAX_REQUIREMENTS = 50;
+export const MAX_REQUIREMENT_ID = 80;
 
 /** Random id in draw.io's page-id alphabet (step ids double as page ids of the step pages). */
 export function generateScenarioId(prefix = ''): string {
@@ -72,12 +79,37 @@ export function cleanMultiline(value: unknown, max: number): string {
   return text.trim() ? text.slice(0, max) : '';
 }
 
+/**
+ * Requirement IDs from a list or a text (`,` `;` or line breaks separate them): trimmed, inner
+ * whitespace collapsed, capped, duplicates (case-insensitive) dropped.
+ */
+export function cleanRequirements(value: unknown): string[] {
+  const parts = Array.isArray(value) ? value.flatMap((v) => (typeof v === 'string' ? v.split(/[,;\n]/) : [])) : typeof value === 'string' ? value.split(/[,;\n]/) : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of parts) {
+    // eslint-disable-next-line no-control-regex
+    const id = part.replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_REQUIREMENT_ID);
+    if (!id || seen.has(id.toUpperCase())) continue;
+    seen.add(id.toUpperCase());
+    out.push(id);
+    if (out.length >= MAX_REQUIREMENTS) break;
+  }
+  return out;
+}
+
+/** `{ requirements }` when the list is not empty (kept out of the objects otherwise). */
+function requirementsField(value: unknown): { requirements?: string[] } {
+  const list = cleanRequirements(value);
+  return list.length ? { requirements: list } : {};
+}
+
 function copyStep(step: ScenarioStepData): ScenarioStepData {
-  return { id: step.id, name: step.name, description: step.description, xml: step.xml, uml: step.uml, text: step.text };
+  return { id: step.id, name: step.name, description: step.description, xml: step.xml, uml: step.uml, text: step.text, ...requirementsField(step.requirements) };
 }
 
 function copyScenario(scenario: ScenarioData): ScenarioData {
-  return { id: scenario.id, name: scenario.name, description: scenario.description, steps: scenario.steps.map(copyStep) };
+  return { id: scenario.id, name: scenario.name, description: scenario.description, steps: scenario.steps.map(copyStep), ...requirementsField(scenario.requirements) };
 }
 
 /**
@@ -111,6 +143,7 @@ export function sanitizeScenarios(raw: unknown): ScenarioData[] {
           xml: st.xml,
           uml: cleanMultiline(st.uml, MAX_STEP_UML),
           text: cleanMultiline(st.text, MAX_STEP_TEXT),
+          ...requirementsField(st.requirements),
         });
       }
     }
@@ -119,9 +152,17 @@ export function sanitizeScenarios(raw: unknown): ScenarioData[] {
       name: cleanName(s.name, `Scenario ${result.length + 1}`),
       description: cleanDescription(s.description),
       steps,
+      ...requirementsField(s.requirements),
     });
   }
   return result;
+}
+
+/** Sets (or, when empty, removes) the requirement IDs of a stored scenario or step. */
+function setRequirements(target: { requirements?: string[] }, value: string[] | string): void {
+  const list = cleanRequirements(value);
+  if (list.length) target.requirements = list;
+  else delete target.requirements;
 }
 
 export type ScenarioListener = () => void;
@@ -220,10 +261,11 @@ export class ScenarioSet {
     return copyScenario(scenario);
   }
 
-  update(id: string, fields: { name?: string; description?: string }): void {
+  update(id: string, fields: { name?: string; description?: string; requirements?: string[] | string }): void {
     const scenario = this.require(id);
     if (fields.name !== undefined) scenario.name = cleanName(fields.name, scenario.name);
     if (fields.description !== undefined) scenario.description = cleanDescription(fields.description);
+    if (fields.requirements !== undefined) setRequirements(scenario, fields.requirements);
     this.changed();
   }
 
@@ -264,7 +306,7 @@ export class ScenarioSet {
   /** Appends a step (or inserts it at `index`) with the given drawing snapshot, UML and text. */
   addStep(
     scenarioId: string,
-    step: { name: string; description?: string; xml: string; uml?: string; text?: string },
+    step: { name: string; description?: string; xml: string; uml?: string; text?: string; requirements?: string[] | string },
     index?: number
   ): ScenarioStepData {
     const scenario = this.require(scenarioId);
@@ -275,6 +317,7 @@ export class ScenarioSet {
       xml: step.xml,
       uml: cleanMultiline(step.uml, MAX_STEP_UML),
       text: cleanMultiline(step.text, MAX_STEP_TEXT),
+      ...requirementsField(step.requirements),
     };
     const at = index === undefined ? scenario.steps.length : Math.max(0, Math.min(scenario.steps.length, index));
     scenario.steps.splice(at, 0, created);
@@ -292,7 +335,7 @@ export class ScenarioSet {
   updateStep(
     scenarioId: string,
     stepId: string,
-    fields: { name?: string; description?: string; xml?: string; uml?: string; text?: string }
+    fields: { name?: string; description?: string; xml?: string; uml?: string; text?: string; requirements?: string[] | string }
   ): void {
     const { step } = this.requireStep(scenarioId, stepId);
     if (fields.name !== undefined) step.name = cleanName(fields.name, step.name);
@@ -300,6 +343,7 @@ export class ScenarioSet {
     if (fields.xml !== undefined) step.xml = fields.xml;
     if (fields.uml !== undefined) step.uml = cleanMultiline(fields.uml, MAX_STEP_UML);
     if (fields.text !== undefined) step.text = cleanMultiline(fields.text, MAX_STEP_TEXT);
+    if (fields.requirements !== undefined) setRequirements(step, fields.requirements);
     this.changed();
   }
 
