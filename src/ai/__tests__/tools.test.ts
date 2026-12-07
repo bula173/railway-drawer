@@ -159,17 +159,18 @@ describe('executeAiTool', () => {
     expect(String(bad.result.error)).toContain('unknown shape');
     const edge = await executeAiTool(t, 'add_shapes', { shapes: [{ key: 'a', shape: 'Rectangle', x: 0, y: 0 }], edges: [{ from: 'a', to: 'missing' }] });
     expect(edge.ok).toBe(false);
-    expect(String(edge.result.error)).toContain('unknown end missing');
+    expect(String(edge.result.error)).toContain('no cell or railway object "missing"');
+    expect(t.canUndo()).toBe(false);
   });
 
   it('search_shapes finds palette and ERTMS entries by words and tags', async () => {
     t = createTestTarget();
     const db = await executeAiTool(t, 'search_shapes', { query: 'database' });
-    expect((db.result.results as Array<{ name: string }>)[0].name).toBe('general-5-cylinder');
+    expect((db.result.results as Array<{ id: string }>)[0].id).toBe('general-5-cylinder');
     const sig = await executeAiTool(t, 'search_shapes', { query: 'signal right', limit: 3 });
-    const results = sig.result.results as Array<{ title: string; palette: string }>;
+    const results = sig.result.results as Array<{ title: string; library: string }>;
     expect(results.length).toBeGreaterThan(0);
-    expect(results[0].palette).toBe('ERTMS');
+    expect(results[0].library).toBe('ertms');
     expect(results[0].title.toLowerCase()).toContain('signal right');
   });
 

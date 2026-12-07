@@ -23,6 +23,8 @@ import { ScriptSession, setSymbolsLoader } from '../../../src/railway-script/ses
 import { GraphCommandService } from '../../../src/services/graph-command-service';
 import { applyDrawioDefaultStyles, buildMxfile, emptyDrawioModelXml, exportModelToDrawioXml, importDrawioXmlIntoModel, registerDrawioCodecs } from '../../../src/services/drawio-xml';
 import { ertmsElementsPaletteDef } from '../../../src/ui/drawio-palette/ertms-source';
+import { libraryToPaletteDef } from '../../../src/ui/drawio-palette/library-adapter';
+import { RAILWAY_LIBRARIES } from '../../../src/ui/railway-libraries';
 import { splitErtmsLibrary } from '../../../src/ui/templates/ertms-templates';
 import { SCENARIO_INDEX_ATTR, assembleScenarios, buildScenarioPages, isScenarioStepPage, scenarioIndexAttributes } from '../../../src/scenarios/scenario-format';
 import { ScenarioSet } from '../../../src/scenarios/scenario-model';
@@ -136,9 +138,15 @@ export function openDrawioFile(path: string, publicDir: string, log: (m: string)
     projectXml: () => lastText || (save(), lastText),
     catalog: {
       all: async () => {
-        const out: CatalogShape[] = ertmsElementsPaletteDef(entries()).entries.map((entry) => ({ name: entry.id, title: entry.title, palette: 'ERTMS', entry }));
+        const out: CatalogShape[] = ertmsElementsPaletteDef(entries()).entries.map((entry) => ({ name: entry.id, title: entry.title, palette: 'ERTMS', library: 'ertms', entry }));
+        for (const lib of RAILWAY_LIBRARIES) {
+          const file = join(publicDir, lib.file);
+          if (!existsSync(file)) continue;
+          const def = libraryToPaletteDef(parseMxLibrary(readFileSync(file, 'utf8')), { id: lib.id, title: lib.title, tags: lib.tags, source: lib.file });
+          for (const entry of def.entries) out.push({ name: entry.id, title: entry.title, palette: lib.title, library: lib.id, entry });
+        }
         for (const meta of PALETTES) {
-          for (const entry of (await loadPalette(meta.id)).entries) out.push({ name: entry.id, title: entry.title, palette: meta.title, entry });
+          for (const entry of (await loadPalette(meta.id)).entries) out.push({ name: entry.id, title: entry.title, palette: meta.title, library: meta.id, entry });
         }
         return out;
       },

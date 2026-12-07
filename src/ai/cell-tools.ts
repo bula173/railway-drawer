@@ -1,0 +1,498 @@
+/**
+ * @file cell-tools.ts
+ * @brief Cell-level AI tools for diagrams built from the palette's ready-made elements (block
+ *        diagrams, legends, boards, platforms, title blocks, annotations of a railway layout):
+ *        add_shapes (library shapes by id / title / search words, placed by x/y or relative to
+ *        another cell, railway symbols in the standard size), connect_cells (connector presets,
+ *        ports), update_cells (label, position, size, style keys, data attributes) and
+ *        arrange_cells (group, ungroup, align, distribute, row / column / grid, front / back).
+ *        Each call is ONE undoable edit and returns the ids it created or changed.
+ */
+import { Point } from '@maxgraph/core';
+import type { Cell, CellStyle, Graph } from '@maxgraph/core';
+import type { PaletteEntry } from '../drawio-shapes/palettes';
+import { parseDrawioStyle, parseStyleString } from '../format/drawio-xml';
+import { absoluteBounds } from '../railway/geometry';
+import type { Box } from '../railway/geometry';
+import { getCellKind } from '../railway/object-data';
+import { normalizeSymbolSizes } from '../railway/normalize-sizes';
+import { ROUTES_LAYER_ID } from '../railway/route-store';
+import { collectObjects } from '../railway/validation';
+import type { RailObject } from '../railway/validation';
+import { prepareLibraryCells, resolveLibraryShape } from './library-tools';
+import { fail, findObject, ok } from './tool-kit';
+import type { Executor, Input } from './tool-kit';
+
+/** Default gap between shapes placed relative to each other (drawing units). */
+export const DEFAULT_GAP = 40;
+
+const r1 = (n: number): number => Math.round(n * 10) / 10;
+
+/** Connector presets of connect_cells / add_shapes edges (draw.io styles). */
+export const CONNECTOR_PRESETS: Readonly<Record<string, string>> = {
+  connector: 'edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;',
+  orthogonal: 'edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;',
+  rounded: 'edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;',
+  straight: 'endArrow=classic;html=1;rounded=0;',
+  curved: 'curved=1;endArrow=classic;html=1;',
+  dashed: 'edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;',
+  line: 'endArrow=none;html=1;rounded=0;',
+  bidirectional: 'edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;',
+  // a drawn track line (Track layout library look); railway topology belongs in the Railway Script
+  track: 'endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=6;',
+  'uml-message': 'html=1;verticalAlign=bottom;endArrow=block;endFill=1;',
+  'uml-return': 'html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;',
+  'uml-async': 'html=1;verticalAlign=bottom;endArrow=open;endSize=8;',
+  'uml-association': 'endArrow=none;html=1;',
+  'uml-dependency': 'endArrow=open;endSize=12;dashed=1;html=1;',
+  'uml-inheritance': 'endArrow=block;endSize=16;endFill=0;html=1;',
+  'uml-realization': 'endArrow=block;endSize=16;endFill=0;dashed=1;html=1;',
+  'uml-composition': 'endArrow=none;startArrow=diamondThin;startFill=1;startSize=14;html=1;',
+  'uml-aggregation': 'endArrow=none;startArrow=diamondThin;startFill=0;startSize=14;html=1;',
+};
+export const CONNECTOR_PRESET_NAMES = Object.keys(CONNECTOR_PRESETS);
+
+const SIDES: Readonly<Record<string, [number, number]>> = { left: [0, 0.5], right: [1, 0.5], top: [0.5, 0], bottom: [0.5, 1], center: [0.5, 0.5] };
+
+/** Port of a connection end: a side name or "x,y" fractions of the box. */
+function portStyle(port: unknown, end: 'exit' | 'entry'): string {
+  if (typeof port !== 'string' || !port.trim()) return '';
+  const p = port.trim().toLowerCase();
+  const side = SIDES[p];
+  const m = /^(-?[\d.]+)\s*,\s*(-?[\d.]+)$/.exec(p);
+  const xy = side ?? (m ? [Number(m[1]), Number(m[2])] : null);
+  if (!xy || !xy.every((n) => Number.isFinite(n) && n >= 0 && n <= 1)) fail(`port "${port}": use left|right|top|bottom|center or "x,y" fractions 0..1`);
+  return `${end}X=${xy![0]};${end}Y=${xy![1]};${end}Dx=0;${end}Dy=0;${end}Perimeter=${p === 'center' ? 0 : 1};`;
+}
+
+function mergeStyle(base: string, extra: string): string {
+  const b = base.trim();
+  const e = extra.trim();
+  if (!e) return b;
+  return `${b}${b && !b.endsWith(';') ? ';' : ''}${e}${e.endsWith(';') ? '' : ';'}`;
+}
+
+/**
+ * The palette's cell factory (src/ui/drawio-palette/entry-cells.ts), passed in by tools.ts so this
+ * feature module does not import the UI shell.
+ */
+export interface PaletteCells {
+  createCellsForEntry(entry: PaletteEntry): Cell[];
+  cloneWithTerminals(graph: Graph, cells: Cell[]): Cell[];
+}
+
+/** Cells of a palette entry (single vertex entries take label / style / size). */
+function cellsForEntry({ createCellsForEntry }: PaletteCells, entry: PaletteEntry, label: string | undefined, extraStyle: string | undefined, width?: number, height?: number): Cell[] {
+  if (entry.kind === 'vertex' && !!entry.style) {
+    const style = mergeStyle(entry.style ?? '', extraStyle ?? '');
+    return createCellsForEntry({ ...entry, style, value: label ?? entry.value, width: width ?? entry.width, height: height ?? entry.height });
+  }
+  const cells = createCellsForEntry(entry);
+  if (cells.length === 1 && label !== undefined && typeof cells[0].getValue() !== 'object') cells[0].setValue(label);
+  return cells;
+}
+
+/** Cells by local key (this call), cell id or railway object id. */
+class CellRefs {
+  private objects: RailObject[] | null = null;
+  readonly local = new Map<string, Cell>();
+  constructor(private readonly graph: Graph) {}
+
+  resolve(ref: string): Cell | null {
+    const local = this.local.get(ref);
+    if (local) return local;
+    const model = this.graph.getDataModel();
+    const cell = model.getCell(ref);
+    const layers = new Set((model.getRoot()?.children ?? []).map((l) => l.getId()));
+    if (cell && cell !== model.getRoot() && !layers.has(cell.getId())) return cell;
+    this.objects ??= collectObjects(model);
+    return findObject(this.objects, ref)[0]?.cell ?? null;
+  }
+
+  require(ref: unknown, what: string): Cell {
+    const text = String(ref ?? '');
+    return this.resolve(text) ?? fail(`${what}: no cell or railway object "${text}" (ids from get_drawing or earlier results)`);
+  }
+}
+
+function boundsOf(graph: Graph, cells: Cell[]): Box | null {
+  let out: Box | null = null;
+  for (const c of cells) {
+    const b = absoluteBounds(c) ?? (() => {
+      const r = graph.getBoundingBoxFromGeometry([c], true);
+      return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+    })();
+    if (!b) continue;
+    if (!out) out = { ...b };
+    else {
+      const x = Math.min(out.x, b.x);
+      const y = Math.min(out.y, b.y);
+      out = { x, y, width: Math.max(out.x + out.width, b.x + b.width) - x, height: Math.max(out.y + out.height, b.y + b.height) - y };
+    }
+  }
+  return out;
+}
+
+/** Bounds of the drawn content (every layer except routes), or null for an empty drawing. */
+function contentBounds(graph: Graph): Box | null {
+  const model = graph.getDataModel();
+  const cells = (model.getRoot()?.children ?? []).filter((l) => l.getId() !== ROUTES_LAYER_ID).flatMap((l) => [...(l.children ?? [])]);
+  return cells.length ? boundsOf(graph, cells) : null;
+}
+
+function moveCells(graph: Graph, cells: Cell[], dx: number, dy: number): void {
+  if (!dx && !dy) return;
+  const model = graph.getDataModel();
+  for (const c of cells) {
+    const geo = c.getGeometry();
+    if (!geo) continue;
+    const next = geo.clone();
+    next.translate(dx, dy);
+    model.setGeometry(c, next);
+  }
+}
+
+type Placement = { rightOf?: string; leftOf?: string; above?: string; below?: string; gap?: number };
+
+/** Top-left for a box of `w`×`h` placed relative to `ref` (centred on the other axis). */
+function placeRelative(ref: Box, place: Placement, w: number, h: number): { x: number; y: number } {
+  const gap = typeof place.gap === 'number' ? place.gap : DEFAULT_GAP;
+  if (place.rightOf) return { x: ref.x + ref.width + gap, y: ref.y + ref.height / 2 - h / 2 };
+  if (place.leftOf) return { x: ref.x - gap - w, y: ref.y + ref.height / 2 - h / 2 };
+  if (place.above) return { x: ref.x + ref.width / 2 - w / 2, y: ref.y - gap - h };
+  return { x: ref.x + ref.width / 2 - w / 2, y: ref.y + ref.height + gap };
+}
+
+interface EdgeSpec {
+  from: unknown;
+  to: unknown;
+  label?: unknown;
+  preset?: unknown;
+  style?: unknown;
+  fromPort?: unknown;
+  toPort?: unknown;
+  waypoints?: unknown;
+}
+
+/** Throws (before any change) when a connection end, preset or port is invalid. */
+function checkConnection(refs: CellRefs, e: EdgeSpec, keys: ReadonlySet<string> = new Set()): void {
+  for (const [end, what] of [
+    [e.from, 'connection from'],
+    [e.to, 'connection to'],
+  ] as const) {
+    if (!keys.has(String(end))) refs.require(end, what);
+  }
+  if (typeof e.preset === 'string' && e.preset && !CONNECTOR_PRESETS[e.preset]) fail(`unknown preset "${e.preset}": ${CONNECTOR_PRESET_NAMES.join(', ')}`);
+  portStyle(e.fromPort, 'exit');
+  portStyle(e.toPort, 'entry');
+}
+
+/** Inserts one connector (inside the caller's update); returns it. */
+function insertConnector(graph: Graph, refs: CellRefs, e: EdgeSpec): Cell {
+  const source = refs.require(e.from, 'connection from');
+  const target = refs.require(e.to, 'connection to');
+  const preset = typeof e.preset === 'string' && e.preset ? CONNECTOR_PRESETS[e.preset] ?? fail(`unknown preset "${e.preset}": ${CONNECTOR_PRESET_NAMES.join(', ')}`) : '';
+  const custom = typeof e.style === 'string' ? e.style.trim() : '';
+  const base = custom && !preset ? custom : mergeStyle(preset || CONNECTOR_PRESETS.connector, custom);
+  const style = mergeStyle(mergeStyle(base, portStyle(e.fromPort, 'exit')), portStyle(e.toPort, 'entry'));
+  const edge = graph.insertEdge(graph.getDefaultParent(), null, typeof e.label === 'string' ? e.label : '', source, target, parseDrawioStyle(style));
+  if (Array.isArray(e.waypoints) && e.waypoints.length > 0) {
+    const geo = edge.getGeometry()?.clone();
+    if (geo) {
+      geo.points = (e.waypoints as Array<{ x: number; y: number }>).map((p) => new Point(Number(p.x), Number(p.y)));
+      graph.getDataModel().setGeometry(edge, geo);
+    }
+  }
+  return edge;
+}
+
+// ---- add_shapes -----------------------------------------------------------------------------------
+
+export const makeAddShapes = (palette: PaletteCells): Executor => async (target, input) => {
+  const graph = target.graph;
+  const model = graph.getDataModel();
+  const shapes = (input.shapes as Input[] | undefined) ?? [];
+  const edges = (input.edges as EdgeSpec[] | undefined) ?? [];
+  if (shapes.length === 0 && edges.length === 0) fail('nothing to add: give shapes and/or edges');
+  const resolved: Array<{ s: Input; entry: PaletteEntry; library: string }> = [];
+  const unknown: string[] = [];
+  for (const s of shapes) {
+    const hit = await resolveLibraryShape(target, String(s.shape), typeof s.library === 'string' ? s.library : undefined);
+    if (hit) resolved.push({ s, entry: hit.entry, library: hit.library });
+    else unknown.push(String(s.shape));
+  }
+  if (unknown.length > 0) fail(`unknown shape(s): ${unknown.slice(0, 5).join(', ')} — use search_shapes / list_library_shapes ids, a title like "Rectangle" or a draw.io style "shape=...;"`);
+  const refs = new CellRefs(graph);
+  // everything that can fail is checked before the first change (a failed call changes nothing)
+  const keys = new Set(shapes.map((s) => (typeof s.key === 'string' ? s.key : '')).filter(Boolean));
+  for (const s of shapes) {
+    const place = s.place as Placement | undefined;
+    const ref = place?.rightOf ?? place?.leftOf ?? place?.above ?? place?.below;
+    if (ref !== undefined && !keys.has(ref)) refs.require(ref, 'place');
+  }
+  for (const e of edges) checkConnection(refs, e, keys);
+  const added: Array<Record<string, unknown>> = [];
+  const edgeIds: string[] = [];
+  const parent = graph.getDefaultParent();
+  const content = contentBounds(graph);
+  let previous: Box | null = null;
+  model.beginUpdate();
+  try {
+    for (const { s, entry, library } of resolved) {
+      const width = typeof s.width === 'number' ? s.width : undefined;
+      const height = typeof s.height === 'number' ? s.height : undefined;
+      const cells = cellsForEntry(palette, entry, s.label as string | undefined, s.style as string | undefined, width, height);
+      if (cells.length === 0) fail(`shape ${String(s.shape)} has no cells`);
+      const clones = palette.cloneWithTerminals(graph, cells);
+      prepareLibraryCells(model, clones, entry);
+      if (typeof s.objectId === 'string' && s.objectId.trim()) {
+        const value = clones[0].getValue();
+        if (value instanceof Element) {
+          const copy = value.cloneNode(true) as Element;
+          copy.setAttribute('rdId', s.objectId.trim());
+          clones[0].setValue(copy);
+        }
+      }
+      const inserted = graph.addCells(clones, parent, null, null, null);
+      const top = inserted.find((c) => !c.isEdge()) ?? inserted[0];
+      // railway symbols take the symbol size standard unless a size was given
+      if (width === undefined && height === undefined) normalizeSymbolSizes(graph, inserted.filter((c) => c.isVertex() && getCellKind(c)));
+      else if (entry.kind !== 'vertex' && inserted.length === 1 && top.isVertex()) {
+        const geo = top.getGeometry()!.clone();
+        geo.width = width ?? geo.width;
+        geo.height = height ?? geo.height;
+        model.setGeometry(top, geo);
+      }
+      const box = boundsOf(graph, inserted) ?? { x: 0, y: 0, width: entry.width, height: entry.height };
+      const place = s.place as Placement | undefined;
+      let at: { x: number; y: number };
+      if (typeof s.x === 'number' && typeof s.y === 'number') at = { x: s.x, y: s.y };
+      else if (place && (place.rightOf || place.leftOf || place.above || place.below)) {
+        const refCell = refs.require(place.rightOf ?? place.leftOf ?? place.above ?? place.below, 'place');
+        const refBox = boundsOf(graph, [refCell]) ?? fail(`place: cell ${String(place.rightOf ?? place.leftOf ?? place.above ?? place.below)} has no geometry`);
+        at = placeRelative(refBox, place, box.width, box.height);
+      } else if (previous) at = placeRelative(previous, { rightOf: 'previous' }, box.width, box.height);
+      else at = content ? { x: content.x, y: content.y + content.height + DEFAULT_GAP } : { x: 40, y: 80 };
+      if (typeof s.x === 'number' && typeof s.y !== 'number') at.x = s.x;
+      if (typeof s.y === 'number' && typeof s.x !== 'number') at.y = s.y;
+      moveCells(graph, inserted, at.x - box.x, at.y - box.y);
+      previous = { x: at.x, y: at.y, width: box.width, height: box.height };
+      if (typeof s.key === 'string' && s.key && top) refs.local.set(s.key, top);
+      const kind = top ? getCellKind(top) : null;
+      const value = top?.getValue();
+      added.push({
+        ...(s.key ? { key: s.key } : {}),
+        id: top?.getId() ?? null,
+        shape: entry.id,
+        ...(library ? { library } : {}),
+        ...(kind ? { kind, objectId: value instanceof Element ? value.getAttribute('rdId') ?? '' : '' } : {}),
+        x: r1(at.x),
+        y: r1(at.y),
+        w: r1(box.width),
+        h: r1(box.height),
+      });
+    }
+    for (const e of edges) edgeIds.push(insertConnector(graph, refs, e).getId() ?? '');
+  } finally {
+    model.endUpdate();
+  }
+  return ok(`Added ${added.length} shape(s)${edgeIds.length ? ` and ${edgeIds.length} connector(s)` : ''}`, { added, edges: edgeIds });
+};
+
+// ---- connect_cells ----------------------------------------------------------------------------------
+
+export const connectCells: Executor = async (target, input) => {
+  const graph = target.graph;
+  const model = graph.getDataModel();
+  const list = (input.connections as EdgeSpec[] | undefined) ?? [];
+  if (list.length === 0) fail('give connections: [{from, to}]');
+  const refs = new CellRefs(graph);
+  for (const e of list) checkConnection(refs, e);
+  const ids: string[] = [];
+  model.beginUpdate();
+  try {
+    for (const e of list) ids.push(insertConnector(graph, refs, e).getId() ?? '');
+  } finally {
+    model.endUpdate();
+  }
+  return ok(`Connected ${ids.length} pair(s)`, { edges: ids });
+};
+
+// ---- update_cells -----------------------------------------------------------------------------------
+
+/** `value` with attribute `key` = `text` ("" removes it); a plain label becomes an <object>. */
+function withAttribute(value: unknown, key: string, text: string): Element {
+  let el: Element;
+  if (value instanceof Element) el = value.cloneNode(true) as Element;
+  else {
+    el = document.implementation.createDocument(null, 'object', null).documentElement;
+    el.setAttribute('label', typeof value === 'string' ? value : '');
+  }
+  if (text === '') el.removeAttribute(key);
+  else el.setAttribute(key, text);
+  return el;
+}
+
+const RESERVED_ATTRS = new Set(['id', 'label', 'placeholders']);
+
+export const updateCells: Executor = async (target, input) => {
+  const graph = target.graph;
+  const model = graph.getDataModel();
+  const items = (input.cells as Input[] | undefined) ?? [];
+  if (items.length === 0) fail('give cells: [{id, …}]');
+  const refs = new CellRefs(graph);
+  const plan = items.map((item) => ({ item, cell: refs.require(item.id, 'update') }));
+  for (const { item } of plan) {
+    for (const key of Object.keys((item.data as Record<string, unknown> | undefined) ?? {})) {
+      if (RESERVED_ATTRS.has(key) || !/^[A-Za-z_][\w.-]*$/.test(key)) fail(`data key "${key}" is not allowed`);
+    }
+  }
+  const changed: string[] = [];
+  model.beginUpdate();
+  try {
+    for (const { item, cell } of plan) {
+      if (typeof item.label === 'string') {
+        const value = cell.getValue();
+        if (value instanceof Element) {
+          const copy = value.cloneNode(true) as Element;
+          copy.setAttribute('label', item.label);
+          model.setValue(cell, copy);
+        } else model.setValue(cell, item.label);
+      }
+      if (item.data && typeof item.data === 'object') {
+        let value: unknown = cell.getValue();
+        for (const [key, raw] of Object.entries(item.data as Record<string, unknown>)) {
+          value = withAttribute(value, key, raw === null || raw === undefined ? '' : String(raw));
+        }
+        model.setValue(cell, value);
+      }
+      if (typeof item.style === 'string' && item.style.trim()) {
+        const patch = parseStyleString(item.style) as Record<string, unknown>;
+        const next = { ...((cell.getStyle() as Record<string, unknown> | null) ?? {}) };
+        for (const [k, v] of Object.entries(patch)) {
+          if (k === 'baseStyleNames') continue;
+          if (v === '') delete next[k];
+          else next[k] = v;
+        }
+        model.setStyle(cell, next as CellStyle);
+      }
+      const geo = cell.getGeometry();
+      const moves = ['x', 'y', 'dx', 'dy', 'width', 'height'].some((k) => typeof item[k] === 'number');
+      if (moves && geo) {
+        const next = geo.clone();
+        if (cell.isEdge()) {
+          next.translate(Number(item.dx ?? 0), Number(item.dy ?? 0));
+        } else {
+          if (typeof item.width === 'number') next.width = item.width;
+          if (typeof item.height === 'number') next.height = item.height;
+          if (typeof item.x === 'number') next.x = item.x;
+          if (typeof item.y === 'number') next.y = item.y;
+          next.x += Number(item.dx ?? 0);
+          next.y += Number(item.dy ?? 0);
+        }
+        model.setGeometry(cell, next);
+      }
+      changed.push(cell.getId() ?? '');
+    }
+  } finally {
+    model.endUpdate();
+  }
+  return ok(`Updated ${changed.length} cell(s)`, { updated: changed });
+};
+
+// ---- arrange_cells ----------------------------------------------------------------------------------
+
+const GROUP_STYLE = 'group;fillColor=none;strokeColor=none;html=1;';
+
+export const arrangeCells: Executor = async (target, input) => {
+  const graph = target.graph;
+  const model = graph.getDataModel();
+  const action = String(input.action);
+  const refs = new CellRefs(graph);
+  const cells = ((input.ids as unknown[] | undefined) ?? []).map((id) => refs.require(id, action));
+  if (cells.length === 0) fail('give ids');
+  const gap = typeof input.gap === 'number' ? input.gap : DEFAULT_GAP;
+  const vertices = cells.filter((c) => c.isVertex());
+  let result: Record<string, unknown> = {};
+  model.beginUpdate();
+  try {
+    switch (action) {
+      case 'group': {
+        if (vertices.length < 2) fail('group needs 2 or more shapes');
+        const container = graph.createGroupCell(vertices);
+        container.setStyle(parseDrawioStyle(GROUP_STYLE));
+        if (typeof input.label === 'string') container.setValue(input.label);
+        const group = graph.groupCells(container, typeof input.border === 'number' ? input.border : 0, vertices);
+        result = { group: group.getId(), children: vertices.map((c) => c.getId()) };
+        break;
+      }
+      case 'ungroup': {
+        const groups = cells.filter((c) => c.getChildCount() > 0);
+        if (groups.length === 0) fail('none of the ids is a group');
+        result = { ungrouped: groups.map((g) => g.getId()), children: graph.ungroupCells(groups).map((c) => c.getId()) };
+        break;
+      }
+      case 'align': {
+        const align = String(input.align ?? 'left');
+        graph.alignCells(align, vertices);
+        result = { aligned: vertices.map((c) => c.getId()), align };
+        break;
+      }
+      case 'distribute': {
+        const horizontal = input.direction !== 'vertical';
+        const boxes = vertices.map((c) => ({ c, g: c.getGeometry()! })).filter((x) => x.g);
+        if (boxes.length < 3) fail('distribute needs 3 or more shapes');
+        const centre = (g: { x: number; y: number; width: number; height: number }): number => (horizontal ? g.x + g.width / 2 : g.y + g.height / 2);
+        boxes.sort((a, b) => centre(a.g) - centre(b.g));
+        const first = centre(boxes[0].g);
+        const step = (centre(boxes[boxes.length - 1].g) - first) / (boxes.length - 1);
+        boxes.forEach(({ c, g }, i) => {
+          const next = g.clone();
+          if (horizontal) next.x = first + step * i - g.width / 2;
+          else next.y = first + step * i - g.height / 2;
+          model.setGeometry(c, next);
+        });
+        result = { distributed: boxes.map((b) => b.c.getId()), direction: horizontal ? 'horizontal' : 'vertical' };
+        break;
+      }
+      case 'row':
+      case 'column':
+      case 'grid': {
+        const boxes = vertices.map((c) => ({ c, g: c.getGeometry()! })).filter((x) => x.g);
+        const columns = action === 'row' ? boxes.length : action === 'column' ? 1 : typeof input.columns === 'number' ? input.columns : Math.ceil(Math.sqrt(boxes.length));
+        const x0 = typeof input.x === 'number' ? input.x : (boxes[0]?.g.x ?? 0);
+        const y0 = typeof input.y === 'number' ? input.y : (boxes[0]?.g.y ?? 0);
+        const colW = Math.max(...boxes.map((b) => b.g.width));
+        const rowH = Math.max(...boxes.map((b) => b.g.height));
+        let x = x0;
+        boxes.forEach(({ c, g }, i) => {
+          const col = i % columns;
+          const row = Math.floor(i / columns);
+          const next = g.clone();
+          if (action === 'row') {
+            next.x = x;
+            next.y = y0 + (rowH - g.height) / 2;
+            x += g.width + gap;
+          } else {
+            next.x = x0 + col * (colW + gap) + (colW - g.width) / 2;
+            next.y = y0 + row * (rowH + gap) + (action === 'column' ? 0 : (rowH - g.height) / 2);
+            if (action === 'column') next.y = y0 + boxes.slice(0, i).reduce((s, b) => s + b.g.height + gap, 0);
+          }
+          model.setGeometry(c, next);
+        });
+        result = { arranged: boxes.map((b) => b.c.getId()), layout: action, ...(action === 'grid' ? { columns } : {}) };
+        break;
+      }
+      case 'front':
+      case 'back':
+        graph.orderCells(action === 'back', cells);
+        result = { ordered: cells.map((c) => c.getId()), to: action };
+        break;
+      default:
+        fail(`unknown action ${action}`);
+    }
+  } finally {
+    model.endUpdate();
+  }
+  return ok(`Arranged ${cells.length} cell(s): ${action}`, result);
+};

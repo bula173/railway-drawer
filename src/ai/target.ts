@@ -27,6 +27,8 @@ export interface CatalogShape {
   title: string;
   /** Palette / library title ("General", "ERTMS", "My library"...). */
   palette: string;
+  /** Library id: ertms, etcs-extra, rail-pl, track-layout, general, misc, …, user:<id> (default: slug of `palette`). */
+  library?: string;
   entry: PaletteEntry;
 }
 

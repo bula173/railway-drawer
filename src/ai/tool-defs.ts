@@ -23,6 +23,11 @@ export type AiToolName =
   | 'apply_railway_script'
   | 'add_shapes'
   | 'search_shapes'
+  | 'list_libraries'
+  | 'list_library_shapes'
+  | 'connect_cells'
+  | 'update_cells'
+  | 'arrange_cells'
   | 'delete_cells'
   | 'set_states'
   | 'routes'
@@ -98,6 +103,21 @@ const STEP_REF: ToolSchema = { type: ['integer', 'string'], description: 'Step n
 const STEP_UML = str('PlantUML source shown beside the drawing (usually a sequence diagram: @startuml … @enduml). Optional.', 20_000);
 const STEP_TEXT = str('Markdown text of the step (explanation for the reader). Optional.', 20_000);
 const num = (description: string): ToolSchema => ({ type: 'number', description, minimum: -1_000_000, maximum: 1_000_000 });
+/** Connector presets of connect_cells (cell-tools.ts CONNECTOR_PRESETS; a test keeps them equal). */
+export const CONNECTOR_PRESET_IDS = ['connector', 'orthogonal', 'rounded', 'straight', 'curved', 'dashed', 'line', 'bidirectional', 'track', 'uml-message', 'uml-return', 'uml-async', 'uml-association', 'uml-dependency', 'uml-inheritance', 'uml-realization', 'uml-composition', 'uml-aggregation'] as const;
+const CONNECTION: ToolSchema = obj(
+  {
+    from: str('Cell id, railway object id, or a shape key of the same add_shapes call.', 80),
+    to: str('Cell id, railway object id, or a shape key of the same add_shapes call.', 80),
+    label: str('Connector text (optional).', 500),
+    preset: { type: 'string', enum: [...CONNECTOR_PRESET_IDS], description: 'Style preset (default connector).' },
+    style: str('Extra draw.io edge style keys (optional), e.g. "strokeColor=#d79b00;".', 400),
+    fromPort: str('left|right|top|bottom|center or "x,y" fractions.', 40),
+    toPort: str('left|right|top|bottom|center or "x,y" fractions.', 40),
+    waypoints: { type: 'array', maxItems: 20, items: obj({ x: num('x'), y: num('y') }, ['x', 'y']), description: 'Bend points (drawing units).' },
+  },
+  ['from', 'to']
+);
 const TITLE_FIELD = (what: string): ToolSchema => str(what, 300);
 
 export const AI_TOOLS: readonly AiToolDef[] = [
@@ -121,10 +141,53 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     mutating: true,
   },
   {
-    name: 'add_shapes',
-    title: 'Add shapes',
+    name: 'list_libraries',
+    title: 'List shape libraries',
     description:
-      'Adds generic draw.io shapes (not railway layout: use apply_railway_script for tracks, points, signals, balises, routes...) and connectors in ONE undo step. `shape` is a name from search_shapes (e.g. "general-0-rectangle"), a shape title ("Rectangle", "Ellipse", "Text", "Cylinder"), or a draw.io style string ("shape=hexagon;fillColor=#dae8fc;"). x/y are the top-left corner in drawing units (the railway layout starts at about x=40, y=80; lanes are 80 apart). Edges connect `key`s of shapes of this call or ids of existing cells.',
+      'The palette libraries of the Shapes tab with shape counts: railway (ertms = ERTMS/ETCS symbols, etcs-extra = ERTMS/ETCS extra boards/balises/RBC, rail-pl = Polish signalling PKP PLK semafory/tarcze/wskaźniki, track-layout = tracks, points 1:9/1:12, crossovers, platforms, km posts, speed/gradient boards), general draw.io palettes (general, misc, advanced, basic, arrows2, flowchart) and user libraries (user:<id>). includeDrawio=true adds the 500+ draw.io "More shapes" libraries (drawio:uml, drawio:bpmn, drawio:network…; query filters them). Next: list_library_shapes or search_shapes, then add_shapes with the shape id. Example: {"includeDrawio": true, "query": "uml"}',
+    input_schema: obj({
+      includeDrawio: { type: 'boolean', description: 'Also list the draw.io "More shapes" libraries (default false).' },
+      query: str('Filter for the draw.io libraries, e.g. "uml", "network".', 80),
+    }),
+    mutating: false,
+  },
+  {
+    name: 'list_library_shapes',
+    title: 'List library shapes',
+    description:
+      'Shapes of ONE library (id from list_libraries), optionally filtered by words: id (use as add_shapes `shape`), title, width/height (palette size), standardSize (railway symbol size standard used on insert), kind (railway object kind: signal, balise, points…), ports ([x,y] connection points, fractions). Paged (offset/limit). Example: {"library": "rail-pl", "query": "semafor wjazdowy"}',
+    input_schema: obj(
+      {
+        library: str('Library id, e.g. "ertms", "rail-pl", "track-layout", "general", "drawio:uml".', 120),
+        query: str('Words to filter by (optional).', 120),
+        offset: { type: 'integer', minimum: 0, maximum: 100_000 },
+        limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Default 60.' },
+      },
+      ['library']
+    ),
+    mutating: false,
+  },
+  {
+    name: 'search_shapes',
+    title: 'Search shapes',
+    description:
+      'Searches the palette libraries by words (title, tags; Polish words work for rail-pl, e.g. "tarcza manewrowa"). Each result: id (use as add_shapes `shape`), title, library, width/height, standardSize, kind (railway object kind), ports. library restricts the search; includeDrawio=true also searches the draw.io "More shapes" libraries. Example: {"query": "platform", "library": "track-layout"}',
+    input_schema: obj(
+      {
+        query: str('Search words, e.g. "km post", "semafor", "cylinder", "actor".', 120),
+        library: str('Library id to search in (optional), e.g. "track-layout" or "drawio:uml".', 120),
+        includeDrawio: { type: 'boolean', description: 'Also search the draw.io "More shapes" libraries.' },
+        limit: { type: 'integer', minimum: 1, maximum: 50 },
+      },
+      ['query']
+    ),
+    mutating: false,
+  },
+  {
+    name: 'add_shapes',
+    title: 'Add library shapes',
+    description:
+      'Adds ready-made library shapes (and optional connectors) in ONE undo step. NOT for railway layout (tracks, points, signals, sections, balise groups, routes: use apply_railway_script); for boards, platforms, km posts, legends, block diagrams, notes, UML boxes. `shape` (required): a shape id from search_shapes / list_library_shapes (preferred), an exact title ("Rectangle", "Platform"), search words, or a draw.io style ("shape=hexagon;"). Position: x/y (top-left, drawing units; the railway layout starts near x=40, y=80, lanes 80 apart, 0.5 units per metre) OR place {rightOf|leftOf|above|below: key or cell id or railway object id, gap (default 40)}; neither = right of the previous shape of this call, or below the drawing. Railway symbols get the symbol size standard, their railway kind and a free object id (objectId sets one). Returns ids. Example: {"shapes": [{"key": "a", "shape": "Rectangle", "label": "Interlocking", "x": 40, "y": 400}, {"key": "b", "shape": "Rectangle", "label": "RBC", "place": {"rightOf": "a"}}], "edges": [{"from": "a", "to": "b", "preset": "bidirectional"}]}',
     input_schema: obj(
       {
         shapes: {
@@ -132,42 +195,95 @@ export const AI_TOOLS: readonly AiToolDef[] = [
           maxItems: MAX_SHAPES,
           items: obj(
             {
-              key: str('Local name to connect edges to (optional).', 60),
-              shape: str('Shape name, title or draw.io style.', 400),
+              shape: str('Shape id, title, search words or draw.io style.', 400),
+              key: str('Local name for place / edges of this call (optional).', 60),
+              library: str('Library id to resolve titles / words in (optional).', 120),
               label: str('Text of the shape (optional).', 2000),
               x: num('Left (drawing units).'),
               y: num('Top (drawing units).'),
+              place: obj({
+                rightOf: str('Key, cell id or railway object id.', 80),
+                leftOf: str('Key, cell id or railway object id.', 80),
+                above: str('Key, cell id or railway object id.', 80),
+                below: str('Key, cell id or railway object id.', 80),
+                gap: { type: 'number', minimum: -1000, maximum: 5000, description: 'Distance (drawing units, default 40).' },
+              }),
               width: { type: 'number', minimum: 1, maximum: 5000 },
               height: { type: 'number', minimum: 1, maximum: 5000 },
-              style: str('Extra draw.io style keys, e.g. "fillColor=#fff2cc;strokeColor=#d6b656;rounded=1;" (optional).', 400),
+              style: str('Extra draw.io style keys, e.g. "fillColor=#fff2cc;strokeColor=#d6b656;" (optional).', 400),
+              objectId: str('Railway object id for a railway symbol, e.g. "S7" (default: next free id).', 80),
             },
-            ['shape', 'x', 'y']
+            ['shape']
           ),
         },
-        edges: {
-          type: 'array',
-          maxItems: MAX_EDGES,
-          items: obj(
-            {
-              from: str('Shape key of this call or an existing cell id.', 80),
-              to: str('Shape key of this call or an existing cell id.', 80),
-              label: str('Edge label (optional).', 500),
-              style: str('draw.io edge style (optional), e.g. "edgeStyle=orthogonalEdgeStyle;dashed=1;".', 400),
-            },
-            ['from', 'to']
-          ),
-        },
+        edges: { type: 'array', maxItems: MAX_EDGES, items: CONNECTION, description: 'Connectors (same fields as connect_cells).' },
       },
       []
     ),
     mutating: true,
   },
   {
-    name: 'search_shapes',
-    title: 'Search shapes',
-    description: 'Searches the shape catalogue (draw.io palettes, the ERTMS library, user libraries) by words. Returns names usable as add_shapes `shape`.',
-    input_schema: obj({ query: str('Search words, e.g. "cylinder", "cloud", "signal".', 120), limit: { type: 'integer', minimum: 1, maximum: 30 } }, ['query']),
-    mutating: false,
+    name: 'connect_cells',
+    title: 'Connect cells',
+    description:
+      'Draws connectors between existing cells (cell ids, railway object ids, or add_shapes keys are not kept between calls: use the returned ids) in ONE undo step. preset: ' +
+      'connector (default, orthogonal with arrow), rounded, straight, curved, dashed, line (no arrow), bidirectional, track (a drawn track line; railway topology belongs in apply_railway_script), uml-message, uml-return, uml-async, uml-association, uml-dependency, uml-inheritance, uml-realization, uml-composition, uml-aggregation. fromPort/toPort: left|right|top|bottom|center or "x,y" fractions. Returns edge ids. Example: {"connections": [{"from": "4", "to": "7", "preset": "dashed", "label": "GSM-R", "fromPort": "right", "toPort": "left"}]}',
+    input_schema: obj({ connections: { type: 'array', minItems: 1, maxItems: MAX_EDGES, items: CONNECTION } }, ['connections']),
+    mutating: true,
+  },
+  {
+    name: 'update_cells',
+    title: 'Update cells',
+    description:
+      'Changes existing cells in ONE undo step: label, x/y (top-left) or dx/dy (move by), width/height, style (draw.io keys merged; "key=;" removes a key), data (attributes on the cell, e.g. {"rdSpeedLimit": "120"}; "" removes). id = cell id or railway object id. For railway objects drawn by the Railway Script change the script instead (apply_railway_script patch), or the next apply puts them back. Example: {"cells": [{"id": "12", "label": "RBC Warszawa", "style": "fillColor=#dae8fc;"}, {"id": "15", "dx": 40}]}',
+    input_schema: obj(
+      {
+        cells: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 300,
+          items: obj(
+            {
+              id: str('Cell id or railway object id.', 80),
+              label: str('New text.', 2000),
+              x: num('New left.'),
+              y: num('New top.'),
+              dx: num('Move right by.'),
+              dy: num('Move down by.'),
+              width: { type: 'number', minimum: 1, maximum: 5000 },
+              height: { type: 'number', minimum: 1, maximum: 5000 },
+              style: str('draw.io style keys to set, e.g. "strokeColor=#ff0000;dashed=1;".', 600),
+              data: { type: 'object', description: 'Attributes to set on the cell value (strings; "" removes).' },
+            },
+            ['id']
+          ),
+        },
+      },
+      ['cells']
+    ),
+    mutating: true,
+  },
+  {
+    name: 'arrange_cells',
+    title: 'Arrange cells',
+    description:
+      'Arranges cells in ONE undo step. action: group (label?, border?) | ungroup | align (align: left|center|right|top|middle|bottom) | distribute (direction: horizontal|vertical, 3+ shapes, equal centre spacing) | row | column | grid (columns?) laid out in the given order from x/y (default: the first cell) with gap (default 40) | front | back (z-order). Returns the ids. Example: {"action": "row", "ids": ["4", "5", "6"], "gap": 60}',
+    input_schema: obj(
+      {
+        action: { type: 'string', enum: ['group', 'ungroup', 'align', 'distribute', 'row', 'column', 'grid', 'front', 'back'] },
+        ids: { type: 'array', minItems: 1, maxItems: 500, items: str('Cell id or railway object id.', 80) },
+        align: { type: 'string', enum: ['left', 'center', 'right', 'top', 'middle', 'bottom'] },
+        direction: { type: 'string', enum: ['horizontal', 'vertical'] },
+        gap: { type: 'number', minimum: 0, maximum: 5000 },
+        columns: { type: 'integer', minimum: 1, maximum: 100 },
+        x: num('Start left (row/column/grid).'),
+        y: num('Start top (row/column/grid).'),
+        label: str('Group label.', 200),
+        border: { type: 'number', minimum: 0, maximum: 500 },
+      },
+      ['action', 'ids']
+    ),
+    mutating: true,
   },
   {
     name: 'delete_cells',

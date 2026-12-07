@@ -8,10 +8,8 @@
 import { onModelEvent } from '../core/graph-events';
 import { InternalEvent } from '@maxgraph/core';
 import type { Cell, EventObject, EventSource, Graph } from '@maxgraph/core';
-import type { PaletteEntry } from '../drawio-shapes/palettes';
-import { getKind, kindForPaletteEntry } from '../railway/catalogue';
+import { getKind } from '../railway/catalogue';
 import type { KindId } from '../railway/catalogue';
-import { applyPresetToNewCells, getCellKind } from '../railway/object-data';
 import { ROUTES_LAYER_ID, addRoute } from '../railway/route-store';
 import { describePath, detectConflicts, findRoutePaths, routeRecords } from '../railway/routes';
 import { buildInterlockingTable, computeInterlocking, conflictMatrix, formatAspect, formatFlank } from '../railway/interlocking';
@@ -24,7 +22,6 @@ import { generateScript } from '../railway-script/generate';
 import { parseScript } from '../railway-script/parse';
 import type { Diagnostic } from '../railway-script/parse';
 import { exportRailml } from '../railml/export';
-import { parseDrawioStyle } from '../services/drawio-xml';
 import { cloneWithTerminals, createCellsForEntry } from '../ui/drawio-palette/entry-cells';
 import { checkInput, describeProblems } from './schema-check';
 import {
@@ -39,7 +36,8 @@ import {
   updateScenarioStep,
   viewScenario,
 } from './scenario-tools';
-import { resolveShape, searchShapes } from './shape-search';
+import { makeAddShapes, arrangeCells, connectCells, updateCells } from './cell-tools';
+import { listLibraries, listLibraryShapes, searchShapesTool } from './library-tools';
 import { describeTemplate, insertTemplateTool, listTemplates } from './template-tools';
 import type { AiTarget } from './target';
 import { ToolError, fail, findObject, ok, validIdsText } from './tool-kit';
@@ -192,104 +190,6 @@ const applyRailwayScript: Executor = async (target, input) => {
     changes: counts,
     warnings: diagnosticsOut(out.diagnostics, 'warning'),
   });
-};
-
-async function catalogShapes(target: AiTarget) {
-  return target.catalog ? target.catalog.all() : [];
-}
-
-const searchShapesTool: Executor = async (target, input) => {
-  const limit = typeof input.limit === 'number' ? input.limit : 12;
-  const hits = searchShapes(await catalogShapes(target), String(input.query), limit);
-  return ok(`Searched shapes "${String(input.query)}": ${hits.length} found`, {
-    results: hits.map((h) => ({ name: h.name, title: h.title, palette: h.palette, width: h.entry.width, height: h.entry.height })),
-  });
-};
-
-function mergeStyle(base: string, extra: string): string {
-  const b = base.trim();
-  const e = extra.trim();
-  if (!e) return b;
-  return `${b}${b && !b.endsWith(';') ? ';' : ''}${e}${e.endsWith(';') ? '' : ';'}`;
-}
-
-function cellsForShape(entry: PaletteEntry, label: string | undefined, extraStyle: string | undefined, width?: number, height?: number): Cell[] {
-  const single = entry.kind === 'vertex' && !!entry.style;
-  if (single) {
-    const style = mergeStyle(entry.style ?? '', extraStyle ?? '');
-    return createCellsForEntry({ ...entry, style, value: label ?? entry.value, width: width ?? entry.width, height: height ?? entry.height });
-  }
-  const cells = createCellsForEntry(entry);
-  if (cells.length === 1 && label !== undefined && typeof cells[0].getValue() !== 'object') cells[0].setValue(label);
-  return cells;
-}
-
-const addShapes: Executor = async (target, input) => {
-  const graph = target.graph;
-  const model = graph.getDataModel();
-  const shapes = (input.shapes as Input[] | undefined) ?? [];
-  const edges = (input.edges as Input[] | undefined) ?? [];
-  if (shapes.length === 0 && edges.length === 0) fail('nothing to add: give shapes and/or edges');
-  const catalog = shapes.length > 0 ? await catalogShapes(target) : [];
-  const prepared: Array<{ key: string; cells: Cell[]; entry: PaletteEntry }> = [];
-  const unknown: string[] = [];
-  for (const s of shapes) {
-    const entry = resolveShape(catalog, String(s.shape));
-    if (!entry) {
-      unknown.push(String(s.shape));
-      continue;
-    }
-    const cells = cellsForShape(entry, s.label as string | undefined, s.style as string | undefined, s.width as number | undefined, s.height as number | undefined);
-    if (cells.length === 0) {
-      unknown.push(String(s.shape));
-      continue;
-    }
-    const clones = cloneWithTerminals(graph, cells);
-    const bounds = graph.getBoundingBoxFromGeometry(clones, true);
-    for (const c of clones) c.getGeometry()?.translate(Number(s.x) - (bounds?.x ?? 0), Number(s.y) - (bounds?.y ?? 0));
-    const preset = kindForPaletteEntry(entry);
-    if (preset) applyPresetToNewCells(model, clones.filter((c) => !c.isEdge()), preset);
-    prepared.push({ key: String(s.key ?? ''), cells: clones, entry });
-  }
-  if (unknown.length > 0) fail(`unknown shape(s): ${unknown.slice(0, 5).join(', ')} — use search_shapes, a title like "Rectangle" or a draw.io style "shape=...;"`);
-  const byKey = new Map<string, Cell>();
-  const objects = collectObjects(model);
-  const resolveEnd = (ref: string): Cell | null => {
-    const local = byKey.get(ref);
-    if (local) return local;
-    const cell = model.getCell(ref);
-    if (cell && cell !== model.getRoot()) return cell;
-    return findObject(objects, ref)[0]?.cell ?? null;
-  };
-  const added: Array<{ key?: string; id: string | null; kind?: string; objectId?: string }> = [];
-  const edgeIds: Array<string | null> = [];
-  model.beginUpdate();
-  try {
-    const parent = graph.getDefaultParent();
-    for (const p of prepared) {
-      const inserted = graph.addCells(p.cells, parent, null, null, null);
-      const top = inserted.find((c) => !c.isEdge()) ?? inserted[0];
-      if (p.key && top) byKey.set(p.key, top);
-      const kind = top ? getCellKind(top) : null;
-      const value = top?.getValue();
-      added.push({
-        ...(p.key ? { key: p.key } : {}),
-        id: top?.getId() ?? null,
-        ...(kind ? { kind, objectId: value instanceof Element ? value.getAttribute('rdId') ?? '' : '' } : {}),
-      });
-    }
-    for (const e of edges) {
-      const source = resolveEnd(String(e.from));
-      const targetCell = resolveEnd(String(e.to));
-      if (!source || !targetCell) fail(`edge ${String(e.from)} -> ${String(e.to)}: unknown end ${!source ? String(e.from) : String(e.to)}`);
-      const style = parseDrawioStyle(typeof e.style === 'string' && e.style.trim() ? e.style : 'edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;');
-      const edge = graph.insertEdge(parent, null, typeof e.label === 'string' ? e.label : '', source, targetCell, style);
-      edgeIds.push(edge.getId());
-    }
-  } finally {
-    model.endUpdate();
-  }
-  return ok(`Added ${prepared.length} shape(s)${edgeIds.length ? ` and ${edgeIds.length} connector(s)` : ''}`, { added, edges: edgeIds });
 };
 
 const deleteCells: Executor = async (target, input) => {
@@ -530,8 +430,13 @@ const exportSheetsTool: Executor = async (target, input) => {
 const EXECUTORS: Record<AiToolName, Executor> = {
   get_drawing: getDrawing,
   apply_railway_script: applyRailwayScript,
-  add_shapes: addShapes,
+  add_shapes: makeAddShapes({ createCellsForEntry, cloneWithTerminals }),
   search_shapes: searchShapesTool,
+  list_libraries: listLibraries,
+  list_library_shapes: listLibraryShapes,
+  connect_cells: connectCells,
+  update_cells: updateCells,
+  arrange_cells: arrangeCells,
   delete_cells: deleteCells,
   set_states: setStates,
   routes: routesTool,

@@ -12,6 +12,7 @@ import { renderXmlToPngBlob, renderXmlToSvgDocument } from '../ui/diagram-image-
 import { ertmsElementsPaletteDef, loadErtmsLibraryEntries, loadErtmsTemplates } from '../ui/drawio-palette/ertms-source';
 import { getDrawioPaletteEngine } from '../ui/drawio-palette/drawio-palette-view';
 import { libraryToPaletteDef, readStoredLibraries } from '../ui/drawio-palette/library-adapter';
+import { railwayLibrarySources } from '../ui/railway-libraries';
 import { TemplateStore } from '../ui/templates/template-store';
 import { openTemplateAsNewDiagram } from '../ui/templates/template-actions';
 import type { DiagramTemplate } from '../ui/templates/template-types';
@@ -27,24 +28,32 @@ export const appShapeCatalog: ShapeCatalog = {
   all() {
     catalogPromise ??= (async () => {
       const out: CatalogShape[] = [];
-      const add = (paletteTitle: string, entries: CatalogShape['entry'][]): void => {
-        for (const entry of entries) out.push({ name: entry.id, title: entry.title, palette: paletteTitle, entry });
+      const add = (paletteTitle: string, library: string, entries: CatalogShape['entry'][]): void => {
+        for (const entry of entries) out.push({ name: entry.id, title: entry.title, palette: paletteTitle, library, entry });
       };
       try {
-        add('ERTMS', ertmsElementsPaletteDef(await loadErtmsLibraryEntries()).entries);
+        add('ERTMS', 'ertms', ertmsElementsPaletteDef(await loadErtmsLibraryEntries()).entries);
       } catch (error) {
         console.warn('[AI] ERTMS library not available', error);
       }
+      // the railway libraries of the Shapes tab (ERTMS/ETCS extra, PKP PLK, Track layout)
+      for (const source of railwayLibrarySources()) {
+        try {
+          add(source.title, source.id, (await source.load()).entries);
+        } catch (error) {
+          console.warn('[AI] railway library not available', source.id, error);
+        }
+      }
       for (const meta of PALETTES) {
         try {
-          add(meta.title, (await loadPalette(meta.id)).entries);
+          add(meta.title, meta.id, (await loadPalette(meta.id)).entries);
         } catch (error) {
           console.warn('[AI] palette not available', meta.id, error);
         }
       }
       for (const lib of readStoredLibraries()) {
         try {
-          add(lib.title || 'Library', libraryToPaletteDef(getDrawioPaletteEngine().parseMxLibrary(lib.text), { id: lib.id, title: lib.title || 'Library' }).entries);
+          add(lib.title || 'Library', `user:${lib.id}`, libraryToPaletteDef(getDrawioPaletteEngine().parseMxLibrary(lib.text), { id: lib.id, title: lib.title || 'Library' }).entries);
         } catch {
           // a broken user library is skipped
         }
