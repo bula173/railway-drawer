@@ -10,7 +10,9 @@ import { emit } from '../../core/event-bus';
 import { shouldIgnoreGraphShortcut } from '../../core/keyboard-guard';
 import { STATE_SHORTCUTS, stateShortcutCommand } from '../../railway/state-shortcuts';
 import { DRAWIO_MENU_PREFIX, executeDrawioMenuAction } from '../../drawio-shapes/behaviour/menu';
+import { isCanvasProblemsOn, toggleCanvasProblems } from '../../railway/live-problems';
 import type { ShortcutSpec } from '../shortcut-keys';
+import { isMod } from './keymap';
 import type { Command } from './types';
 
 export const railwayCommands: readonly Command[] = [
@@ -81,6 +83,29 @@ export const railwayCommands: readonly Command[] = [
     },
   },
   { id: 'railwayChecks', label: 'Run Checks', run: () => emit('railway-checks-request') },
+  // ---- problems on the canvas (src/railway/live-problems.ts: badges from the live checks run)
+  {
+    id: 'toggleCanvasProblems',
+    label: 'Show Problems on Canvas',
+    isChecked: () => isCanvasProblemsOn(),
+    run: () => toggleCanvasProblems(),
+  },
+  {
+    id: 'nextProblem',
+    label: 'Next Problem',
+    shortcut: { key: 'F8' },
+    keys: [{ phase: 'capture', guard: 'graph', match: (e) => e.key === 'F8' && !e.shiftKey && !e.altKey && !isMod(e) }],
+    help: [{ section: 'View', order: 130, description: 'Next problem of the checks (selects it)' }],
+    run: () => emit('railway-problem-nav', 1),
+  },
+  {
+    id: 'previousProblem',
+    label: 'Previous Problem',
+    shortcut: { shift: true, key: 'F8' },
+    keys: [{ phase: 'capture', guard: 'graph', match: (e) => e.key === 'F8' && e.shiftKey && !e.altKey && !isMod(e) }],
+    help: [{ section: 'View', order: 140, description: 'Previous problem of the checks' }],
+    run: () => emit('railway-problem-nav', -1),
+  },
   {
     id: DRAWIO_MENU_PREFIX,
     label: 'draw.io context menu item',

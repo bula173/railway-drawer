@@ -43,6 +43,7 @@ export type AiToolName =
   | 'describe_template'
   | 'insert_template'
   | 'check_drawing'
+  | 'renumber_objects'
   | 'get_interlocking_table'
   | 'get_route_conflicts'
   | 'get_balise_data'
@@ -506,6 +507,40 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     description: 'Runs the railway data checks (duplicate/missing ids and references, balises without group, signals off track, km order, route endpoints/paths/points) and returns the issues.',
     input_schema: obj({}),
     mutating: false,
+  },
+  {
+    name: 'renumber_objects',
+    title: 'Renumber objects',
+    description:
+      'Automatic numbering (Railway > Renumber Objects…): gives the objects of the chosen kinds new IDs in order along the line (km ascending = nominal direction, tie-break track lane top to bottom; or by x) by a convention per kind: template with {n} (number), {side} (direction token of signals / balise groups), {track}, routes also {entry}/{exit} (new signal IDs); start, step, digits (zero padded), prefix, suffix; parity oddNominal = PKP style (nominal direction odd numbers, reverse even), evenNominal the opposite; station = prefix of every new ID. Every reference follows (routes entry/exit/sections/points text, balise group refs, signal routes, axle counter sections). ONE undo step; the conventions are stored in the diagram. Locked objects keep their ID (keepLocked, default true); numbers taken by kept objects are skipped (skipTaken, default true). With conflicts (duplicate or invalid new IDs) nothing changes and the conflicting rows are returned. dryRun returns the plan only. Kinds not given use the diagram\'s stored conventions (defaults: signals S{n}, points W{n}, sections TC{n}, balise groups BG{n} on; axle counters AC{n}, joints J{n}, routes R{n} off).',
+    input_schema: obj({
+      kinds: obj(
+        Object.fromEntries(
+          ['signal', 'points', 'trackSection', 'baliseGroup', 'axleCounter', 'insulatedJoint', 'route'].map((k) => [
+            k,
+            obj({
+              enabled: { type: 'boolean', description: 'Renumber this kind.' },
+              template: str('e.g. S{n}, {side}{n}, W{n}, Zw{n}, TC{n}, {n}T, BG{n}, R{n}, {entry}-{exit}.', 40),
+              start: { type: 'integer', minimum: 0, maximum: 999999 },
+              step: { type: 'integer', minimum: 1, maximum: 1000 },
+              digits: { type: 'integer', minimum: 0, maximum: 6, description: 'Minimum digits of {n} (zero padded).' },
+              prefix: str('Text before the template.', 20),
+              suffix: str('Text after the template.', 20),
+              parity: { type: 'string', enum: ['none', 'oddNominal', 'evenNominal'], description: 'Direction parity (signals, balise groups).' },
+              sideNominal: str('{side} of nominal objects (default N).', 10),
+              sideReverse: str('{side} of reverse objects (default R).', 10),
+            }),
+          ])
+        )
+      ),
+      order: { type: 'string', enum: ['km', 'x'] },
+      station: str('Station prefix of every new ID, e.g. KR.', 20),
+      scope: { type: 'string', enum: ['page', 'selection'], description: 'page (default) or the current selection.' },
+      keepLocked: { type: 'boolean' },
+      skipTaken: { type: 'boolean' },
+      dryRun: { type: 'boolean', description: 'Only return the plan (nothing changes).' },
+    }),
+    mutating: true,
   },
   {
     name: 'get_interlocking_table',

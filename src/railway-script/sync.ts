@@ -17,7 +17,7 @@ import { Document, isMap, isScalar, isSeq, parseDocument, Scalar } from 'yaml';
 import type { YAMLMap, YAMLSeq } from 'yaml';
 import type { Cell, GraphDataModel } from '@maxgraph/core';
 import type { KindId } from '../railway/catalogue';
-import { getKind, parseNumber, splitRefList } from '../railway/catalogue';
+import { ID_ATTR, getKind, parseNumber, splitRefList } from '../railway/catalogue';
 import type { Pt } from '../railway/geometry';
 import { centerOf, trackPolyline } from '../railway/geometry';
 import { formatChainage, kmAtPoint, kmScaleOf } from '../railway/km';
@@ -123,11 +123,24 @@ export interface SyncContext {
   snapshot: Snapshot;
 }
 
+/** Detection point kinds a section's `from` / `to` may name (model.ts). */
+const SECTION_POINT_KINDS = new Set<string>(['axleCounter', 'insulatedJoint', 'balise', 'signal', 'baliseGroup']);
+
+/** The snapshot's cell is still in the model under a new ID whose `rdScript` key followed it (rename-id.ts). */
+function renamedCell(model: GraphDataModel, before: SnapshotEntry): boolean {
+  if (!model.contains(before.cell)) return false;
+  const id = readObjectId(before.cell);
+  return !!id && id !== before.obj.id && scriptKeyOf(before.cell) === `${before.obj.kind}:${id}`;
+}
+
 /** The edits that bring the script in line with the drawing. */
 export function drawingEdits(ctx: SyncContext): ScriptEdit[] {
   const { doc, model, script, snapshot } = ctx;
   const edits: ScriptEdit[] = [];
   const live = matchCells(model, script);
+  /** Renamed script objects: match key (old ID) -> new ID. */
+  const renamed = new Map<string, string>();
+  const renamedCells = new Set([...snapshot.values()].filter((e) => renamedCell(model, e)).map((e) => e.cell));
   const objects = collectObjects(model);
   const byCell = new Map(objects.map((o) => [o.cell, o]));
   const trackObj = (id: string): RailObject | undefined => objects.find((o) => o.kind.id === 'track' && o.id.toUpperCase() === id.toUpperCase());
@@ -135,7 +148,10 @@ export function drawingEdits(ctx: SyncContext): ScriptEdit[] {
 
   for (const [mk, before] of snapshot) {
     const obj = before.obj;
-    const cell = live.get(mk);
+    // a renamed object (Renumber Objects, ID editor) carries its new key: still the snapshot's cell; the
+    // live cell under the old key may be another renamed object (a swap S1 <-> S2, a chain)
+    const liveCell = live.get(mk);
+    const cell = renamedCells.has(before.cell) ? before.cell : liveCell && !renamedCells.has(liveCell) ? liveCell : undefined;
     const inModel = cell && model.contains(cell);
     if (!inModel) {
       if (!obj.generatedFrom) edits.push({ op: 'delete', path: obj.path });
@@ -148,6 +164,14 @@ export function drawingEdits(ctx: SyncContext): ScriptEdit[] {
       edits.push({ op: 'set', path: [...obj.path, keyIn(doc, obj, field)], value, format });
     };
     const handled = new Set<string>();
+
+    // ---- ID (renamed: rename-id.ts moved the cell's `rdScript` key along)
+    const idBefore = before.attrs[ID_ATTR] ?? '';
+    const idNow = (now[ID_ATTR] ?? '').trim();
+    if (idNow && idNow !== idBefore) {
+      set('id', idNow);
+      renamed.set(matchKey(obj.kind, obj.id), idNow);
+    }
 
     // ---- position
     if (obj.kind === 'track') {
@@ -270,6 +294,20 @@ export function drawingEdits(ctx: SyncContext): ScriptEdit[] {
       const a = before.attrs[attr] ?? '';
       const b = now[attr] ?? '';
       if (a !== b) edits.push(b === '' ? { op: 'unset', path: [...obj.path, key] } : { op: 'set', path: [...obj.path, key], value: attr === 'rdEtcs' ? etcsObject(b) : b });
+    }
+  }
+
+  // ---- sections whose from / to names a renamed detection point (not stored on the section cell)
+  if (renamed.size > 0) {
+    for (const s of script.objects) {
+      if (s.kind !== 'trackSection' || s.generatedFrom) continue;
+      for (const key of ['from', 'to']) {
+        const ref = doc.getIn([...s.path, key]);
+        if (typeof ref !== 'string') continue;
+        const target = script.objects.find((o) => SECTION_POINT_KINDS.has(o.kind) && o.id.toUpperCase() === ref.trim().toUpperCase());
+        const next = target ? renamed.get(matchKey(target.kind, target.id)) : undefined;
+        if (next !== undefined) edits.push({ op: 'set', path: [...s.path, key], value: next });
+      }
     }
   }
 

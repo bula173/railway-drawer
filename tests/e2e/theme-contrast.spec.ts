@@ -25,6 +25,8 @@
  * The marks lie on a text-transparent mirror of the textarea (`data-contrast-skip`, see
  * auditInPage); their underline and the editor text over them are checked instead (MarkCheck).
  *
+ * A fourth test per theme covers Railway > Renumber Objects… (conventions and the filled preview) and the
+ * live problem badges on the canvas (an error badge with its outline, the hover popup with the message).
  * Runs on any port.
  */
 import { test, expect } from '@playwright/test';
@@ -951,6 +953,40 @@ async function auditRailwayScript(page: Page, a: Auditor): Promise<void> {
   await a.shot('railway-script');
 }
 
+/** Railway > Renumber Objects… (preview filled) and the live problem badges with their popup, on a script layout. */
+async function auditNumberingAndProblems(page: Page, a: Auditor): Promise<void> {
+  await openLeftTab(page, 'railwayScript');
+  const panel = page.locator('[data-testid="railway-script-panel"]');
+  await panel.locator('.rd-rs-examples').selectOption('simple-line');
+  await expect(panel.locator('[data-testid="railway-script-status"]')).toContainText('Applied:');
+
+  await openMenu(page, 'railway');
+  await page.locator('.menu-dropdown[data-menu="railway"] [data-action="railwayRoute:renumber"]').click();
+  const dialog = page.getByTestId('numbering-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('tr[data-kind="signal"] [data-field="preset"]').selectOption('S-pkp');
+  await expect(dialog.getByTestId('numbering-preview').locator('tr').nth(1)).toBeVisible();
+  await a.check('dialog: Renumber Objects (preview)', '[data-testid="numbering-dialog"]');
+  await a.shot('numbering-dialog');
+  await dialog.locator('.rd-route-dialog-close').click();
+  await expect(dialog).toHaveCount(0);
+
+  // an error (aspects out of range) on S1: badge + outline; hover opens the popup
+  await inGraph(
+    page,
+    `const cell = graph.getDefaultParent().children.find((c) => c.value && c.value.nodeType === 1 && c.value.getAttribute('rdId') === 'S1');
+     const v = cell.value.cloneNode(true);
+     v.setAttribute('rdAspects', '9');
+     graph.getDataModel().setValue(cell, v);`
+  );
+  const badge = page.locator('[data-testid="problem-badge"].rd-problem-error').first();
+  await expect(badge).toBeVisible();
+  await badge.hover();
+  await expect(page.locator('.rd-problem-pop')).toBeVisible();
+  await a.check('canvas: problem badges and popup', '[data-testid="problems-layer"]');
+  await a.shot('problem-badges');
+}
+
 test.describe('theme contrast', () => {
   for (const theme of ['light', 'dark'] as const) {
     test(`${theme} theme (localStorage rd.theme): all surfaces meet WCAG AA contrast`, async ({ page }) => {
@@ -997,6 +1033,22 @@ test.describe('theme contrast', () => {
       const a = new Auditor(page, theme);
       await auditRailwayScript(page, a);
       await test.info().attach(`contrast-railway-script-${theme}.txt`, { body: a.report() || 'no offenders', contentType: 'text/plain' });
+      expect(a.surfaces).toHaveLength(2);
+      expect(a.offenders, `contrast offenders:\n${a.report()}`).toEqual([]);
+      expect(pageErrors).toEqual([]);
+    });
+  }
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`${theme} theme: Renumber Objects dialog and problem badges meet WCAG AA contrast`, async ({ page }) => {
+      const pageErrors: string[] = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openApp(page, theme);
+
+      const a = new Auditor(page, theme);
+      await auditNumberingAndProblems(page, a);
+      await test.info().attach(`contrast-numbering-problems-${theme}.txt`, { body: a.report() || 'no offenders', contentType: 'text/plain' });
       expect(a.surfaces).toHaveLength(2);
       expect(a.offenders, `contrast offenders:\n${a.report()}`).toEqual([]);
       expect(pageErrors).toEqual([]);

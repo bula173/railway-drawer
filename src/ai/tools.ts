@@ -16,6 +16,7 @@ import { applyObjectStates, resetAllStates, resetObjectStates, runRouteCommand }
 import { resolveStateItems } from './step-actions';
 import { buildTopology } from '../railway/topology';
 import { collectObjects, validateModel } from '../railway/validation';
+import { applyNumbering, normalizeNumberingSettings, planNumbering, readNumberingSettings } from '../railway/numbering';
 import type { RailObject } from '../railway/validation';
 import { generateScript } from '../railway-script/generate';
 import { parseScript } from '../railway-script/parse';
@@ -267,6 +268,34 @@ const routesTool: Executor = async (target, input) => {
   return ok(`Route ${route.id}: ${action}`, { id: route.id, changedCells: res.changed.length, missing: res.missing });
 };
 
+const renumberObjects: Executor = async (target, input) => {
+  const model = target.graph.getDataModel();
+  const stored = readNumberingSettings(model);
+  const kindsIn = (input.kinds ?? {}) as Record<string, Record<string, unknown>>;
+  const settings = normalizeNumberingSettings({
+    ...stored,
+    ...Object.fromEntries(['order', 'station', 'scope', 'keepLocked', 'skipTaken'].filter((k) => input[k] !== undefined).map((k) => [k, input[k]])),
+    kinds: Object.fromEntries(Object.entries(stored.kinds).map(([k, c]) => [k, { ...c, ...(kindsIn[k] ?? {}) }])),
+  });
+  const plan = planNumbering(model, settings, target.graph.getSelectionCells());
+  const rows = (status?: string) =>
+    plan.rows
+      .filter((r) => !status || r.status === status)
+      .slice(0, 300)
+      .map((r) => ({ kind: r.kind, from: r.old, to: r.next, status: r.status, ...(r.reason ? { reason: r.reason } : {}), position: r.position }));
+  if (plan.conflicts > 0) {
+    return { ok: false, summary: `Renumber: ${plan.conflicts} conflict(s), nothing changed`, result: { error: 'conflicting new IDs: change the conventions', conflicts: rows('conflict'), notes: plan.notes }, edits: [] };
+  }
+  if (input.dryRun === true) return ok(`Renumber plan: ${plan.changes} rename(s)`, { renames: rows('rename'), notes: plan.notes, changes: plan.changes });
+  const result = applyNumbering(model, plan, settings);
+  if (!result.ok) return fail(result.error);
+  return ok(`Renumbered ${result.renamed?.length ?? 0} object(s), ${result.references} reference(s) updated`, {
+    renamed: (result.renamed ?? []).slice(0, 300),
+    references: result.references,
+    notes: plan.notes,
+  });
+};
+
 const checkDrawing: Executor = async (target) => {
   const issues = validateModel(target.graph.getDataModel());
   const errors = issues.filter((i) => i.severity === 'error').length;
@@ -419,6 +448,7 @@ const EXECUTORS: Record<AiToolName, Executor> = {
   describe_template: describeTemplate,
   insert_template: insertTemplateTool,
   check_drawing: checkDrawing,
+  renumber_objects: renumberObjects,
   get_interlocking_table: getInterlockingTable,
   get_route_conflicts: getRouteConflicts,
   get_balise_data: getBaliseData,

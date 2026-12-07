@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Cell, Geometry } from '@maxgraph/core';
 import { centerOf, trackPolyline } from '../../railway/geometry';
 import { buildDataValue, setRailwayData } from '../../railway/object-data';
+import { renameObjectIds } from '../../railway/rename-id';
 import { addRoute } from '../../railway/route-store';
 import { findRoutePaths } from '../../railway/routes';
 import { buildTopology } from '../../railway/topology';
@@ -145,6 +146,42 @@ describe('drawing -> text', () => {
     // undo the drag: the text follows
     f.commands.undo();
     expect(f.store.get()).toContain('    at: 0.200\n');
+  });
+
+  it('renamed objects (Renumber Objects) write their new IDs, route and section references; apply keeps them', async () => {
+    f = fixture(SCRIPT.replace('routes:', `axleCounters:
+  - { id: AC1, track: T1, at: 0.100 }
+  - { id: AC2, track: T1, at: 0.900 }
+sections:
+  - { id: TS1, from: AC1, to: AC2 }
+routes:`));
+    await f.session.apply();
+    f.commands.clearHistory();
+    const model = f.graph.getDataModel();
+    // a swap S1 <-> S2 plus a detection point: simultaneous, one undo step
+    const r = renameObjectIds(model, [
+      { cell: cellOf(f.graph, 'signal:S1'), to: 'S2' },
+      { cell: cellOf(f.graph, 'signal:S2'), to: 'S1' },
+      { cell: cellOf(f.graph, 'axleCounter:AC1'), to: 'AC9' },
+    ]);
+    expect(r.ok).toBe(true);
+    const text = f.store.get();
+    expect(text).toContain('  - id: S2          # entry signal\n');
+    expect(text).toContain('  - { id: S1, track: T1, at: 0.800 }\n');
+    expect(text).toContain('  - { id: R1, from: S2, to: S1 }\n');
+    expect(text).toContain('  - { id: AC9, track: T1, at: 0.100 }\n');
+    expect(text).toContain('  - { id: TS1, from: AC9, to: AC2 }\n');
+    expect(attr(f.graph, 'signal:S2', 'rdScript')).toBe('signal:S2');
+    expect(f.session.status()).toMatchObject({ dirty: false, conflict: false });
+    // the text and the drawing agree: applying changes nothing
+    const again = await f.session.apply();
+    expect(again.counts).toEqual({ added: 0, updated: 0, replaced: 0, removed: 0 });
+    expect(attr(f.graph, 'signal:S2', 'rdKm')).toBe('0.2');
+    // undo restores the IDs and the text
+    f.commands.undo();
+    expect(attr(f.graph, 'signal:S1', 'rdKm')).toBe('0.2');
+    expect(f.store.get()).toContain('  - { id: R1, from: S1, to: S2 }\n');
+    expect(f.store.get()).toContain('  - { id: TS1, from: AC1, to: AC2 }\n');
   });
 
   it('a signal moved away from every track gets x/y', async () => {

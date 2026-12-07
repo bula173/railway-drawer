@@ -49,7 +49,7 @@ tools/mcp-local/src + stylelint), test:run, build, `wrangler deploy --dry-run` a
 Playwright subset (legacy-smoke, drawio-palette, templates, scenarios, style-edit, share, gitlab, ertms-data,
 scenario-uml-text, theme-contrast, remote-persist, scenario-doc, editor-commands, dark-shapes, ertms-routes, railml, drawio-compat,
 interaction, hover-arrows, railway-script, ux-batch, ux-batch2a, ux-batch2b, ux-batch3, move-connect, object-states, canvas-scroll,
-railway-shapes, backlog-ui, ai, ai-scenarios, mcp-setup-script, all-shapes, access-identity, press-to-move, deselect, print-sheets, train-run, interlocking, etcs-data, csp). No
+railway-shapes, backlog-ui, ai, ai-scenarios, mcp-setup-script, numbering-live-checks, all-shapes, access-identity, press-to-move, deselect, print-sheets, train-run, interlocking, etcs-data, csp). No
 draw.io download is needed (`scripts/drawio-palettes` only runs locally, its output is committed). It does not deploy.
 
 E2E specs (what each covers, helpers, CI rules): [docs/architecture/e2e.md](docs/architecture/e2e.md). CI fails on flaky
@@ -94,6 +94,8 @@ tests (a test that passes only on a retry fails) and on CSP violations; all spec
 | Railway symbol size standard (library generators, schematic builder, Normalize Symbol Sizes) | `src/railway/symbol-sizes.{json,ts}`, `scripts/ertms-library`, `scripts/railway-libraries` | [symbol-sizes.md](docs/architecture/symbol-sizes.md) |
 | Templates | `src/ui/templates` | [templates.md](docs/architecture/templates.md) |
 | Railway object data, Data / Checks panels | `src/railway` | [railway-data.md](docs/architecture/railway-data.md) |
+| Renumber Objects (numbering conventions, batch ID renames) | `src/railway/{numbering,numbering-dialog,rename-id}.ts` | [numbering.md](docs/architecture/numbering.md) |
+| Live checks on the canvas (problem badges, F8) | `src/railway/live-problems{,-overlay}.ts` | [live-checks.md](docs/architecture/live-checks.md) |
 | Topology, routes, snapping, km | `src/railway` | [railway-tools.md](docs/architecture/railway-tools.md) |
 | Interlocking table, conflict matrix, rule checks + settings | `src/railway/{interlocking,rule-checks,rule-settings}.ts` | [rules.md](docs/architecture/rules.md) |
 | ETCS balise data (packets, editor, computed values, checks, exports) | `src/railway/etcs` | [etcs-data.md](docs/architecture/etcs-data.md) |
