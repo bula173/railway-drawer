@@ -144,6 +144,11 @@ export function tabTarget(tab: TabData, tabManager: TabManager): AiTarget {
     },
     setTitleBlock: async (input) => (await import('../print/ui/ai-sheets')).aiSetTitleBlock(tab, input),
     exportSheets: async (pages) => (await import('../print/ui/ai-sheets')).aiExportSheets(tab, pages),
+    review: {
+      list: async (input) => (await import('../ui/review/ai-review')).aiListComments(tab, input),
+      addComment: async (input) => (await import('../ui/review/ai-review')).aiAddComment(tab, input),
+      setStatus: async (input) => (await import('../ui/review/ai-review')).aiSetReviewStatus(tab, input),
+    },
     exportDesignReport: async (sections, lang) => (await import('../ui/design-report/ai-report')).aiExportDesignReport(tab, sections, lang),
     exportScenario: async (scenarioId, format, options) => {
       const handle = installedScenarios();

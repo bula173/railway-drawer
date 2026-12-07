@@ -51,6 +51,14 @@ export interface GraphDriveItem {
   parentReference?: { driveId?: string; id?: string; path?: string };
 }
 
+/** A stored version of a drive item (`/items/{id}/versions`). */
+export interface GraphDriveItemVersion {
+  id: string;
+  lastModifiedDateTime?: string;
+  size?: number;
+  lastModifiedBy?: { user?: { displayName?: string; email?: string } };
+}
+
 export interface GraphPermission {
   id: string;
   roles?: string[];
@@ -261,6 +269,25 @@ export class GraphClient {
       { scopes: [SCOPE_FILES_READWRITE] }
     );
     return { item, text: await res.text() };
+  }
+
+  /** The stored versions of a file (newest first, as Graph lists them). */
+  listVersions(driveId: string, itemId: string): Promise<GraphDriveItemVersion[]> {
+    return this.getAll<GraphDriveItemVersion>(
+      `/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(itemId)}/versions`,
+      [SCOPE_FILES_READWRITE]
+    );
+  }
+
+  /** The text of one stored version. */
+  async downloadVersionText(driveId: string, itemId: string, versionId: string): Promise<string> {
+    const res = await this.request(
+      `/drives/${encodeURIComponent(driveId)}/items/${encodeURIComponent(itemId)}/versions/${encodeURIComponent(versionId)}/content`,
+      { scopes: [SCOPE_FILES_READWRITE] }
+    );
+    const size = Number(res.headers.get('Content-Length'));
+    if (Number.isFinite(size) && size > MAX_DOWNLOAD_BYTES) throw new GraphError(`That version is too large to open (over ${MAX_DOWNLOAD_BYTES / (1024 * 1024)} MB)`, 413);
+    return res.text();
   }
 
   /**

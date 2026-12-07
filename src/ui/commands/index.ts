@@ -15,6 +15,7 @@ import { railwayCommands } from './railway';
 import { railmlCommands, scenarioCommands, scriptCommands, shareCommands } from './features';
 import { helpCommands } from './help';
 import { printCommands } from './print';
+import { reviewCommands } from './review';
 import type { TabData } from '../tabs';
 
 export { commandRegistry, CommandRegistry } from './registry';
@@ -33,6 +34,7 @@ export const APP_COMMANDS = [
   ...railmlCommands,
   ...shareCommands,
   ...printCommands,
+  ...reviewCommands,
   ...helpCommands,
 ];
 

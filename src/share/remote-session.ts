@@ -201,6 +201,17 @@ export class RemoteSession {
     return this.providers.find((p) => p.id === providerId)?.label ?? providerId;
   }
 
+  /**
+   * The tab's bound file with its loaded provider (File > Compare…: the provider's stored versions);
+   * null when the tab is not bound or the provider cannot be used (the reason is shown).
+   */
+  async boundProvider(tabId: string): Promise<{ provider: StorageProvider; file: RemoteFileInfo } | null> {
+    const file = this.getBinding(tabId);
+    if (!file) return null;
+    const provider = await this.provider(file.providerId);
+    return provider ? { provider, file } : null;
+  }
+
   /** Loads the provider, reporting why it is not usable. */
   private async provider(providerId: string): Promise<StorageProvider | null> {
     if (!this.providers.some((p) => p.id === providerId)) {

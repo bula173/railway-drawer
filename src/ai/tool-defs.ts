@@ -72,7 +72,10 @@ export type AiToolName =
   | 'set_title_block'
   | 'export_sheets'
   | 'generate_test_spec'
-  | 'export_design_report';
+  | 'export_design_report'
+  | 'list_comments'
+  | 'add_comment'
+  | 'set_review_status';
 
 /** Railway object kinds of the catalogue (src/railway/catalogue.ts; a test keeps them equal). */
 export const AI_KIND_IDS = ['signal', 'balise', 'baliseGroup', 'track', 'trackSection', 'points', 'levelCrossing', 'bufferStop', 'rbc', 'leu', 'axleCounter', 'insulatedJoint', 'train', 'route'] as const;
@@ -994,6 +997,47 @@ export const AI_TOOLS: readonly AiToolDef[] = [
         items: obj({ step: STEP_REF, requirements: { type: 'array', maxItems: 50, items: str('Requirement ID.', 80) } }, ['step', 'requirements']),
       },
     }),
+    mutating: true,
+  },
+  {
+    name: 'list_comments',
+    title: 'List review comments',
+    description:
+      'Lists the review comments (threads with author, time and Markdown text) and review statuses (to review / accepted / rejected / needs change, with who set them) of the active tab, per object (railway name such as S2 or Route R1) or page. page: shown or all (default). threads: open, resolved or all (default). Read-only.',
+    input_schema: obj({ page: { type: 'string', enum: ['shown', 'all'] }, threads: { type: 'string', enum: ['open', 'resolved', 'all'] } }),
+    mutating: false,
+  },
+  {
+    name: 'add_comment',
+    title: 'Add review comment',
+    description:
+      'Adds a review comment (Markdown) on the shown page: a new thread on an object (object = railway id such as S2, or a cell id; kind when the id is ambiguous) or on the page (object omitted), or a reply to a thread (replyTo = thread id from list_comments). resolve: also resolve the thread. One undo step; stored in the .drawio file.',
+    input_schema: obj(
+      {
+        object: str('Railway id (rdId, e.g. S2, TC3) or cell id of an object on the shown page; omitted = the page.', 100),
+        kind: { type: 'string', enum: [...AI_KIND_IDS], description: 'Kind when the id is ambiguous.' },
+        text: str('Comment text (Markdown).', 10_000),
+        replyTo: str('Thread id to reply to.', 100),
+        resolve: { type: 'boolean', description: 'Resolve the thread after the comment.' },
+      },
+      ['text']
+    ),
+    mutating: true,
+  },
+  {
+    name: 'set_review_status',
+    title: 'Set review status',
+    description:
+      'Sets the review status of objects on the shown page (objects = railway ids or cell ids) or of the page itself (objects omitted): toReview, accepted, rejected or needsChange, with an optional note; the earlier statuses stay in the history. One undo step; stored in the .drawio file.',
+    input_schema: obj(
+      {
+        objects: { type: 'array', maxItems: 200, items: str('Railway id or cell id.', 100) },
+        kind: { type: 'string', enum: [...AI_KIND_IDS], description: 'Kind when an id is ambiguous.' },
+        status: { type: 'string', enum: ['toReview', 'accepted', 'rejected', 'needsChange'] },
+        note: str('Note for the status history.', 2000),
+      },
+      ['status']
+    ),
     mutating: true,
   },
 ];

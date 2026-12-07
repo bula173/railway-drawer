@@ -8,6 +8,7 @@ import { Graph } from '@maxgraph/core';
 import '../scenarios/project-section';
 import '../railway-script/project-section';
 import '../print/project-section';
+import '../review/project-section';
 
 /**
  * Create a test graph instance

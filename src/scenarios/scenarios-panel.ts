@@ -731,7 +731,7 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
 }
 
 /** Views of the right panel (one switch button each, `data-right-panel`). */
-export type RightPanelView = 'properties' | 'data' | 'checks' | 'scenarios' | 'ai';
+export type RightPanelView = 'properties' | 'data' | 'checks' | 'scenarios' | 'ai' | 'review';
 
 /** Bus event (core/event-bus.ts) whenever the right panel shows a view (`{ view }`). */
 export const RIGHT_PANEL_EVENT = 'right-panel-view' as const;

@@ -13,6 +13,7 @@ import type {
   RemoteAccount,
   RemoteFileContent,
   RemoteFileInfo,
+  RemoteVersion,
   SaveResult,
   ShareLinkCapability,
   ShareLinkOptions,
@@ -262,6 +263,29 @@ export class SharePointProvider implements StorageProvider {
     if (!isFileRef(file.ref)) throw new Error('Invalid SharePoint file reference');
     const { item, text } = await this.client.downloadText(file.ref.driveId, file.ref.itemId);
     return { ...this.toInfo(item, file.ref.driveId, file.parentPath), xml: text };
+  }
+
+  readonly versionKind = 'version' as const;
+
+  /** The file's version history (File > Compare…), newest first; the first one is the current file. */
+  async listVersions(file: RemoteFileInfo, opts: { limit?: number } = {}): Promise<RemoteVersion[]> {
+    if (!isFileRef(file.ref)) throw new Error('Invalid SharePoint file reference');
+    const versions = await this.client.listVersions(file.ref.driveId, file.ref.itemId);
+    return versions.slice(0, opts.limit ?? 50).map((v, i) => {
+      const who = v.lastModifiedBy?.user?.displayName || v.lastModifiedBy?.user?.email;
+      return {
+        id: v.id,
+        label: `Version ${v.id}`,
+        ...(who ? { author: who } : {}),
+        ...(v.lastModifiedDateTime ? { at: v.lastModifiedDateTime } : {}),
+        ...(i === 0 ? { current: true } : {}),
+      };
+    });
+  }
+
+  async readVersion(file: RemoteFileInfo, versionId: string): Promise<string> {
+    if (!isFileRef(file.ref)) throw new Error('Invalid SharePoint file reference');
+    return this.client.downloadVersionText(file.ref.driveId, file.ref.itemId, versionId);
   }
 
   async save(file: RemoteFileInfo, xml: string, expectedVersion: string | null): Promise<SaveResult> {

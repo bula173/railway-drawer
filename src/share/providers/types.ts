@@ -188,6 +188,19 @@ export interface ShareLinkResult {
   note?: string;
 }
 
+/** A stored version of a remote file (GitLab: a commit that changed it; SharePoint: a file version). */
+export interface RemoteVersion {
+  /** Commit SHA / SharePoint version id (passed to `readVersion`). */
+  id: string;
+  /** "a1b2c3d — Update signal S2" / "Version 3.0". */
+  label: string;
+  author?: string;
+  /** ISO time. */
+  at?: string;
+  /** The version the binding knows (the last one opened / saved here). */
+  current?: boolean;
+}
+
 /** A loaded provider. */
 export interface StorageProvider {
   readonly id: string;
@@ -220,6 +233,14 @@ export interface StorageProvider {
    * <provider>" after a page reload, when no browse entry of it exists.
    */
   reopen?(file: RemoteFileInfo): Promise<RemoteFileContent>;
+  /**
+   * Optional: the stored versions of a bound file, newest first (File > Compare… "with the last saved
+   * version" / "between two commits"); `versionKind` names them in the UI.
+   */
+  listVersions?(file: RemoteFileInfo, opts?: { limit?: number }): Promise<RemoteVersion[]>;
+  /** Optional (with listVersions): the file's text at version `versionId`. */
+  readVersion?(file: RemoteFileInfo, versionId: string): Promise<string>;
+  readonly versionKind?: 'commit' | 'version';
   /** Optional: sharing links / invitations. */
   readonly shareLinks?: ShareLinkCapability;
   createShareLink?(file: RemoteFileInfo, options: ShareLinkOptions): Promise<ShareLinkResult>;

@@ -95,6 +95,7 @@ describe('app commands', () => {
       'Arrow keys',
       'Shift+Arrow keys',
       'Ctrl+Arrow keys / Ctrl+Shift+Arrow keys',
+      'Ctrl+Alt+M',
     ]);
     const hints: Record<string, string> = {
       save: 'Ctrl+S',

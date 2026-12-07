@@ -88,6 +88,16 @@ export interface GitLabMergeRequest {
   state?: string;
 }
 
+/** A commit of `GET /projects/:id/repository/commits`. */
+export interface GitLabCommit {
+  id: string;
+  short_id: string;
+  title: string;
+  author_name?: string;
+  authored_date?: string;
+  committed_date?: string;
+}
+
 export interface GitLabClientOptions {
   /** Base URL of the GitLab instance (no trailing slash). */
   baseUrl: string;
@@ -283,6 +293,11 @@ export class GitLabClient {
 
   getFile(projectId: number, path: string, ref: string): Promise<GitLabFile> {
     return this.json('GET', `/projects/${projectId}/repository/files/${encodeFilePath(path)}`, { ref });
+  }
+
+  /** The newest `limit` commits of `ref` that changed `path` (newest first). */
+  listCommits(projectId: number, ref: string, path: string, limit = 50): Promise<GitLabCommit[]> {
+    return this.json('GET', `/projects/${projectId}/repository/commits`, { ref_name: ref, path, per_page: Math.max(1, Math.min(100, limit)) });
   }
 
   /** HEAD: version headers without the content; null when the file does not exist. */

@@ -104,6 +104,12 @@ export interface AiTarget {
   /** Saves the sheets PDF (1-based page numbers; all when empty) in the user's browser. */
   exportSheets?(pages: number[]): Promise<{ fileName: string; sheets: number }>;
   /** Saves the design report PDF (src/ui/design-report) in the user's browser. */
+  /** Review comments and statuses of the tab (src/ui/review/ai-review.ts; changes are one undo step each). */
+  review?: {
+    list(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+    addComment(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+    setStatus(input: Record<string, unknown>): Promise<Record<string, unknown>>;
+  };
   exportDesignReport?(sections: string[], lang?: 'pl' | 'en'): Promise<{ fileName: string; pages: number; contents: Array<{ number: string; title: string; page: number }> }>;
 }
 

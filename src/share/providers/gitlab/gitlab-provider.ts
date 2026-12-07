@@ -19,6 +19,7 @@ import type {
   RemoteAccount,
   RemoteFileContent,
   RemoteFileInfo,
+  RemoteVersion,
   ResultLink,
   SaveField,
   SaveFieldContext,
@@ -374,6 +375,33 @@ export class GitLabProvider implements StorageProvider {
       path: t.path,
       defaultBranch: project.default_branch ?? null,
     });
+  }
+
+  readonly versionKind = 'commit' as const;
+
+  /** The commits of the bound branch that changed the file (File > Compare…), newest first. */
+  async listVersions(file: RemoteFileInfo, opts: { limit?: number } = {}): Promise<RemoteVersion[]> {
+    if (!isFileRef(file.ref)) throw new Error('Invalid GitLab file reference');
+    const r = file.ref;
+    const commits = await this.client.listCommits(r.projectId, r.branch, r.path, opts.limit ?? 50);
+    return commits.map((c) => ({
+      id: c.id,
+      label: `${c.short_id} — ${c.title}`,
+      ...(c.author_name ? { author: c.author_name } : {}),
+      ...(c.committed_date || c.authored_date ? { at: (c.committed_date || c.authored_date)! } : {}),
+      ...(c.id === file.version ? { current: true } : {}),
+    }));
+  }
+
+  /** The file as committed in `versionId` (a commit SHA). */
+  async readVersion(file: RemoteFileInfo, versionId: string): Promise<string> {
+    if (!isFileRef(file.ref)) throw new Error('Invalid GitLab file reference');
+    const r = file.ref;
+    const content = await this.client.getFile(r.projectId, r.path, versionId);
+    if (content.size > GITLAB_MAX_FILE_BYTES) {
+      throw new Error(`"${content.file_name}" is ${formatSize(content.size)} in that commit; Railway Drawer reads files up to ${formatSize(GITLAB_MAX_FILE_BYTES)}.`);
+    }
+    return content.encoding === 'base64' ? base64ToUtf8(content.content) : content.content;
   }
 
   private checkSize(xml: string): void {

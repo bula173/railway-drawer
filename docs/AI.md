@@ -84,6 +84,9 @@ step** per call, compact JSON result + a one-line summary for the visible log.
 | `set_title_block` | Title block fields (project, title, drawing number, designed / checked / approved, date, revision, company, status, `lang` pl/en), the revision table, and with `sheet` the shown page's sheet (A0–A4, orientation, `scale` n of 1:n or 0 = fit, sheet title / number). |
 | `export_sheets` | The drawing sheets as one PDF (frame, title block, revisions, legend), saved in the browser; `pages` = 1-based page numbers (default all). |
 | `generate_test_spec` | Test cases from scenarios (Given / When / Then per step, requirement IDs set in one undo step); optional file `xlsx` / `csv` / `md` / `pdf` saved in the browser. |
+| `list_comments` | Review comments (threads: author, time, Markdown text) and review statuses per object (railway name) or page; `page` shown / all, `threads` open / resolved / all. Read-only. |
+| `add_comment` | A comment thread on an object of the shown page (`object` = railway id or cell id, `kind` when ambiguous) or on the page, or a reply (`replyTo` = thread id); `resolve` resolves the thread. One undo step, stored in the .drawio file. |
+| `set_review_status` | Review status (`toReview` / `accepted` / `rejected` / `needsChange`, optional `note`) of objects (`objects`) or of the page; the history is kept. One undo step. |
 | `export_design_report` | The design report as one PDF saved in the browser: `sections` in the given order (cover, toc, sheets, interlocking, routes, balises, checks, speed, scenarios, testSpec, appendix; default all but speed), `lang` pl / en; returns file name, page count and contents. |
 | `get_railway_script` | The tab's Railway Script as YAML text or a JSON object (`format: json`), ids by kind, errors, in sync with the drawing. |
 | `validate_railway_script` | `script` / `data` / `patch` checked without drawing: errors and warnings with `line:col`, ids, what an apply would add / remove. |

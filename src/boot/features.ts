@@ -22,6 +22,8 @@ import { setupGraph } from '../ui/setup-graph';
 import { appKeymap } from '../ui/commands';
 import { ServiceRegistry } from '../services/service-registry';
 import { installPrintSheets } from '../print/ui/install-print';
+import { installReview } from '../ui/review/install-review';
+import { compareKeydown } from '../ui/compare/compare-keys';
 import { installRailwayZoomRequests } from '../ui/railway-zoom';
 import { isSuggestionBarKey } from '../ui/smart-suggestions';
 
@@ -92,6 +94,13 @@ export function bootRailwayFeatures(tabManager: TabManager, graphContainer: HTML
   installRailml(tabManager, globalNotificationManager);
   // Print sheets: sheet overlay (View > Show Sheet Border), continuation markers (src/print)
   installPrintSheets();
+  /**
+   * @brief Comments & approvals (src/review) and File > Compare… (src/ui/compare)
+   * @details Comment markers (top-left of the objects), threads, review statuses, right panel
+   * "Review"; lazy chunks. The compare view's keys (Esc closes) come before the editing keys.
+   */
+  installReview(tabManager);
+  appKeymap.addInterceptor((e) => compareKeydown(e));
   return scenarios;
 }
 
@@ -105,6 +114,8 @@ export function bootSharing(tabManager: TabManager): void {
    * opens as new tabs. Tabs opened from / saved to a provider save back there with Ctrl+S.
    */
   const sharing = installSharing(tabManager, globalNotificationManager);
+  // File > Compare… asks the remote session for the bound file's stored versions
+  ServiceRegistry.register('remoteSession', sharing.remoteSession);
 
   /**
    * @brief Top-bar email + Log out of Cloudflare Access (production only, see access-identity.ts)

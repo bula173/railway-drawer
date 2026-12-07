@@ -194,6 +194,12 @@
   curves, a hand-edited value -> custom; Profile / Curves CSV parsed, SVG (inlined colours) and PNG downloads;
   Save train in diagram -> `rdTrainParams`, one undo step; two selected signals; unknown route -> error; the two
   braking rules listed (off) in Rule Settings. `test.slow()`. Screenshots `test-results/speed-profile/`.
+- `tests/e2e/compare-review.spec.ts` (any port): station opened via File > Open and edited -> File > Compare… "last saved
+  version" (as opened) -> highlights (one rdDiff cell per change), change list in railway wording, kind filter, zoom ring,
+  CSV, Esc; comment on S2 with Ctrl/Cmd+Alt+M -> marker top-left of the cell, reply, resolve, status Accepted, reload
+  (autosave) keeps it, Review panel item / filters / record CSV / jump, .drawio has `rdReview`; fake remote file with
+  history -> stored versions listed, two commits compared. Theme contrast: `compare view, comment markers, thread popover
+  and Review panel` per theme (6 surfaces).
 - `tests/e2e/test-spec-report.spec.ts` (any port): "Level transition L1 → L2" template + 3-step scenario + Polish title block
   (set up through `executeAiTool` on the active tab) -> File > Export > Scenario > Test Specification… XLSX (zip parsed:
   summary + one case sheet, Given / When / Then, state changes) -> File > Export > Design Report (PDF)…: 11 section rows,

@@ -47,7 +47,7 @@ export default tsEslint.config(
   //            src/security, src/drawio (logger), src/config
   //   document the open diagram (DiagramDocument) and its model services: src/document, src/services
   //   features railway (the domain base: other features may use it), scenarios, railway-script,
-  //            railml, ai, share, print (its UI part src/print/ui is ui)
+  //            railml, ai, share, print (its UI part src/print/ui is ui), review (comments / statuses)
   //   ui       the shell: src/ui, src/boot (composition), src/debug, src/main*.ts
   {
     files: ['src/**/*.ts'],
@@ -81,7 +81,7 @@ export default tsEslint.config(
         { type: 'document', mode: 'full', pattern: ['src/document/**', 'src/services/**'] },
         // print sheets: the feature in src/print, its dialogs / canvas overlay / exports (shell UI) in src/print/ui
         { type: 'ui', mode: 'full', pattern: ['src/print/ui/**'] },
-        { type: 'feature', mode: 'full', pattern: 'src/(ai|print|railml|railway|railway-script|scenarios|share)/**', capture: ['family'] },
+        { type: 'feature', mode: 'full', pattern: 'src/(ai|print|railml|railway|railway-script|review|scenarios|share)/**', capture: ['family'] },
         { type: 'ui', mode: 'full', pattern: ['src/ui/**', 'src/boot/**', 'src/debug/**', 'src/main.ts', 'src/main-editor.ts'] },
       ],
     },

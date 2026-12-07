@@ -6,8 +6,9 @@
  * Playwright runs) AND localStorage `rd.fakeRemote` is `'1'`. Production builds replace
  * `import.meta.env.DEV` with `false`, so the call and this module are dropped from the bundle.
  *
- * The "remote" store is localStorage `rd.fakeRemote.files` = `{ [path]: { xml, version } }`
- * (version = "v<n>", +1 per save; a save with another expected version is a conflict), so it
+ * The "remote" store is localStorage `rd.fakeRemote.files` = `{ [path]: { xml, version, history? } }`
+ * (version = "v<n>", +1 per save; a save with another expected version is a conflict; `history` =
+ * the earlier versions, newest last, listed like GitLab commits for File > Compare…), so it
  * survives page reloads like a real server. "Signed in" lives in sessionStorage
  * `rd.fakeRemote.account` (a test can clear it to get the sign-in prompt). `window.__rdFakeRemote`
  * lets a test read/modify the store.
@@ -19,6 +20,7 @@ import type {
   RemoteAccount,
   RemoteFileContent,
   RemoteFileInfo,
+  RemoteVersion,
   SaveResult,
   StorageProvider,
   StorageProviderDescriptor,
@@ -35,6 +37,13 @@ const LOG_KEY = STORAGE_KEYS.fakeRemoteLog;
 interface FakeFile {
   xml: string;
   version: string;
+  history?: Array<{ version: string; xml: string }>;
+}
+
+/** The file after a new version: the previous one goes to the history (last 20 kept). */
+function nextFile(current: FakeFile | undefined, xml: string): FakeFile {
+  const history = [...(current?.history ?? []), ...(current ? [{ version: current.version, xml: current.xml }] : [])].slice(-20);
+  return { xml, version: nextVersion(current?.version), history };
 }
 
 interface FakeRef {
@@ -140,8 +149,8 @@ class FakeRemoteProvider implements StorageProvider {
       log({ op: 'conflict', path, expectedVersion, current: current.version });
       return { ok: false, reason: 'conflict', message: `"${path}" was changed in Test storage since you opened or last saved it.` };
     }
-    const version = nextVersion(current?.version);
-    files[path] = { xml, version };
+    files[path] = nextFile(current, xml);
+    const version = files[path].version;
     writeFiles(files);
     log({ op: 'save', path, expectedVersion, version });
     return { ok: true, file: this.info(path, version) };
@@ -159,11 +168,31 @@ class FakeRemoteProvider implements StorageProvider {
         for (let n = 2; files[path]; n++) path = `${stem} (${n})${ext}`;
       }
     }
-    const version = nextVersion(files[path]?.version);
-    files[path] = { xml, version };
+    files[path] = nextFile(files[path], xml);
+    const version = files[path].version;
     writeFiles(files);
     log({ op: 'saveAs', path, version });
     return { ok: true, file: this.info(path, version) };
+  }
+
+  readonly versionKind = 'commit' as const;
+
+  /** Like GitLab commits: the current version, then the history, newest first. */
+  async listVersions(file: RemoteFileInfo): Promise<RemoteVersion[]> {
+    this.requireAccount();
+    const stored = readFiles()[(file.ref as FakeRef).path];
+    if (!stored) throw new Error(`"${(file.ref as FakeRef).path}" not found`);
+    const all = [...(stored.history ?? []), { version: stored.version, xml: stored.xml }].reverse();
+    return all.map((v) => ({ id: v.version, label: `${v.version} — saved`, author: 'Test user', ...(v.version === file.version ? { current: true } : {}) }));
+  }
+
+  async readVersion(file: RemoteFileInfo, versionId: string): Promise<string> {
+    this.requireAccount();
+    const stored = readFiles()[(file.ref as FakeRef).path];
+    const hit = stored?.version === versionId ? stored : stored?.history?.find((v) => v.version === versionId);
+    if (!hit) throw new Error(`Version ${versionId} not found`);
+    log({ op: 'readVersion', path: (file.ref as FakeRef).path, version: versionId });
+    return hit.xml;
   }
 }
 
@@ -186,10 +215,9 @@ export function createFakeRemoteDescriptor(): StorageProviderDescriptor | null {
     /** Writes a file as "someone else" (new version), returns the version. */
     put: (path, xml) => {
       const files = readFiles();
-      const version = nextVersion(files[path]?.version);
-      files[path] = { xml, version };
+      files[path] = nextFile(files[path], xml);
       writeFiles(files);
-      return version;
+      return files[path].version;
     },
     log: () => JSON.parse(readItem(LOG_KEY) ?? '[]') as unknown[],
   };
