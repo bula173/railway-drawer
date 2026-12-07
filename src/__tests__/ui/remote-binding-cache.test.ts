@@ -37,6 +37,14 @@ function cachedTabs(): Array<Record<string, unknown>> {
   return storedAutosave()!.data.tabs;
 }
 
+/** An element shown by a lazily loaded dialog chunk. */
+const lazyEl = (selector: string): Promise<HTMLElement> =>
+  vi.waitFor(() => {
+    const el = document.querySelector<HTMLElement>(selector);
+    if (!el) throw new Error(`${selector} not shown yet`);
+    return el;
+  });
+
 describe('remote bindings in the tab cache', () => {
   let apps: TabManager[] = [];
 
@@ -164,7 +172,8 @@ describe('remote bindings in the tab cache', () => {
     const nativeConfirm = vi.spyOn(window, 'confirm');
     const closeBtn = document.querySelector<HTMLElement>(`.tab-button[data-tab-id="${bound.id}"] .tab-close-btn`)!;
     closeBtn.click();
-    const dialog = document.querySelector<HTMLElement>('[data-testid="remote-confirm-dialog"]')!;
+    // the remote dialogs are a lazy chunk (remote-session.ts)
+    const dialog = await lazyEl('[data-testid="remote-confirm-dialog"]');
     expect(dialog.textContent).toMatch(/not saved to Test storage/);
     Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Cancel')!.click();
     await new Promise((r) => setTimeout(r, 0));
@@ -176,7 +185,7 @@ describe('remote bindings in the tab cache', () => {
     expect(evt.defaultPrevented).toBe(true);
 
     document.querySelector<HTMLElement>(`.tab-button[data-tab-id="${bound.id}"] .tab-close-btn`)!.click();
-    document.querySelector<HTMLElement>('[data-testid="remote-confirm-ok"]')!.click();
+    (await lazyEl('[data-testid="remote-confirm-ok"]')).click();
     await new Promise((r) => setTimeout(r, 0));
     expect(app.tabManager.getAllTabs()).toHaveLength(1);
     expect(nativeConfirm).not.toHaveBeenCalled();
