@@ -25,7 +25,8 @@ groups, km chainages); it is bad at pixel geometry. The tool surface is therefor
 3. **Library shapes** (`list_libraries` → `list_library_shapes` / `search_shapes` → `add_shapes`,
    `connect_cells`, `update_cells`, `arrange_cells`): the palette's ready-made elements for what the
    script does not express (platforms, km posts, boards, block diagrams, legends, title blocks),
-   placed by x/y or relative to another cell, in the standard symbol size.
+   placed by x/y or relative to another cell, in the standard symbol size; `place_on_track` places
+   trackside library shapes (platforms, km posts, boards) by km instead of coordinates.
 4. **Raw draw.io styles** only when no library shape fits.
 
 The server instructions / system prompt (`src/ai/system-prompt.ts`) state this order:
@@ -43,7 +44,7 @@ Legend: ✔ covered before this branch · **new** added in this branch · ◐ pa
 | Labels, positions, sizes, style keys, railway data of existing cells | ✘ (only via script for railway objects) | **new** `update_cells` (label, x/y, dx/dy, width/height, style key merge/removal, rd attributes) | One undo step for the whole batch. |
 | Groups, align, distribute, layout | ✘ | **new** `arrange_cells {action: group\|ungroup\|align\|distribute\|row\|column\|grid\|front\|back}` | One undo step. |
 | Templates | ✔ `list_templates`, `describe_template`, `insert_template` | – | Saving the drawing as a user template: ✘ (UI only). |
-| Railway Script (YAML/JSON, two-way sync) | ◐ `get_drawing` (script text), `apply_railway_script` (complete text only), `export_drawing` script formats | **new** `apply_railway_script` also takes `data` (JSON object) or `patch` (`upsert` by id, nested track lists merged, `delete` ids), `dryRun`; result = counts, ids by kind, warnings, check summary. **new** `get_railway_script {format: yaml\|json}` (text or JSON object, sync state, diagnostics), `validate_railway_script` (errors with line:col, nothing drawn), `describe_railway_script` (grammar, units, defaults, 2 worked examples) | Platforms and km posts (not script kinds) are accepted in `data`/`patch` as `platforms` / `kmPosts` and placed as Track layout library shapes at their km; read back by `get_drawing`. |
+| Railway Script (YAML/JSON, two-way sync) | ◐ `get_drawing` (script text), `apply_railway_script` (complete text only), `export_drawing` script formats | **new** `apply_railway_script` also takes `data` (JSON object) or `patch` (`upsert` by id, nested track lists merged, `delete` ids), `dryRun`; result = counts, ids by kind, warnings, check summary. **new** `get_railway_script {format: yaml\|json}` (text or JSON object, sync state, diagnostics), `validate_railway_script` (errors with line:col, nothing drawn), `describe_railway_script` (grammar, units, defaults, 2 worked examples) | Platforms, km posts, boards, bridges, tunnels (not script kinds): **new** `place_on_track` places Track layout library shapes at a km / km span of a drawn track (upsert by id); read back by `get_drawing` as `trackside`. |
 | Railway objects at semantic level (move a signal to km X, change aspects, add points) | ◐ full script rewrite | **new** script `patch` | `set_states` for runtime states (unchanged). |
 | Scenarios (steps with drawing snapshot + PlantUML + Markdown) | ✔ 10 scenario tools; step UML/text writable | ◐→✔ `list_scenarios {includeContent: true}` returns the steps' UML and Markdown | |
 | PlantUML / UML panel | ✘ (only scenario step UML) | **new** `create_uml_diagram {plantuml, kind?, page?, x?, y?}` (local renderer → editable native shapes in a group, source kept in the group's `rdPlantUml` style key, re-editable in the PlantUML panel), `get_uml_source`, `update_uml_diagram` | Kinds rendered locally: sequence, class, state, activity, component. No PlantUML server involved. |
@@ -63,7 +64,7 @@ Legend: ✔ covered before this branch · **new** added in this branch · ◐ pa
 
 ## Tool count
 
-31 tools before, 43 after. Similar operations are merged: page operations in `pages`, group /
+31 tools before, 44 after (13 new: list_libraries, list_library_shapes, connect_cells, update_cells, arrange_cells, place_on_track, get_railway_script, validate_railway_script, describe_railway_script, create_uml_diagram, get_uml_source, update_uml_diagram, pages). Similar operations are merged: page operations in `pages`, group /
 align / distribute / simple layouts in `arrange_cells`; `search_shapes` stays the one search.
 
 ## Conventions every new tool follows
@@ -77,8 +78,8 @@ align / distribute / simple layouts in `arrange_cells`; `search_shapes` stays th
 
 ## Remaining gaps (candidates)
 
-- Platforms, km posts and speed boards as first-class Railway Script kinds (today: tool-level
-  decorations placed from the Track layout library).
+- Platforms, km posts and speed boards as first-class Railway Script kinds (today: `place_on_track`
+  items; they keep their position when the script later moves a track: place them again).
 - Layers, railML import, tab management and "save as template" tools.
 - A PlantUML server image shape (draw.io's `plantUml` image cell) for diagram types the local
   renderer does not draw (use case, deployment, timing…).

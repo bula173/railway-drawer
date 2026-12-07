@@ -1,6 +1,6 @@
 # AI assistant
 
-- One tool core for the in-app chat and MCP: `tool-defs.ts` (31 tools, JSON Schemas, `additionalProperties: false`),
+- One tool core for the in-app chat and MCP: `tool-defs.ts` (44 tools, JSON Schemas, `additionalProperties: false`),
   `schema-check.ts` (strict validator, also used by the Worker / local server), `tools.ts` `executeAiTool(target, name,
   input)` (never throws; at most ONE undoable edit per call, edits reported for "Undo AI turn"), `target.ts` `AiTarget`
   (graph, undo, Railway Script store/session, optional catalogue/templates/render/download), `app-target.ts` (the ACTIVE
@@ -42,6 +42,14 @@
   else ASSETS), `worker/ai-bridge.ts` Durable Object `AiBridge` (hibernation API, pairing in storage, alarm cleanup).
   Local: `tools/mcp-local/src` (`main.ts` stdio, `bridge-server.ts` ws on 127.0.0.1 with origin allow-list,
   `headless*.ts` jsdom + tool core on a `.drawio` file).
+- Toolbox-first / semantic modules (audit: [ai-tools-audit.md](ai-tools-audit.md)): `script-tools.ts` (apply with
+  script / data / patch / dryRun, get / validate / describe_railway_script; patches edit the YAML document in place),
+  `track-tools.ts` (`place_on_track`, rdAnchor* attributes read back by get_drawing), `library-tools.ts` (libraries of the
+  Shapes tab incl. the railway libraries, lazy draw.io More shapes via `shape-catalogue.ts`, entry facts: kind, standard
+  size, ports; palette-drop preparation), `cell-tools.ts` (add_shapes, connect_cells, update_cells, arrange_cells; the
+  palette cell factory is injected by tools.ts to keep the layer rule), `uml-tools.ts` (PlantUML groups like the
+  PlantUML panel, renderers with `fit: false`, undoable source change), `page-tools.ts` (`pages`, via
+  `AiTarget.pages` = DiagramDocument pages). Every call validates before its first change and makes one undo edit.
 - Tests: `src/ai/__tests__/` (tools on a jsdom tab, `scenario-tools.test.ts` (scenario tools, undo, errors, template
   analysis/ranking PL/EN, id mapping), system prompt, chat loop against a fake SSE Messages API incl. the template-first
   flow, protocol/relay, MCP endpoint over HTTP (tool list), local bridge + headless file incl. scenarios),

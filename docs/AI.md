@@ -64,6 +64,22 @@ step** per call, compact JSON result + a one-line summary for the visible log.
 | `export_scenario` | `pdf` / `slides` / `html` (+ `orientation`, `showChanges`), saved in the browser without the options dialog (not in headless mode). |
 | `set_title_block` | Title block fields (project, title, drawing number, designed / checked / approved, date, revision, company, status, `lang` pl/en), the revision table, and with `sheet` the shown page's sheet (A0–A4, orientation, `scale` n of 1:n or 0 = fit, sheet title / number). |
 | `export_sheets` | The drawing sheets as one PDF (frame, title block, revisions, legend), saved in the browser; `pages` = 1-based page numbers (default all). |
+| `get_railway_script` | The tab's Railway Script as YAML text or a JSON object (`format: json`), ids by kind, errors, in sync with the drawing. |
+| `validate_railway_script` | `script` / `data` / `patch` checked without drawing: errors and warnings with `line:col`, ids, what an apply would add / remove. |
+| `describe_railway_script` | Grammar, keys per list, units (km in kilometres, lengths in metres), defaults, patch syntax, 2 worked examples. |
+| `apply_railway_script` (extended) | Also `data` (complete script as a JSON object) or `patch` (`upsert` by id incl. items nested in tracks, `delete` ids; comments kept), `dryRun`; result: ids by kind, warnings, checks summary. Refused while a page other than page 1 is shown. |
+| `place_on_track` | Platforms, km posts, speed / gradient boards, bridges, tunnels, labels from the Track layout library at a km (or km span) of a drawn track, above / below; upsert by id, `remove`; listed by `get_drawing` as `trackside`. |
+| `list_libraries` | Shapes-tab libraries with counts (ertms, etcs-extra, rail-pl, track-layout, general…, user:*); `includeDrawio` adds the draw.io "More shapes" libraries (`drawio:uml`…). |
+| `list_library_shapes` | Shapes of one library (paged, optional words): id, title, size, standard size, railway kind, ports. |
+| `search_shapes` (extended) | All app libraries (optional `library`, `includeDrawio`); results carry library, shape id, size, standard size, kind, ports. |
+| `add_shapes` (extended) | `shape` = library shape id / title / words / style; `place: {rightOf\|leftOf\|above\|below, gap}` or x/y; railway symbols in the symbol size standard with railway data and free ids; validated before the first change. |
+| `connect_cells` | Connectors between cells with presets (connector, straight, curved, dashed, line, bidirectional, track, uml-*) and ports (side or `"x,y"`). |
+| `update_cells` | Label, x/y, dx/dy, width/height, style keys (merge / remove), data attributes; one undo step. |
+| `arrange_cells` | group / ungroup / align / distribute / row / column / grid / front / back. |
+| `create_uml_diagram` | PlantUML (sequence, class, state, activity, component) drawn as editable shapes in a group with its source (re-editable in the PlantUML panel), optionally on a new `page`. |
+| `get_uml_source`, `update_uml_diagram` | List the UML groups / read one's source; replace the source and redraw in place (undoable incl. the source). |
+| `pages` | list / add / rename / select / delete (`dryRun`) the tab's drawing pages (not undoable, as in the app; not in headless mode). |
+| `list_scenarios` (extended) | `includeContent: true` returns each step's PlantUML and Markdown. |
 
 **Scenario semantics.** Step states are *incremental*: a step starts from the drawing as the previous
 step left it and changes only the listed objects (`""` = back to the default of that dimension).
