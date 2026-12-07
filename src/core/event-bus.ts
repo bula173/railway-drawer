@@ -56,7 +56,7 @@ export interface AppEventMap {
 
   // ---- state notifications
   /** The right panel shows another view (scenarios-panel.ts installRightPanelSwitch). */
-  'right-panel-view': { view: 'properties' | 'data' | 'checks' | 'scenarios' | 'ai' };
+  'right-panel-view': { view: 'properties' | 'data' | 'checks' | 'scenarios' | 'ai' | 'review' };
   /** The resolved theme changed (dark-mode.ts). */
   'rd-theme-change': 'light' | 'dark';
   /** The PlantUML server setting changed ('' = none). */

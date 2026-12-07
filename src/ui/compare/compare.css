@@ -1,0 +1,371 @@
+/* Compare view (compare-view.ts) and File > Compare… dialog (compare-dialog.ts); --rd-* theme tokens */
+.rd-cmp-view {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--rd-surface);
+  color: var(--rd-text);
+}
+
+.rd-cmp-view[hidden] {
+  display: none;
+}
+
+.rd-cmp-bar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px 10px;
+  border-bottom: 2px solid var(--rd-accent);
+  background: var(--rd-surface-2);
+  font-family: var(--font-family);
+  font-size: 12px;
+  cursor: default;
+}
+
+.rd-cmp-badge {
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: var(--rd-accent);
+  color: var(--rd-accent-text);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.rd-cmp-title {
+  overflow: hidden;
+  max-width: 420px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rd-cmp-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.rd-cmp-input {
+  max-width: 260px;
+  height: 24px;
+  padding: 1px 4px;
+  border: 1px solid var(--rd-input-border);
+  border-radius: 3px;
+  background: var(--rd-input-bg);
+  color: var(--rd-input-text);
+  font: inherit;
+  font-weight: 400;
+}
+
+.rd-cmp-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.rd-cmp-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rd-cmp-swatch {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.rd-cmp-counts {
+  color: var(--rd-text-muted);
+}
+
+.rd-cmp-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--rd-border-strong);
+  border-radius: 3px;
+  background: var(--rd-button-bg);
+  color: var(--rd-button-text);
+  font: inherit;
+  cursor: pointer;
+  list-style: none;
+}
+
+.rd-cmp-btn::-webkit-details-marker {
+  display: none;
+}
+
+.rd-cmp-btn:hover {
+  background: var(--rd-hover);
+}
+
+.rd-cmp-btn-primary {
+  border-color: var(--rd-accent);
+  background: var(--rd-accent);
+  color: var(--rd-accent-text);
+}
+
+.rd-cmp-btn-primary:hover {
+  background: var(--rd-accent-hover);
+}
+
+.rd-cmp-close {
+  margin-left: auto;
+}
+
+.rd-cmp-export {
+  position: relative;
+}
+
+.rd-cmp-export-menu {
+  position: absolute;
+  z-index: 30;
+  top: 26px;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: 4px 0;
+  border: 1px solid var(--rd-border-strong);
+  border-radius: 4px;
+  background: var(--rd-surface);
+  box-shadow: 0 2px 8px var(--rd-shadow);
+}
+
+.rd-cmp-export-item {
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--rd-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rd-cmp-export-item:hover {
+  background: var(--rd-hover);
+}
+
+.rd-cmp-btn:focus-visible,
+.rd-cmp-export-item:focus-visible,
+.rd-cmp-change:focus-visible,
+.rd-cmp-page:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 1px;
+}
+
+.rd-cmp-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.rd-cmp-host-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  background: var(--rd-canvas-bg);
+}
+
+.rd-cmp-host {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: default;
+}
+
+.rd-cmp-focus {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  border: 2px dashed;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.rd-cmp-side {
+  display: flex;
+  flex: 0 0 300px;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--rd-border);
+  background: var(--rd-surface);
+  font-size: 12px;
+}
+
+.rd-cmp-side-title {
+  margin: 0;
+  padding: 8px 10px 4px;
+  font-size: 13px;
+}
+
+.rd-cmp-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 10px 8px;
+  border-bottom: 1px solid var(--rd-border);
+}
+
+.rd-cmp-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.rd-cmp-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.rd-cmp-list {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 4px 0 8px;
+}
+
+.rd-cmp-empty {
+  margin: 8px 10px;
+  color: var(--rd-text-muted);
+}
+
+.rd-cmp-page {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 10px 3px;
+  border: 0;
+  background: transparent;
+  color: var(--rd-text);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rd-cmp-page-shown {
+  background: var(--rd-selected);
+}
+
+.rd-cmp-page-count {
+  color: var(--rd-text-muted);
+  font-weight: 400;
+}
+
+.rd-cmp-changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rd-cmp-change {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 10px 4px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--rd-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rd-cmp-change:hover {
+  background: var(--rd-hover);
+}
+
+.rd-cmp-change .rd-cmp-swatch {
+  margin-top: 3px;
+}
+
+.rd-cmp-change-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rd-cmp-change-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rd-cmp-change-sub,
+.rd-cmp-change-details {
+  color: var(--rd-text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+/* the live drawing is hidden while comparing: its tools would act on it unseen */
+body.rd-compare-viewing #menu-bar,
+body.rd-compare-viewing #toolbar-container,
+body.rd-compare-viewing #leftpanel-container,
+body.rd-compare-viewing #rightpanel-container {
+  pointer-events: none;
+  opacity: 0.45;
+  user-select: none;
+}
+
+/* ---- dialog */
+.rd-cmp-dialog-intro {
+  margin: 0 0 8px;
+}
+
+.rd-cmp-dialog-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 420px;
+}
+
+.rd-cmp-dialog-option[hidden] {
+  display: none;
+}
+
+.rd-cmp-dialog-radio {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rd-cmp-dialog-extra {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 4px 0 0 22px;
+}
+
+.rd-cmp-dialog-hint {
+  color: var(--rd-text-muted);
+}
+
+.rd-cmp-dialog-error {
+  margin: 8px 0 0;
+  color: var(--rd-danger);
+}
+
+@media (width <= 700px) {
+  .rd-cmp-side {
+    display: none;
+  }
+
+  .rd-cmp-dialog-options {
+    min-width: 0;
+  }
+}

@@ -22,6 +22,8 @@ import { setupGraph } from '../ui/setup-graph';
 import { appKeymap } from '../ui/commands';
 import { ServiceRegistry } from '../services/service-registry';
 import { installPrintSheets } from '../print/ui/install-print';
+import { installReview } from '../ui/review/install-review';
+import { compareKeydown } from '../ui/compare/compare-keys';
 import { installRailwayZoomRequests } from '../ui/railway-zoom';
 
 /** Scenarios, railway data / routes / states, railML; returns the scenarios handle (its key interceptor). */
@@ -89,6 +91,13 @@ export function bootRailwayFeatures(tabManager: TabManager, graphContainer: HTML
   installRailml(tabManager, globalNotificationManager);
   // Print sheets: sheet overlay (View > Show Sheet Border), continuation markers (src/print)
   installPrintSheets();
+  /**
+   * @brief Comments & approvals (src/review) and File > Compare… (src/ui/compare)
+   * @details Comment markers (top-left of the objects), threads, review statuses, right panel
+   * "Review"; lazy chunks. The compare view's keys (Esc closes) come before the editing keys.
+   */
+  installReview(tabManager);
+  appKeymap.addInterceptor((e) => compareKeydown(e));
   return scenarios;
 }
 

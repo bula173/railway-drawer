@@ -46,6 +46,16 @@ declare module '../core/event-bus' {
   }
 }
 
+/** The drawing pages of a tab as opened: main page model XML and the kept pages 2..n (`<diagram>` XML). */
+export interface OpenedSnapshot {
+  name: string;
+  pageId: string | null;
+  mainXml: string;
+  extraPages: string[];
+  /** ISO time of the open. */
+  at: string;
+}
+
 /** One drawing page of the file (`<diagram>`): the main page (index 0) or a kept page 2..n. */
 export interface DrawingPage {
   index: number;
@@ -266,6 +276,8 @@ export class DiagramDocument {
   /** The shown kept page was edited since it was shown (else it is written back unchanged). */
   private shownPageDirty = false;
   private pageListCache: DrawingPage[] | null = null;
+  /** The drawing pages as last opened in this tab (File > Compare… "with the last saved version"). */
+  private opened: OpenedSnapshot | null = null;
 
   constructor(graph: Graph, opts: DiagramDocumentOptions = {}) {
     this.graph = graph;
@@ -543,6 +555,18 @@ export class DiagramDocument {
     const values = parsed as unknown as Record<string, unknown>;
     for (const section of projectSections()) section.load(this.project.section(section.key), values[section.key]);
     this.nameChanged(parsed.metadata.name);
+    this.rememberOpened(parsed.graphXml);
+  }
+
+  /** Keeps the opened drawing pages (no serialisation: the opened file's own strings). */
+  rememberOpened(mainXml: string): void {
+    const { extraPages, pageId } = this.getPreservedPages();
+    this.opened = { name: this.getProjectName(), pageId, mainXml, extraPages, at: new Date().toISOString() };
+  }
+
+  /** The drawing pages as opened (file or autosave restore); null for a new tab. */
+  openedSnapshot(): OpenedSnapshot | null {
+    return this.opened;
   }
 
   /** Downloads `projectXml` as `filename` (browser download). */

@@ -103,6 +103,10 @@ export const STORAGE_KEYS = {
   scenarioTestSpec: 'rd.scenario.testSpec',
   /** Design report options `{ sections, order, format, lang }` (ui/design-report). */
   designReport: 'rd.report.design',
+  /** Review comments' author name when there is no Cloudflare Access user (src/review). */
+  reviewAuthor: 'rd.review.author',
+  /** View > Show Comments ('1' | '0'; default on). */
+  reviewMarkers: 'rd.review.markers',
   /** Side panel widths and collapsed state (JSON). */
   sidePanels: 'rd.sidePanels',
   /** Dev/e2e: '1' shows the start card to automated browsers too. */

@@ -86,6 +86,8 @@
                 </div>
               </div>
               <div class="rd-sep"></div>
+              <!-- src/ui/compare (lazy chunk): the drawing against a file, the opened / a stored version, or two commits -->
+              <div class="menu-dropdown-item" data-action="compare" title="Compare the drawing with a file, the last saved version or between two GitLab commits: highlights and a change list">Compare…</div>
               <div class="menu-dropdown-item" data-action="share" title="Link with the diagram, downloads, cloud storage">Share…</div>
               <div class="rd-sep"></div>
               <!-- src/print: sheet setup of the shown page, the document's title block and revision table -->
@@ -113,6 +115,20 @@
               <div class="menu-dropdown-item" data-action="selectVertices">Select Vertices</div>
               <div class="menu-dropdown-item" data-action="selectEdges">Select Edges</div>
               <div class="menu-dropdown-item" data-action="selectNone">Select None</div>
+              <div class="rd-sep"></div>
+              <!-- src/review: comment threads and review statuses (stored in the .drawio file) -->
+              <div class="menu-dropdown-item" data-action="addComment" title="Comment on the selected object (or the page)">Add Comment</div>
+              <div class="menu-submenu" data-submenu="reviewStatus">
+                <div class="menu-submenu-title" title="Review status of the selected objects (or the page)">Set Review Status</div>
+                <div class="menu-submenu-list">
+                  <div class="menu-dropdown-item" data-action="reviewStatus:toReview">To Review</div>
+                  <div class="menu-dropdown-item" data-action="reviewStatus:accepted">Accepted</div>
+                  <div class="menu-dropdown-item" data-action="reviewStatus:rejected">Rejected</div>
+                  <div class="menu-dropdown-item" data-action="reviewStatus:needsChange">Needs Change</div>
+                  <div class="rd-sep"></div>
+                  <div class="menu-dropdown-item" data-action="reviewStatus:dialog">With a Note…</div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -139,6 +155,8 @@
               <div class="menu-dropdown-item" data-action="toggleCanvasProblems" role="menuitemcheckbox" aria-checked="true" title="Error / warning badges of the checks on the objects while you draw">Show Problems on Canvas</div>
               <div class="menu-dropdown-item" data-action="nextProblem" title="Select the next object with a problem (F8)">Next Problem</div>
               <div class="menu-dropdown-item" data-action="previousProblem" title="Select the previous object with a problem (Shift+F8)">Previous Problem</div>
+              <!-- src/review/install-review.ts: comment markers at the top-left of the objects -->
+              <div class="menu-dropdown-item" data-action="toggleReviewMarkers" role="menuitemcheckbox" aria-checked="true" title="Comment markers on the objects (not printed or exported)">Show Comments</div>
               <div class="rd-sep"></div>
               <!-- src/print: the drawing pages (sheets) of the file -->
               <div class="menu-dropdown-item" data-action="pages" title="Go to, add, rename or delete the pages of the file">Pages…</div>
@@ -389,8 +407,11 @@
             <button type="button" class="right-panel-switch-btn" role="tab" aria-selected="false" aria-controls="railway-data-panel" data-right-panel="data" tabindex="-1" title="Railway object data of the selection">Data</button>
             <button type="button" class="right-panel-switch-btn" role="tab" aria-selected="false" aria-controls="railway-checks-panel" data-right-panel="checks" tabindex="-1" title="Railway data checks and reports">Checks<span class="rd-rw-badge" hidden></span></button>
             <button type="button" class="right-panel-switch-btn" role="tab" aria-selected="false" aria-controls="scenarios-panel" data-right-panel="scenarios" tabindex="-1" title="Scenarios: step-by-step states of the drawing">Scenarios</button>
+            <button type="button" class="right-panel-switch-btn" role="tab" aria-selected="false" aria-controls="review-panel" data-right-panel="review" tabindex="-1" title="Review: comments and review statuses of the objects and pages">Review</button>
             <button type="button" class="right-panel-switch-btn" role="tab" aria-selected="false" aria-controls="ai-panel" data-right-panel="ai" tabindex="-1" title="AI assistant: describe the drawing (your own Anthropic API key, or an MCP client)">AI</button>
           </div>
+          <!-- Comments & review statuses (src/review, lazy chunk review-ui.ts) -->
+          <div id="review-panel" class="panel-content" role="tabpanel" aria-label="Review" hidden></div>
           <!-- AI assistant (src/ai, lazy chunk) -->
           <div id="ai-panel" class="panel-content" role="tabpanel" aria-label="AI assistant" hidden></div>
           <!-- Railway object data of the selection and checks/reports (src/railway) -->
@@ -995,6 +1016,8 @@
       <div class="context-menu-item" data-action="editStyle">Edit Style...</div>
       <div class="context-menu-item" data-action="editData">Edit Data...</div>
       <div class="context-menu-item" data-action="etcsData">ETCS Data...</div>
+      <div class="context-menu-item" data-action="addComment">Add Comment</div>
+      <div class="context-menu-item" data-action="reviewStatus:dialog">Set Review Status…</div>
       <!-- Delete stays last (context-menu.ts moves it after the draw.io table/lane items) -->
       <div class="rd-sep" data-sep="delete"></div>
       <div class="context-menu-item context-menu-item-danger" data-action="delete">Delete</div>

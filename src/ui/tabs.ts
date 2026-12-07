@@ -331,6 +331,7 @@ export class TabManager {
       tabData.document.restoreCacheEntry(tabCache);
       try {
         tabData.document.load(tabCache.graphXml);
+        tabData.document.rememberOpened(tabCache.graphXml);
         if (CacheService.isLegacyGraphXml(tabCache.graphXml)) migratedTabs++;
         // Old app layers (rdLayerId) became draw.io layers: unsaved, and cached right away
         if (tabData.document.hasUnsavedLoadChanges()) {

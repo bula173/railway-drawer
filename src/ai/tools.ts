@@ -433,6 +433,14 @@ const exportDesignReportTool: Executor = async (target, input) => {
   return ok(`Exported the design report (${out.pages} pages) as ${out.fileName}`, out);
 };
 
+const reviewTool =
+  (op: 'list' | 'addComment' | 'setStatus', summary: (out: Record<string, unknown>) => string): Executor =>
+  async (target, input) => {
+    if (!target.review) fail('review comments are not available here');
+    const out = await target.review![op](input);
+    return ok(summary(out), out);
+  };
+
 const EXECUTORS: Record<AiToolName, Executor> = {
   get_drawing: getDrawing,
   apply_railway_script: applyRailwayScript,
@@ -482,6 +490,9 @@ const EXECUTORS: Record<AiToolName, Executor> = {
   export_sheets: exportSheetsTool,
   generate_test_spec: generateTestSpec,
   export_design_report: exportDesignReportTool,
+  list_comments: reviewTool('list', (out) => `${(out.items as unknown[]).length} commented / reviewed item(s)`),
+  add_comment: reviewTool('addComment', (out) => `Comment added (thread ${String(out.threadId)})`),
+  set_review_status: reviewTool('setStatus', (out) => `Review status ${String(out.status)} set`),
 };
 
 /**

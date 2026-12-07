@@ -28,6 +28,13 @@ export interface AccessIdentity {
   name?: string;
 }
 
+let signedIn: AccessIdentity | null = null;
+
+/** The Cloudflare Access user once known (review comments' author), else null. */
+export function currentAccessIdentity(): AccessIdentity | null {
+  return signedIn;
+}
+
 /** Whether `hostname` is localhost, a loopback/private/link-local IP or a .local name (no Access there). */
 export function isLocalHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -165,6 +172,7 @@ export async function installAccessIdentity(opts: InstallAccessIdentityOptions):
   // after the first paint: never delays the boot
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   const identity = await fetchAccessIdentity(opts.fetchFn);
+  if (identity) signedIn = identity;
   if (!identity || !opts.container.isConnected) return null;
   opts.container.querySelector(':scope > .rd-access-user')?.remove();
   const el = createAccessUser(identity, opts);

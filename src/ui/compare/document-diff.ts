@@ -91,10 +91,15 @@ function parseDiagram(xml: string): Element | null {
  * are inflated). Rejects with a readable message when the file is not a diagram.
  */
 export async function readComparable(xml: string): Promise<ComparableDoc> {
+  const parsed = await new ProjectService().parseProjectXml(xml);
+  return comparableFromParts(parsed.metadata.name, parsed.pageId, parsed.graphXml, parsed.extraPages);
+}
+
+/** The drawing pages of a file's parts: the main page model and the kept pages (`<diagram>` XML). */
+export async function comparableFromParts(name: string, pageId: string | null, mainXml: string, extraPages: readonly string[]): Promise<ComparableDoc> {
   const project = new ProjectService();
-  const parsed = await project.parseProjectXml(xml);
-  const pages: ComparablePage[] = [{ id: parsed.pageId ?? '', name: parsed.metadata.name, index: 0, xml: parsed.graphXml }];
-  for (const [i, pageXml] of parsed.extraPages.entries()) {
+  const pages: ComparablePage[] = [{ id: pageId ?? '', name, index: 0, xml: mainXml }];
+  for (const [i, pageXml] of extraPages.entries()) {
     const diagram = parseDiagram(pageXml);
     if (!diagram) continue;
     let model: string | null = null;
@@ -105,7 +110,7 @@ export async function readComparable(xml: string): Promise<ComparableDoc> {
     }
     pages.push({ id: diagram.getAttribute('id') ?? '', name: diagram.getAttribute('name') || `Page ${i + 2}`, index: i + 1, xml: model ?? EMPTY_MODEL_XML });
   }
-  return { name: parsed.metadata.name, pages };
+  return { name, pages };
 }
 
 /** Pairs of pages: by id, then by unique name, then the two main pages. */
@@ -194,7 +199,7 @@ export function describeDataChanges(kind: string, before: Record<string, string>
   return out;
 }
 
-function objectTitle(cell: SnapshotCell): { kind: ObjectKind; kindLabel: string; title: string } {
+export function objectTitle(cell: SnapshotCell): { kind: ObjectKind; kindLabel: string; title: string } {
   const rawKind = cell.data[KIND_ATTR];
   if (rawKind) {
     const def = getKind(rawKind);

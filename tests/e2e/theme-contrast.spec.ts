@@ -1020,6 +1020,71 @@ async function auditNumberingAndProblems(page: Page, a: Auditor): Promise<void> 
   await a.shot('problem-badges');
 }
 
+/** A small station opened into the active tab (the opened version is the compare baseline). */
+const CR_STATION =
+  '<mxfile host="test"><diagram id="main" name="Station"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
+  railObj('tc1', 'rdKind="trackSection" rdId="TC1"', TRACK, railLine(40, 200, 340, 200), true) +
+  railObj('tc2', 'rdKind="trackSection" rdId="TC2"', TRACK, railLine(340, 200, 640, 200), true) +
+  railObj('s1', 'rdKind="signal" rdId="S1" rdAspects="3" rdDirection="nominal"', SIGNAL, railBox(70, 220)) +
+  railObj('s2', 'rdKind="signal" rdId="S2" rdAspects="3" rdDirection="nominal"', SIGNAL, railBox(370, 220)) +
+  '</root></mxGraphModel></diagram></mxfile>';
+
+async function auditCompareReview(page: Page, a: Auditor): Promise<void> {
+  await inGraph(page, `return tab.document.parseProjectXml(arg).then((p) => { tab.document.applyParsedProject(p); });`, CR_STATION);
+  await inGraph(
+    page,
+    `const m = graph.getDataModel();
+     const s2 = m.getCell('s2'); const v = s2.value.cloneNode(true); v.setAttribute('rdAspects', '4');
+     graph.batchUpdate(() => { m.setValue(s2, v); graph.moveCells([m.getCell('s1')], 40, 0); graph.removeCells([m.getCell('tc2')]); });`
+  );
+  await openMenu(page, 'file');
+  await page.locator('.menu-dropdown[data-menu="file"] [data-action="compare"]').click();
+  await expect(page.getByTestId('compare-dialog')).toBeVisible();
+  await a.check('dialog: Compare', '[data-testid="compare-dialog"]');
+  await a.shot('compare-dialog');
+  await page.getByTestId('compare-run').click();
+  await expect(page.getByTestId('compare-view')).toBeVisible();
+  await page.getByTestId('compare-change').first().hover();
+  await a.check('compare view: bar and change list', '.rd-cmp-bar', '[data-testid="compare-list"]');
+  await a.shot('compare-view');
+  await page.getByTestId('compare-export').click();
+  await a.check('compare view: Export menu', '.rd-cmp-export-menu');
+  await a.shot('compare-export');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('compare-close').click();
+  await expect(page.getByTestId('compare-view')).toBeHidden();
+
+  await inGraph(page, `graph.setSelectionCell(graph.getDataModel().getCell('s2'));`);
+  await page.locator('#graph-container').hover();
+  await page.keyboard.press('ControlOrMeta+Alt+KeyM');
+  const pop = page.getByTestId('review-popover');
+  await expect(pop).toBeVisible();
+  await pop.getByTestId('review-new-text').fill('Is **4 aspects** right? See [SRS-12](https://example.com).');
+  await pop.getByTestId('review-post').click();
+  await pop.getByTestId('review-reply-text').fill('Yes.');
+  await pop.getByTestId('review-reply').click();
+  await pop.getByTestId('review-status-select').selectOption('needsChange');
+  await expect(page.locator('[data-testid="review-marker"]')).toHaveCount(1);
+  await a.check('canvas: comment marker and thread popover', '[data-testid="review-popover"]', '[data-testid="review-markers"]');
+  await a.shot('review-popover');
+  await page.keyboard.press('Escape');
+  // a resolved thread on S1 (its marker style)
+  await inGraph(page, `graph.setSelectionCell(graph.getDataModel().getCell('s1'));`);
+  await page.keyboard.press('ControlOrMeta+Alt+KeyM');
+  await pop.getByTestId('review-new-text').fill('Moved 40 px: ok');
+  await pop.getByTestId('review-post').click();
+  await pop.getByTestId('review-resolve').click();
+  await page.keyboard.press('Escape');
+  await a.check('canvas: open and resolved comment markers', '[data-testid="review-markers"]');
+  await a.shot('review-markers');
+
+  await page.locator('.right-panel-switch-btn[data-right-panel="review"]').click();
+  await expect(page.getByTestId('review-item')).toHaveCount(2);
+  await a.check('right panel: Review', '#review-panel');
+  await a.shot('review-panel');
+  await page.locator('.right-panel-switch-btn[data-right-panel="properties"]').click();
+}
+
 test.describe('theme contrast', () => {
   for (const theme of ['light', 'dark'] as const) {
     test(`${theme} theme (localStorage rd.theme): all surfaces meet WCAG AA contrast`, async ({ page }) => {
@@ -1067,6 +1132,22 @@ test.describe('theme contrast', () => {
       await auditRailwayScript(page, a);
       await test.info().attach(`contrast-railway-script-${theme}.txt`, { body: a.report() || 'no offenders', contentType: 'text/plain' });
       expect(a.surfaces).toHaveLength(2);
+      expect(a.offenders, `contrast offenders:\n${a.report()}`).toEqual([]);
+      expect(pageErrors).toEqual([]);
+    });
+  }
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`${theme} theme: compare view, comment markers, thread popover and Review panel meet WCAG AA contrast`, async ({ page }) => {
+      const pageErrors: string[] = [];
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await openApp(page, theme);
+
+      const a = new Auditor(page, theme);
+      await auditCompareReview(page, a);
+      await test.info().attach(`contrast-compare-review-${theme}.txt`, { body: a.report() || 'no offenders', contentType: 'text/plain' });
+      expect(a.surfaces).toHaveLength(6);
       expect(a.offenders, `contrast offenders:\n${a.report()}`).toEqual([]);
       expect(pageErrors).toEqual([]);
     });

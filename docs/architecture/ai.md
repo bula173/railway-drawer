@@ -90,4 +90,5 @@
   `tests/e2e/ai.spec.ts`, `tests/e2e/ai-scenarios.spec.ts`, `tests/e2e/ai-providers.spec.ts` (OpenAI-compatible on
   localhost and Gemini, mocked, one tool call end to end); the AI panel is in theme-contrast.
 - Print sheets: `set_title_block` / `export_sheets` run on `AiTarget.setTitleBlock` / `exportSheets` (app-target.ts -> lazy `src/print/ui/ai-sheets.ts`); see [print-sheets.md](print-sheets.md).
+- Review: `list_comments` / `add_comment` / `set_review_status` run on `AiTarget.review` (app-target.ts -> lazy `src/ui/review/ai-review.ts`; author = the review author + " (AI)"; one undo step each; [review.md](review.md)). The headless MCP server has no review target.
 - Test specification / design report: `generate_test_spec` (`test-spec-tool.ts`, [test-spec.md](test-spec.md)); `export_design_report` runs on `AiTarget.exportDesignReport` (app-target.ts -> lazy `src/ui/design-report/ai-report.ts`): sections in the given order (default all but speed), lang; returns file name, page count and contents ([design-report.md](design-report.md)).

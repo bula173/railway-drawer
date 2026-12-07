@@ -69,7 +69,7 @@ describe('new tools over the remote MCP endpoint', () => {
       expect(tool, name).toBeDefined();
       expect(tool!.description, name).toMatch(/Example: \{|\(id from|topic:|Without id/);
     }
-    expect(tools.length).toBeLessThanOrEqual(50);
+    expect(tools.length).toBeLessThanOrEqual(52);
     expect(tools.find((x) => x.name === 'pages')!.annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false });
     expect(tools.find((x) => x.name === 'list_libraries')!.annotations).toMatchObject({ readOnlyHint: true });
     expect(tools.find((x) => x.name === 'connect_cells')!.inputSchema).toMatchObject({ required: ['connections'] });
