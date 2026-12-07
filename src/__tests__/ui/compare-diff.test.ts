@@ -155,5 +155,5 @@ describe('document diff', () => {
     expect(diff.counts.moved).toBe(big / 50);
     // generous bound for a loaded CI machine; quadratic matching would take minutes
     expect(ms).toBeLessThan(20_000);
-  });
+  }, 60_000);
 });
