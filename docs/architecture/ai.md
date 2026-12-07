@@ -24,11 +24,25 @@
   key privacy note is behind the "About your key" disclosure (`ai-about-key`); opening the panel focuses the message box,
   never the key field.
 - Chat: right panel view `ai` (`index.html` `[data-right-panel="ai"]` -> `#ai-panel`; `install-ai.ts` in the main chunk
-  lazy-loads `ai-panel.ts` with `@anthropic-ai/sdk`). `chat/chat-loop.ts` `ChatSession`: manual streaming loop on
-  `client.beta.messages.stream` (user's key, `dangerouslyAllowBrowser`), adaptive thinking (summarized), effort, top-level
-  `cache_control`, `eager_input_streaming` tools, `fallbacks: "default"` for models that support it, append-only history,
-  30 tool rounds, Stop closes open tool_use blocks. `chat/settings.ts`: localStorage `rd.ai.settings` (key, model default
-  `claude-opus-5-5`, effort, confirmChanges). Confirm mode applies, shows a diffSnapshots summary and waits Keep/Discard
+  lazy-loads `ai-panel.ts`; the Anthropic SDK is in the lazy `providers/anthropic.ts` chunk). Below the chat two
+  `<details>` groups (`ai-connect` "Connect via MCP to local app", `ai-api` "Connect AI API"; open state in localStorage
+  `rd.ai.groups`, `STORAGE_KEYS.aiPanelGroups`); each body is a lazy chunk loaded on first open
+  (`setup-script/setup-ui.ts`, `chat/api-ui.ts`). No manual MCP setup fields: the setup script is the only way in; the
+  panel passes its pairing controls (status/expiry, New code, Disconnect) and local controls (Connect / Disconnect)
+  into the setup block, which shows them per mode.
+  `chat/chat-loop.ts` `ChatSession`: provider-neutral manual loop over `chat/providers/*` adapters
+  (`ProviderAdapter.step` / `testKey`, `types.ts`): neutral append-only history (user / assistant + tool calls + `native`
+  per family / tool results), 30 tool rounds, Stop closes open calls, `malformed` tool JSON re-issued twice, errors as
+  `ProviderError` kinds -> `describeApiError` (CORS / local-server hints, never the key). Adapters are lazy chunks
+  (`providers/load.ts`): `anthropic.ts` (official SDK `client.beta.messages.stream`, `dangerouslyAllowBrowser`, adaptive
+  thinking, effort, top-level `cache_control`, `eager_input_streaming`, `fallbacks: "default"` where supported),
+  `openai.ts` (Chat Completions + function calling, SSE or plain JSON; OpenAI, Azure (deployment URL, `api-key`),
+  Mistral, OpenRouter, Groq, DeepSeek, xAI, custom/Ollama), `gemini.ts` (`streamGenerateContent?alt=sse`,
+  `parametersJsonSchema` sanitized, functionCall / functionResponse, parts with thought signatures sent back unchanged);
+  `http.ts` (SSE reader, status -> kind, key scrubbed from messages). `providers/catalog.ts`: provider metadata (family,
+  base URL, suggested models, CORS note, `isValidBaseUrl`: https or http only to localhost/127.0.0.1 = CSP).
+  `chat/settings.ts`: localStorage `rd.ai.settings` (`provider`, per-provider `{apiKey, model, baseUrl, deployment,
+  apiVersion}`, effort, maxTokens, confirmChanges, confirmRemoteChanges; legacy Anthropic-only settings migrate). Confirm mode applies, shows a diffSnapshots summary and waits Keep/Discard
   (Discard = `undoOwnEdits`). Assistant Markdown via scenarios/markdown.ts, images removed (no exfiltration via URLs).
 - Bridge/MCP: `bridge/protocol.ts` (token `rdp1.<session>.<secret>`, SHA-256 hash via the pure-JS sha256 of gitlab/pkce.ts,
   frames, limits), `bridge/relay.ts` `BridgeRelay` (hello/claim, constant-time auth, expiry <= 12 h, one browser,
@@ -42,8 +56,8 @@
   else ASSETS), `worker/ai-bridge.ts` Durable Object `AiBridge` (hibernation API, pairing in storage, alarm cleanup).
   Local: `tools/mcp-local/src` (`main.ts` stdio, `bridge-server.ts` ws on 127.0.0.1 with origin allow-list,
   `headless*.ts` jsdom + tool core on a `.drawio` file).
-- MCP setup script: `setup-script/` (lazy chunk, imported when the "Setup script" `<details>` of the Connect section
-  first opens; the panel calls `refresh()` after New code / Disconnect / New local token / port). `generate.ts` (pure)
+- MCP setup script: `setup-script/` (lazy chunk, imported when the "Connect via MCP to local app" group first opens;
+  the panel calls `refresh()` after New code / Disconnect). `generate.ts` (pure)
   builds PowerShell (Windows `.ps1`) or POSIX sh (macOS `.command`, Linux `.sh`) for Claude Code (`claude mcp remove -s
   user` then `claude mcp add --transport http --scope user <name> <origin>/mcp --header "Authorization: Bearer …"`; local:
   stdio `node <mjs>` with `--env`) and / or Claude Desktop (claude_desktop_config.json at the OS path, merged by a JSON
@@ -71,5 +85,8 @@
 - Tests: `src/ai/__tests__/` (tools on a jsdom tab, `scenario-tools.test.ts` (scenario tools, undo, errors, template
   analysis/ranking PL/EN, id mapping), system prompt, chat loop against a fake SSE Messages API incl. the template-first
   flow, protocol/relay, MCP endpoint over HTTP (tool list), local bridge + headless file incl. scenarios),
-  `tests/e2e/ai.spec.ts`, `tests/e2e/ai-scenarios.spec.ts`; the AI panel is in theme-contrast.
+  `providers.test.ts` (adapters with fetch mocked: request shape incl. tools, streamed tool calls, multi-turn results,
+  Azure / custom URLs, Gemini schema + thought signatures, error mapping), `ai-panel-ui.test.ts` (groups, API block),
+  `tests/e2e/ai.spec.ts`, `tests/e2e/ai-scenarios.spec.ts`, `tests/e2e/ai-providers.spec.ts` (OpenAI-compatible on
+  localhost and Gemini, mocked, one tool call end to end); the AI panel is in theme-contrast.
 - Print sheets: `set_title_block` / `export_sheets` run on `AiTarget.setTitleBlock` / `exportSheets` (app-target.ts -> lazy `src/print/ui/ai-sheets.ts`); see [print-sheets.md](print-sheets.md).

@@ -1,7 +1,7 @@
 /**
  * @file mcp-setup-script.spec.ts
- * @brief AI panel > Connect to AI assistant (MCP) > Setup script, end to end and offline: the block
- *        loads lazily, asks for a pairing code, generates the script for the chosen OS / client
+ * @brief AI panel > "Connect via MCP to local app" (the setup script is the only UI there), end to
+ *        end and offline: the block loads lazily when the group opens, asks for a pairing code, generates the script for the chosen OS / client
  *        (URL + token inside, file name per OS), Copy puts it on the clipboard, Download saves the
  *        same text under railway-drawer-mcp-setup.{ps1,command,sh}; local mode validates the
  *        server path; "Test connection" reports the Cloudflare Access redirect (mocked 302) and the
@@ -18,9 +18,13 @@ async function openSetup(page: Page): Promise<void> {
     await page.locator('[data-right-panel="ai"]').click();
     await expect(page.getByTestId('ai-panel')).toBeVisible({ timeout: 1000 });
   }).toPass({ timeout: 15_000 });
-  await page.getByTestId('ai-connect').locator(':scope > summary').click();
-  await page.getByTestId('ai-setup').locator('summary').click();
+  await page.getByTestId('ai-connect-summary').click();
   await expect(page.getByTestId('ai-setup-body')).toBeVisible();
+}
+
+/** The tab's pairing code (sessionStorage; the panel shows it only inside the script). */
+async function pairingToken(page: Page): Promise<string> {
+  return page.evaluate(() => (JSON.parse(sessionStorage.getItem('rd.ai.pairing') ?? '{}') as { token?: string }).token ?? '');
 }
 
 test.describe('MCP setup script', () => {
@@ -34,7 +38,7 @@ test.describe('MCP setup script', () => {
     await page.getByTestId('ai-setup-pair').click();
     const script = page.getByTestId('ai-setup-script');
     await expect(script).toBeVisible();
-    const token = await page.getByTestId('ai-pair-token').inputValue();
+    const token = await pairingToken(page);
     expect(token).toMatch(/^rdp1\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/);
     await expect(page.getByTestId('ai-setup-warning')).toContainText('pairing code');
     await expect(page.getByTestId('ai-setup-warning')).toContainText('expires');
@@ -81,7 +85,8 @@ test.describe('MCP setup script', () => {
 
     // a new pairing code regenerates the script
     await page.getByTestId('ai-pair-new').click();
-    const next = await page.getByTestId('ai-pair-token').inputValue();
+    await expect.poll(() => pairingToken(page)).not.toBe(token);
+    const next = await pairingToken(page);
     expect(next).not.toBe(token);
     await expect(script).toHaveValue(new RegExp(`RD_TOKEN='${next.replace(/[.-]/g, '\\$&')}'`));
     // Disconnect: no code, no script

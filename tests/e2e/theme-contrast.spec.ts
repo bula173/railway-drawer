@@ -473,18 +473,26 @@ async function auditAllSurfaces(page: Page, a: Auditor): Promise<void> {
   await expect(page.locator('[data-testid="scenario-view"]')).toBeVisible();
   await page.locator('.rd-scn-exit').click();
   await expect(page.locator('[data-testid="scenario-view"]')).toBeHidden();
-  // AI panel: settings (no key: open, key note), MCP pairing code
+  // AI panel: "Connect AI API" (no key: open; provider, Test key error, Advanced) and "Connect via
+  // MCP to local app" (setup script with the pairing controls); groups are opened idempotently (their
+  // open state is remembered between theme passes)
   await page.locator('[data-right-panel="ai"]').click();
   await expect(page.getByTestId('ai-panel')).toBeVisible();
-  await page.getByTestId('ai-connect').locator(':scope > summary').click();
-  await page.getByTestId('ai-pair-create').click();
-  await expect(page.getByTestId('ai-pair-url')).toBeVisible();
-  await a.check('right: AI panel (settings, pairing)', '#rightpanel-container');
-  await a.shot('ai-panel');
-  // MCP "Setup script" block (lazy): selects, secret warning, script box, Test connection result
-  await page.route('**/mcp', (route) => route.fulfill({ status: 302, headers: { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login' } }));
-  await page.getByTestId('ai-setup').locator('summary').click();
+  const openGroup = async (id: string): Promise<void> => {
+    if (!(await page.getByTestId(id).evaluate((d) => (d as HTMLDetailsElement).open))) await page.getByTestId(`${id}-summary`).click();
+  };
+  await openGroup('ai-api');
+  await expect(page.getByTestId('ai-provider')).toBeVisible();
+  await page.getByTestId('ai-api-advanced').evaluate((d) => ((d as HTMLDetailsElement).open = true));
+  await page.getByTestId('ai-key-test').click();
+  await expect(page.getByTestId('ai-key-test-result')).toHaveAttribute('data-status', 'error');
+  await openGroup('ai-connect');
+  await page.getByTestId('ai-setup-pair').click();
   await expect(page.getByTestId('ai-setup-script')).toBeVisible();
+  await a.check('right: AI panel (Connect via MCP, Connect AI API)', '#rightpanel-container');
+  await a.shot('ai-panel');
+  // MCP setup script: selects, secret warning, script box, Test connection result
+  await page.route('**/mcp', (route) => route.fulfill({ status: 302, headers: { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login' } }));
   await page.getByTestId('ai-setup-test').click();
   await expect(page.getByTestId('ai-setup-test-result')).toHaveAttribute('data-status', 'blocked');
   await a.check('right: AI panel, MCP setup script (warning, script, Access warning)', '[data-testid="ai-setup"]');
@@ -493,7 +501,6 @@ async function auditAllSurfaces(page: Page, a: Auditor): Promise<void> {
   await a.check('right: AI panel, MCP setup script (local, path error)', '[data-testid="ai-setup"]');
   await a.shot('ai-setup-script');
   await page.getByTestId('ai-setup-mode').selectOption('remote');
-  await page.getByTestId('ai-setup').locator('summary').click();
   await page.unroute('**/mcp');
   await page.getByTestId('ai-pair-disconnect').click();
   await page.locator('[data-right-panel="properties"]').click();
