@@ -49,7 +49,7 @@ describe('get_speed_profile', () => {
     const before = tg.modelXml();
     const out = await executeAiTool(tg, 'get_speed_profile', { routes: ['R1'], curvePoints: 20 });
     expect(out.ok).toBe(true);
-    const r = out.result as Result;
+    const r = out.result as unknown as Result;
     expect([r.path, r.eoaM, r.svlM, r.train.preset]).toEqual(['R1', 400, 600, 'etcs']);
     expect(r.ssp.map((s) => s.kmh)).toEqual([100, 60, 80]);
     expect(r.markers.map((m) => m.kind)).toContain('eoa');
@@ -57,7 +57,7 @@ describe('get_speed_profile', () => {
     expect(r.warnings.join('\n')).toMatch(/indication-before-signal/);
     expect(r.curves!.length).toBeGreaterThan(10);
     expect(Object.keys(r.curves![0])).toEqual(['s', 'mrsp', 'ebd', 'ebi', 'sbd', 'sbi', 'warning', 'permitted', 'indication']);
-    const freight = (await executeAiTool(tg, 'get_speed_profile', { routes: ['R1'], train: { preset: 'freight' } })).result as Result;
+    const freight = (await executeAiTool(tg, 'get_speed_profile', { routes: ['R1'], train: { preset: 'freight' } })).result as unknown as Result;
     expect(freight.train.preset).toBe('freight');
     expect(freight.keyPoints.indicationM).toBeLessThan(r.keyPoints.indicationM);
     expect(tg.modelXml()).toBe(before);
@@ -66,9 +66,9 @@ describe('get_speed_profile', () => {
   it('between two signals; unknown route -> error with the valid ids', async () => {
     const tg = target();
     const between = await executeAiTool(tg, 'get_speed_profile', { from: 'S1', to: 'S3' });
-    expect((between.result as Result).path).toBe('S1 → S3');
+    expect((between.result as unknown as Result).path).toBe('S1 → S3');
     const bad = await executeAiTool(tg, 'get_speed_profile', { routes: ['R9'] });
     expect(bad.ok).toBe(false);
-    expect(bad.error ?? JSON.stringify(bad)).toMatch(/R9.*routes: .*R1/);
+    expect(JSON.stringify(bad)).toMatch(/R9.*routes: .*R1/);
   }, 30_000);
 });
