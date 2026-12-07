@@ -5,8 +5,9 @@
  *        each opened in its own tab by the normal loader.
  */
 import { xmlUtils } from '@maxgraph/core';
-import { generatePageId, sanitizeXmlText } from '../services/drawio-xml';
-import { isScenarioStepPage } from '../scenarios/scenario-format';
+import { buildMxfile, generatePageId, sanitizeXmlText } from '../services/drawio-xml';
+import type { MxfilePage, MxfileRawPage } from '../services/drawio-xml';
+import { projectSections } from '../services/project-sections';
 
 /** One tab of the sender. */
 export interface SharePageSource {
@@ -18,10 +19,10 @@ export interface SharePageSource {
   pageId?: string | null;
   /** Pages 2..n of the file the tab opened, as serialized `<diagram>` elements. */
   extraPages?: string[];
-  /** Extra attributes of the shown page's `<diagram>` (the scenario index `rdScenarios`). */
+  /** Extra attributes of the shown page's `<diagram>` (the project sections': scenario index `rdScenarios`, Railway Script). */
   pageAttributes?: Record<string, string>;
-  /** The tab's scenario step pages (serialized `<diagram>` elements), written right after its page. */
-  scenarioPages?: string[];
+  /** The tab's project section pages (scenario steps; serialized `<diagram>` elements), written right after its page. */
+  sectionPages?: string[];
 }
 
 /** Largest number of pages a shared file may open as tabs. */
@@ -36,51 +37,38 @@ function parse(xml: string): Document | null {
   return doc;
 }
 
+/** Whether a project section (scenarios: the step pages) claims the page: it belongs to the page before it. */
+function claimedBySection(page: Element): boolean {
+  return projectSections().some((section) => section.claimsPage?.(page) ?? false);
+}
+
 /** Builds one `<mxfile>` with a page per tab (and the tabs' preserved pages after each). */
 export function buildShareMxfile(sources: SharePageSource[], modified: string = new Date().toISOString()): string {
-  const doc = document.implementation.createDocument(null, null, null);
-  const mxfile = doc.createElement('mxfile');
-  mxfile.setAttribute('host', SHARE_HOST);
-  mxfile.setAttribute('modified', modified);
-  mxfile.setAttribute('agent', SHARE_AGENT);
-  mxfile.setAttribute('version', '1.0');
-  doc.appendChild(mxfile);
-
   const usedIds = new Set<string>();
-  const uniqueId = (wanted: string | null | undefined): string => {
+  const uniqueId = (wanted: string): string => {
     let id = wanted && !usedIds.has(wanted) ? wanted : generatePageId();
     while (usedIds.has(id)) id = generatePageId();
     usedIds.add(id);
     return id;
   };
 
+  const pages: Array<MxfilePage | MxfileRawPage> = [];
   for (const source of sources) {
     const modelDoc = parse(source.modelXml);
     const model = modelDoc?.documentElement;
     if (!modelDoc || !model || model.nodeName !== 'mxGraphModel') {
       console.error('[Share] Skipping a tab whose diagram is not a draw.io model:', source.name);
     } else {
-      const diagram = doc.createElement('diagram');
-      diagram.setAttribute('id', uniqueId(source.pageId));
-      diagram.setAttribute('name', source.name || 'Page');
-      for (const [key, value] of Object.entries(source.pageAttributes ?? {})) diagram.setAttribute(key, value);
-      diagram.appendChild(doc.importNode(model, true));
+      const comments: string[] = [];
       modelDoc.childNodes.forEach((node) => {
-        if (node.nodeType === Node.COMMENT_NODE) diagram.appendChild(doc.createComment(node.nodeValue ?? ''));
+        if (node.nodeType === Node.COMMENT_NODE) comments.push(node.nodeValue ?? '');
       });
-      mxfile.appendChild(diagram);
+      pages.push({ id: source.pageId ?? '', name: source.name || 'Page', model, comments, attributes: source.pageAttributes });
     }
-    // Step pages right after their tab's page: splitSharedFile keeps them with it
-    for (const pageXml of [...(source.scenarioPages ?? []), ...(source.extraPages ?? [])]) {
-      const page = parse(pageXml)?.documentElement;
-      if (!page || page.nodeName !== 'diagram') continue;
-      const imported = doc.importNode(page, true) as Element;
-      imported.setAttribute('id', uniqueId(imported.getAttribute('id')));
-      mxfile.appendChild(imported);
-    }
+    // Section (step) pages right after their tab's page: splitSharedFile keeps them with it
+    for (const xml of [...(source.sectionPages ?? []), ...(source.extraPages ?? [])]) pages.push({ xml });
   }
-  // getXml: newlines in attribute values (multi-line labels) must stay escaped
-  return sanitizeXmlText(xmlUtils.getXml(mxfile));
+  return buildMxfile(pages, [], { host: SHARE_HOST, modified, agent: SHARE_AGENT, version: '1.0' }, { pageId: uniqueId });
 }
 
 /**
@@ -112,7 +100,7 @@ export function splitSharedFile(xml: string, fallbackName = 'Shared diagram'): S
   const groups: Element[][] = [];
   for (const page of pages) {
     const last = groups[groups.length - 1];
-    if (last && isScenarioStepPage(page)) last.push(page);
+    if (last && claimedBySection(page)) last.push(page);
     else groups.push([page]);
   }
   if (groups.length > MAX_SHARED_PAGES) {

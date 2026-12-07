@@ -1,4 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { registerAppCommands } from '../../../ui/commands';
+import { installMenuBar } from '../../../ui/menu';
 import { Graph } from '@maxgraph/core';
 import type { Cell, CellStyle } from '@maxgraph/core';
 import { getInverseColor, resolveColorValue, resolveHtmlLabelColors } from '../../engine/colors';
@@ -130,11 +132,20 @@ describe('dark mode on a graph (graph-compat.ts)', () => {
   it('resolves light-dark() in HTML labels to the dark value', () => {
     const g = newGraph();
     g.setHtmlLabels(true);
-    insert(g, {} as CellStyle, '<font style="color: light-dark(rgb(224, 0, 0), rgb(1, 2, 3));">Stop</font>');
+    insert(g, {} as CellStyle, '<font style="color: light-dark(rgb(224, 0, 0), rgb(201, 202, 203));">Stop</font>');
     expect(container.innerHTML).toContain('rgb(224, 0, 0)');
     setDrawioDarkMode(true);
-    expect(container.innerHTML).toContain('rgb(1, 2, 3)');
+    expect(container.innerHTML).toContain('rgb(201, 202, 203)');
     expect(container.innerHTML).not.toContain('light-dark(');
+  });
+
+  it('dark HTML label text below the minimum contrast is lightened (rendering only)', () => {
+    const g = newGraph();
+    g.setHtmlLabels(true);
+    const cell = insert(g, { fillColor: 'none' } as CellStyle, '<font style="color: light-dark(rgb(224, 0, 0), rgb(1, 2, 3));">Stop</font>');
+    setDrawioDarkMode(true);
+    expect(container.innerHTML).not.toContain('rgb(1, 2, 3)');
+    expect(String(cell.value)).toContain('rgb(1, 2, 3)');
   });
 
   it('per-graph overrides: pinned light mode and adaptiveColors=none', () => {
@@ -165,11 +176,14 @@ describe('theme preference and View > Dark Mode toggle (dark-mode.ts)', () => {
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
   });
 
-  it('the menu item toggles dark mode and reflects the state', () => {
-    const item = document.createElement('div');
-    item.className = 'menu-dropdown-item';
-    item.setAttribute('data-action', 'toggleDarkMode');
-    document.body.appendChild(item);
+  it('the menu item toggles dark mode (its command, ui/commands) and reflects the state', () => {
+    const bar = document.createElement('div');
+    bar.id = 'menu-bar';
+    bar.innerHTML = '<div class="menu-dropdown" data-menu="view"><div class="menu-dropdown-item" data-action="toggleDarkMode"></div></div>';
+    document.body.appendChild(bar);
+    const item = bar.querySelector<HTMLElement>('[data-action="toggleDarkMode"]')!;
+    registerAppCommands();
+    installMenuBar();
     const dispose = installDarkModeToggle();
     try {
       expect(isDarkMode()).toBe(false);
@@ -182,7 +196,7 @@ describe('theme preference and View > Dark Mode toggle (dark-mode.ts)', () => {
       expect(isDarkMode()).toBe(false);
     } finally {
       dispose();
-      item.remove();
+      bar.remove();
     }
   });
 });

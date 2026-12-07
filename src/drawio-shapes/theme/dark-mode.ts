@@ -9,28 +9,33 @@
  *
  * - The preference ('light' | 'dark' | 'auto') is stored in localStorage `rd.theme`; 'auto' (no
  *   stored value) follows `prefers-color-scheme`. index.html applies it before first paint.
- * - The resolved theme is written to `<html data-theme>` and `color-scheme` (app chrome CSS in
- *   src/style.css keys off `:root[data-theme="dark"]`) and to the diagram renderer via
+ * - The resolved theme is written to `<html data-theme>` and `color-scheme` (the app chrome's
+ *   --rd-* color tokens in src/styles/variables.css switch on `:root[data-theme="dark"]`) and to
+ *   the diagram renderer via
  *   setDrawioDarkMode (light-dark(), default colors and adaptive colors, see graph-compat.ts).
- * - View > "Dark Mode" (`[data-action="toggleDarkMode"]`) toggles between light and dark.
+ * - View > "Dark Mode" (`[data-action="toggleDarkMode"]`, the `toggleDarkMode` command of
+ *   ui/commands/view.ts) toggles between light and dark (toggleDarkMode).
  */
 
+import { emit } from '../../core/event-bus';
 import { setDrawioDarkMode } from '../engine/graph-compat';
+import { STORAGE_KEYS } from '../../core/storage-keys';
+import { getStorage } from '../../core/safe-storage';
 
 export type ThemePreference = 'light' | 'dark' | 'auto';
 export type Theme = 'light' | 'dark';
 
 /** localStorage key of the persisted preference (index.html reads the same key). */
-export const THEME_STORAGE_KEY = 'rd.theme';
+export const THEME_STORAGE_KEY = STORAGE_KEYS.theme;
 
 /** Fired on `window` after the theme changed; detail: the resolved Theme. */
-export const THEME_CHANGE_EVENT = 'rd-theme-change';
+export const THEME_CHANGE_EVENT = 'rd-theme-change' as const;
 
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
 function storage(): Storage | null {
   try {
-    return typeof localStorage !== 'undefined' ? localStorage : null;
+    return getStorage('local');
   } catch {
     return null;
   }
@@ -82,7 +87,7 @@ export function applyTheme(theme: Theme, doc: Document = document): void {
   setDrawioDarkMode(theme === 'dark');
 
   if (changed && typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent<Theme>(THEME_CHANGE_EVENT, { detail: theme }));
+    emit(THEME_CHANGE_EVENT, theme);
   }
 }
 
@@ -106,17 +111,11 @@ export function toggleDarkMode(doc: Document = document): Theme {
 }
 
 /**
- * Applies the stored/system theme and binds the View menu item and the system preference
- * listener. Call once per page (global, not per tab). Returns a dispose function.
+ * Applies the stored/system theme, keeps the View menu item's check mark and follows the system
+ * preference. Call once per page (global, not per tab). Returns a dispose function.
  */
 export function installDarkModeToggle(doc: Document = document): () => void {
   applyTheme(resolveTheme(), doc);
-
-  const onClick = (e: Event): void => {
-    const target = e.target as Element | null;
-    if (target?.closest?.('[data-action="toggleDarkMode"]')) toggleDarkMode(doc);
-  };
-  doc.addEventListener('click', onClick, true);
 
   let media: MediaQueryList | null = null;
   const onSystemChange = (): void => {
@@ -132,7 +131,6 @@ export function installDarkModeToggle(doc: Document = document): () => void {
   }
 
   return () => {
-    doc.removeEventListener('click', onClick, true);
     media?.removeEventListener?.('change', onSystemChange);
   };
 }

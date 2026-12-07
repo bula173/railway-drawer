@@ -3,18 +3,26 @@
  * @brief "Scenarios" view of the right panel (next to Properties) for the ACTIVE tab.
  *
  * Lists the tab's scenarios; each expands to its ordered steps (thumbnail, number, name,
- * description). Scenario actions: new, edit (name/description), duplicate, delete (confirmed),
- * present from step 1. Step actions: add (captures the current drawing), update from the current
- * drawing (confirmed), edit, duplicate, delete (confirmed), reorder (drag, or ↑/↓). Clicking a step
- * shows it read-only on the canvas (ScenarioViewer). Dialogs are the app's template dialogs.
+ * description, UML/Text badges). Scenario actions: new, edit (name/description), duplicate, export
+ * as PDF / slides / HTML (the labelled "Export ▾" button and the "⋯" menu, action-menu.ts), delete
+ * (confirmed), present from step 1. Step actions: add / edit in the step editor
+ * (step-editor.ts: name, description, drawing capture/keep, PlantUML, Markdown), update from the
+ * current drawing (confirmed), duplicate, delete (confirmed), reorder (drag, or ↑/↓). Clicking a
+ * step shows it read-only on the canvas (ScenarioViewer). Other dialogs are the template dialogs.
  */
+import { emit } from '../core/event-bus';
 import { promptTemplateDetails, confirmTemplateDialog } from '../ui/templates/template-dialogs';
 import type { TemplateDetails, TemplateDetailsOptions } from '../ui/templates/template-dialogs';
 import type { PaletteEntry } from '../ui/drawio-palette/contracts';
 import { extractShapeNames } from '../ui/drawio-palette/library-adapter';
 import type { ScenarioData, ScenarioSet, ScenarioStepData } from './scenario-model';
 import type { ScenarioViewState } from './scenario-view';
+import { openStepEditor } from './step-editor';
+import { actionMenu, closeActionMenu, closeActionMenuWithin, exportMenu } from './action-menu';
+import type { MenuAction } from './action-menu';
+import type { StepEditorOptions, StepEditorResult } from './step-editor';
 import './scenarios.css';
+import { onDrawioColorModeChange } from '../drawio-shapes/engine/graph-compat';
 
 export interface ScenarioTabRef {
   id: string;
@@ -55,6 +63,12 @@ export interface ScenariosPanelOptions {
   dialogs?: ScenarioDialogs;
   /** After a step was added or updated (e.g. write the tab cache now and report a full storage). */
   onStepsChanged?(): void;
+  /** Step editor (name, description, drawing, PlantUML, Markdown); default: openStepEditor. */
+  stepEditor?: (opts: StepEditorOptions) => Promise<StepEditorResult | null>;
+  /** "Export as HTML" of a scenario (button hidden when missing). */
+  onExportScenario?(tabId: string, scenarioId: string): void;
+  /** "Export as PDF" / "Export as slides" of a scenario (buttons hidden when missing). */
+  onExportScenarioDoc?(tabId: string, scenarioId: string, format: 'pdf' | 'slides'): void;
 }
 
 export interface ScenariosPanel {
@@ -78,14 +92,6 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
-}
-
-function iconButton(className: string, text: string, title: string): HTMLButtonElement {
-  const btn = el('button', `rd-scn-icon ${className}`, text);
-  btn.type = 'button';
-  btn.title = title;
-  btn.setAttribute('aria-label', title);
-  return btn;
 }
 
 /** Short stable hash of a snapshot, so a thumbnail is re-rendered when the step's drawing changes. */
@@ -112,6 +118,7 @@ export function stepThumbnailEntry(step: ScenarioStepData): PaletteEntry {
 export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosPanel {
   const { container, viewer, notify } = options;
   const dialogs = options.dialogs ?? defaultDialogs;
+  const stepEditor = options.stepEditor ?? openStepEditor;
   const thumbnails = options.thumbnails ?? null;
   /** Expanded scenarios, per tab (`<tab id> <scenario id>`). */
   const expanded = new Set<string>();
@@ -120,9 +127,16 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
   let unsubscribe: (() => void) | null = null;
   let viewState: ScenarioViewState | null = viewer.getState();
   let dragging: { scenarioId: string; stepId: string } | null = null;
+  /** Step whose name is edited in its row (focused after "+ Add step"), and steps with their details open. */
+  let renaming: string | null = null;
+  const detailsOpen = new Set<string>();
 
   const root = el('div', 'rd-scn-panel');
   container.replaceChildren(root);
+  const onPanelScroll = (): void => {
+    closeActionMenuWithin(root);
+  };
+  container.addEventListener('scroll', onPanelScroll);
 
   const observer =
     typeof IntersectionObserver === 'function'
@@ -138,6 +152,8 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
         )
       : null;
   const thumbSteps = new WeakMap<HTMLElement, ScenarioStepData>();
+  // Step thumbnails follow the app theme like the canvas: rebuild them when the colour mode changes
+  const stopColorModeWatch = onDrawioColorModeChange(() => render());
 
   function loadThumb(host: HTMLElement): void {
     const step = thumbSteps.get(host);
@@ -200,12 +216,33 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
     if (ok) t.scenarios.remove(scenario.id);
   }
 
-  async function addStep(t: ScenarioTabRef, scenario: ScenarioData): Promise<void> {
-    const details = await dialogs.prompt({
+  /**
+   * "+ Add step": captures the drawing at once as "Step n" and puts the name into edit mode in its row (type to
+   * rename, Enter / Tab keeps it, Esc keeps "Step n"); description, UML and text are optional in the row's details.
+   */
+  function addStep(t: ScenarioTabRef, scenario: ScenarioData): void {
+    if (!t.scenarios.get(scenario.id)) return;
+    let xml: string;
+    try {
+      xml = t.captureDrawing();
+    } catch (error) {
+      notify.error(`Could not capture the drawing: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
+    const step = t.scenarios.addStep(scenario.id, { name: `Step ${scenario.steps.length + 1}`, xml });
+    expanded.add(xkey(t.id, scenario.id));
+    renaming = step.id;
+    render();
+    options.onStepsChanged?.();
+  }
+
+  /** "Add with details…": the step editor dialog (name, description, UML, text), then the capture. */
+  async function addStepWithDetails(t: ScenarioTabRef, scenario: ScenarioData): Promise<void> {
+    const details = await stepEditor({
       heading: 'Add step',
-      hint: `Step ${scenario.steps.length + 1} of "${scenario.name}": a snapshot of the current drawing.`,
+      hint: `Step ${scenario.steps.length + 1} of "${scenario.name}": the current drawing, plus an optional UML diagram and text.`,
       name: `Step ${scenario.steps.length + 1}`,
-      namePlaceholder: 'e.g. Route set',
+      mode: 'add',
       confirmLabel: 'Add step',
     });
     if (!details || !t.scenarios.get(scenario.id)) return;
@@ -216,7 +253,7 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
       notify.error(`Could not capture the drawing: ${error instanceof Error ? error.message : String(error)}`);
       return;
     }
-    t.scenarios.addStep(scenario.id, { name: details.name, description: details.description, xml });
+    t.scenarios.addStep(scenario.id, { name: details.name, description: details.description, xml, uml: details.uml, text: details.text });
     expanded.add(xkey(t.id, scenario.id));
     render();
     options.onStepsChanged?.();
@@ -234,19 +271,38 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
   }
 
   async function editStep(t: ScenarioTabRef, scenario: ScenarioData, index: number, step: ScenarioStepData): Promise<void> {
-    const details = await dialogs.prompt({
+    const details = await stepEditor({
       heading: `Edit step ${index + 1}`,
       name: step.name,
       description: step.description,
-      namePlaceholder: 'e.g. Route set',
+      uml: step.uml,
+      text: step.text,
+      mode: 'edit',
       confirmLabel: 'Save',
     });
     if (!details || !t.scenarios.get(scenario.id)) return;
+    let xml: string | undefined;
+    if (details.captureDrawing) {
+      try {
+        xml = t.captureDrawing();
+      } catch (error) {
+        notify.error(`Could not capture the drawing: ${error instanceof Error ? error.message : String(error)}`);
+        return;
+      }
+    }
     try {
-      t.scenarios.updateStep(scenario.id, step.id, details);
+      t.scenarios.updateStep(scenario.id, step.id, {
+        name: details.name,
+        description: details.description,
+        uml: details.uml,
+        text: details.text,
+        ...(xml !== undefined ? { xml } : {}),
+      });
     } catch {
       // the step was deleted meanwhile
+      return;
     }
+    options.onStepsChanged?.();
   }
 
   async function deleteStep(t: ScenarioTabRef, scenario: ScenarioData, index: number, step: ScenarioStepData): Promise<void> {
@@ -278,6 +334,96 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
 
   // ------------------------------------------------------------------ rendering
 
+  /** Saves step fields from the row (no-op when unchanged; the step may be gone). */
+  function saveStepFields(t: ScenarioTabRef, scenario: ScenarioData, step: ScenarioStepData, fields: { name?: string; description?: string; uml?: string; text?: string }): void {
+    const changed = Object.entries(fields).some(([k, v]) => v !== (step as unknown as Record<string, unknown>)[k]);
+    if (!changed) return;
+    try {
+      t.scenarios.updateStep(scenario.id, step.id, fields);
+      options.onStepsChanged?.();
+    } catch {
+      // deleted meanwhile
+    }
+  }
+
+  /** Keeps clicks / keys / drags inside an inline editor away from the row (present, reorder). */
+  function inlineEditor<T extends HTMLElement>(node: T, item: HTMLElement): T {
+    node.addEventListener('click', (e) => e.stopPropagation());
+    node.addEventListener('dblclick', (e) => e.stopPropagation());
+    node.addEventListener('keydown', (e) => e.stopPropagation());
+    node.addEventListener('focus', () => (item.draggable = false));
+    node.addEventListener('blur', () => (item.draggable = true));
+    return node;
+  }
+
+  /** The step name as an input in its row (after "+ Add step" or a double-click on the name). */
+  function stepNameInput(t: ScenarioTabRef, scenario: ScenarioData, step: ScenarioStepData, index: number, item: HTMLElement): HTMLInputElement {
+    const input = inlineEditor(el('input', 'rd-input rd-scn-step-name-input'), item);
+    input.type = 'text';
+    input.value = step.name;
+    input.maxLength = 200;
+    input.dataset.testid = 'scenario-step-name-input';
+    input.setAttribute('aria-label', `Name of step ${index + 1}`);
+    let done = false;
+    const finish = (save: boolean): void => {
+      if (done) return;
+      done = true;
+      renaming = null;
+      const name = input.value.trim();
+      if (save && name) saveStepFields(t, scenario, step, { name });
+      render();
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        finish(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener('blur', () => finish(true));
+    // focused once it is in the document
+    requestAnimationFrame(() => {
+      if (input.isConnected && !done) {
+        input.focus();
+        input.select();
+      }
+    });
+    return input;
+  }
+
+  /** Optional description, PlantUML and Markdown of a step, edited in its row (saved on change). */
+  function stepDetails(t: ScenarioTabRef, scenario: ScenarioData, step: ScenarioStepData, index: number, item: HTMLElement): HTMLElement {
+    const box = inlineEditor(el('div', 'rd-scn-step-details'), item);
+    box.dataset.testid = 'scenario-step-details';
+    const field = (label: string, node: HTMLInputElement | HTMLTextAreaElement, key: 'description' | 'uml' | 'text'): HTMLElement => {
+      const wrap = el('label', 'rd-scn-step-field');
+      wrap.append(el('span', 'rd-field-label', label), node);
+      node.classList.add('rd-input');
+      node.value = step[key] ?? '';
+      node.name = `step-inline-${key}`;
+      node.addEventListener('change', () => saveStepFields(t, scenario, step, { [key]: node.value }));
+      node.addEventListener('focus', () => (item.draggable = false));
+      node.addEventListener('blur', () => (item.draggable = true));
+      return wrap;
+    };
+    const description = el('input');
+    description.type = 'text';
+    description.placeholder = 'Optional: what happens in this step';
+    const uml = el('textarea');
+    uml.rows = 3;
+    uml.placeholder = 'Optional: a PlantUML sequence diagram';
+    const text = el('textarea');
+    text.rows = 3;
+    text.placeholder = 'Optional: notes in Markdown';
+    const more = el('button', 'rd-tpl-btn rd-tpl-btn-small rd-scn-step-open-editor', 'Edit… (previews, drawing)');
+    more.type = 'button';
+    more.addEventListener('click', () => run(() => editStep(t, scenario, index, step)));
+    box.append(field('Description', description, 'description'), field('PlantUML', uml, 'uml'), field('Text (Markdown)', text, 'text'), more);
+    return box;
+  }
+
   function renderStep(t: ScenarioTabRef, scenario: ScenarioData, step: ScenarioStepData, index: number): HTMLElement {
     const item = el('li', 'rd-scn-step');
     item.dataset.stepId = step.id;
@@ -299,46 +445,56 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
 
     const text = el('div', 'rd-scn-step-text');
     const title = el('div', 'rd-scn-step-title');
-    title.append(el('span', 'rd-scn-step-num', `${index + 1}.`), el('span', 'rd-scn-step-name', step.name));
+    title.append(el('span', 'rd-scn-step-num', `${index + 1}.`));
+    if (renaming === step.id) {
+      title.append(stepNameInput(t, scenario, step, index, item));
+    } else {
+      const stepName = el('span', 'rd-scn-step-name', step.name);
+      stepName.title = `${step.name} (double-click to rename)`;
+      stepName.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        renaming = step.id;
+        render();
+      });
+      title.append(stepName);
+    }
+    const detailsToggle = el('button', 'rd-scn-step-details-toggle', detailsOpen.has(step.id) ? '▾' : '▸');
+    detailsToggle.type = 'button';
+    detailsToggle.title = 'Description, UML and text of this step (optional)';
+    detailsToggle.setAttribute('aria-label', `Details of step ${index + 1}`);
+    detailsToggle.setAttribute('aria-expanded', String(detailsOpen.has(step.id)));
+    detailsToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (detailsOpen.has(step.id)) detailsOpen.delete(step.id);
+      else detailsOpen.add(step.id);
+      render();
+    });
+    title.append(detailsToggle);
     text.appendChild(title);
-    if (step.description) text.appendChild(el('div', 'rd-scn-step-desc', step.description));
+    if (step.description && !detailsOpen.has(step.id)) text.appendChild(el('div', 'rd-scn-step-desc', step.description));
+    if (step.uml || step.text) {
+      const badges = el('div', 'rd-scn-step-badges');
+      if (step.uml) badges.appendChild(el('span', 'rd-scn-badge-small rd-scn-badge-uml', 'UML'));
+      if (step.text) badges.appendChild(el('span', 'rd-scn-badge-small rd-scn-badge-text', 'Text'));
+      text.appendChild(badges);
+    }
 
     const actions = el('div', 'rd-scn-step-actions');
-    const up = iconButton('rd-scn-step-up', '↑', 'Move step up');
-    up.disabled = index === 0;
-    const down = iconButton('rd-scn-step-down', '↓', 'Move step down');
-    down.disabled = index === scenario.steps.length - 1;
-    const update = iconButton('rd-scn-step-update', '⟳', 'Update step from the current drawing');
-    const edit = iconButton('rd-scn-step-edit', '✎', 'Rename / edit description');
-    const dup = iconButton('rd-scn-step-duplicate', '⧉', 'Duplicate step');
-    const del = iconButton('rd-scn-step-delete rd-scn-danger', '×', 'Delete step');
-    actions.append(up, down, update, edit, dup, del);
+    actions.appendChild(
+      actionMenu({ label: `Step ${index + 1} actions` }, [
+        { className: 'rd-scn-step-edit', label: 'Edit…', title: 'Edit step: name, drawing, UML, text', run: () => run(() => editStep(t, scenario, index, step)) },
+        { className: 'rd-scn-step-update', label: 'Update from drawing', title: 'Replace the snapshot with the current drawing', run: () => run(() => updateStepDrawing(t, scenario, index, step)) },
+        { className: 'rd-scn-step-duplicate', label: 'Duplicate', run: () => t.scenarios.duplicateStep(scenario.id, step.id) },
+        { className: 'rd-scn-step-up', label: 'Move up', disabled: index === 0, run: () => t.scenarios.moveStep(scenario.id, step.id, index - 1) },
+        { className: 'rd-scn-step-down', label: 'Move down', disabled: index === scenario.steps.length - 1, run: () => t.scenarios.moveStep(scenario.id, step.id, index + 1) },
+        { className: 'rd-scn-step-delete', label: 'Delete…', danger: true, run: () => run(() => deleteStep(t, scenario, index, step)) },
+      ]),
+    );
+    actions.addEventListener('click', (e) => e.stopPropagation());
+    actions.addEventListener('keydown', (e) => e.stopPropagation());
     item.append(thumb, text, actions);
+    if (detailsOpen.has(step.id)) item.append(stepDetails(t, scenario, step, index, item));
 
-    up.addEventListener('click', (e) => {
-      e.stopPropagation();
-      t.scenarios.moveStep(scenario.id, step.id, index - 1);
-    });
-    down.addEventListener('click', (e) => {
-      e.stopPropagation();
-      t.scenarios.moveStep(scenario.id, step.id, index + 1);
-    });
-    update.addEventListener('click', (e) => {
-      e.stopPropagation();
-      run(() => updateStepDrawing(t, scenario, index, step));
-    });
-    edit.addEventListener('click', (e) => {
-      e.stopPropagation();
-      run(() => editStep(t, scenario, index, step));
-    });
-    dup.addEventListener('click', (e) => {
-      e.stopPropagation();
-      t.scenarios.duplicateStep(scenario.id, step.id);
-    });
-    del.addEventListener('click', (e) => {
-      e.stopPropagation();
-      run(() => deleteStep(t, scenario, index, step));
-    });
     item.addEventListener('click', () => present(t, scenario, index));
     item.addEventListener('keydown', (e) => {
       if (e.target !== item || (e.key !== 'Enter' && e.key !== ' ')) return;
@@ -402,17 +558,56 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
     toggle.setAttribute('aria-label', `${isOpen ? 'Collapse' : 'Expand'} ${scenario.name}`);
     const label = el('div', 'rd-scn-label');
     const name = el('span', 'rd-scn-name', scenario.name);
+    name.title = scenario.name;
     const n = scenario.steps.length;
     const count = el('span', 'rd-scn-count', `${n} step${n === 1 ? '' : 's'}`);
     label.append(name, count);
     if (scenario.description) label.appendChild(el('div', 'rd-scn-desc', scenario.description));
     const actions = el('div', 'rd-scn-actions');
-    const play = iconButton('rd-scn-play', '▷', 'Present from step 1');
+    const play = el('button', 'rd-scn-play', '▶ Present');
+    play.type = 'button';
+    play.title = n === 0 ? 'Add a step first' : 'Present from step 1';
     play.disabled = n === 0;
-    const edit = iconButton('rd-scn-edit', '✎', 'Rename / edit description');
-    const dup = iconButton('rd-scn-duplicate', '⧉', 'Duplicate scenario');
-    const del = iconButton('rd-scn-delete rd-scn-danger', '×', 'Delete scenario');
-    actions.append(play, edit, dup, del);
+    const menuActions: MenuAction[] = [
+      { className: 'rd-scn-edit', label: 'Edit…', title: 'Rename / edit description', run: () => run(() => editScenario(t, scenario)) },
+      {
+        className: 'rd-scn-duplicate',
+        label: 'Duplicate',
+        run: () => {
+          const copy = t.scenarios.duplicate(scenario.id);
+          expanded.add(xkey(t.id, copy.id));
+          render();
+        },
+      },
+    ];
+    if (options.onExportScenario) {
+      menuActions.push({ className: 'rd-scn-export', label: 'Export HTML', title: 'Export scenario as HTML (drawings, UML, text)', disabled: n === 0, run: () => options.onExportScenario?.(t.id, scenario.id) });
+    }
+    if (options.onExportScenarioDoc) {
+      menuActions.push(
+        { className: 'rd-scn-export-pdf', label: 'Export PDF', title: 'Title page, one or more pages per step', disabled: n === 0, run: () => options.onExportScenarioDoc?.(t.id, scenario.id, 'pdf') },
+        { className: 'rd-scn-export-slides', label: 'Export Slides', title: 'HTML slideshow, one step per slide', disabled: n === 0, run: () => options.onExportScenarioDoc?.(t.id, scenario.id, 'slides') },
+      );
+    }
+    menuActions.push({ className: 'rd-scn-delete', label: 'Delete…', danger: true, run: () => run(() => deleteScenario(t, scenario)) });
+    actions.appendChild(play);
+    if (options.onExportScenario || options.onExportScenarioDoc) {
+      actions.appendChild(
+        exportMenu(
+          scenario.name,
+          n,
+          (format) => {
+            if (format === 'html') options.onExportScenario?.(t.id, scenario.id);
+            else options.onExportScenarioDoc?.(t.id, scenario.id, format);
+          },
+          {
+            className: 'rd-scn-export-row',
+            formats: [...(options.onExportScenarioDoc ? (['pdf', 'slides'] as const) : []), ...(options.onExportScenario ? (['html'] as const) : [])],
+          }
+        )
+      );
+    }
+    actions.appendChild(actionMenu({ label: `${scenario.name}: more actions` }, menuActions));
     head.append(toggle, label, actions);
     item.appendChild(head);
 
@@ -424,13 +619,6 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
     toggle.addEventListener('click', flip);
     label.addEventListener('click', flip);
     play.addEventListener('click', () => present(t, scenario, 0));
-    edit.addEventListener('click', () => run(() => editScenario(t, scenario)));
-    dup.addEventListener('click', () => {
-      const copy = t.scenarios.duplicate(scenario.id);
-      expanded.add(xkey(t.id, copy.id));
-      render();
-    });
-    del.addEventListener('click', () => run(() => deleteScenario(t, scenario)));
 
     if (isOpen) {
       const body = el('div', 'rd-scn-body');
@@ -441,17 +629,26 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
         scenario.steps.forEach((step, index) => list.appendChild(renderStep(t, scenario, step, index)));
         body.appendChild(list);
       }
+      // order hint: the step is a snapshot, so the drawing and the object states come first
+      body.appendChild(el('p', 'rd-scn-add-hint', 'Set up the drawing and the object states first (Railway > Object State), then "+ Add step" captures them.'));
+      const addRow = el('div', 'rd-scn-add-row');
       const add = el('button', 'rd-tpl-btn rd-tpl-btn-small rd-scn-add-step', '+ Add step');
       add.type = 'button';
-      add.title = 'Add the current drawing as the next step';
+      add.title = 'Capture the current drawing now as the next step (name it in the list)';
       add.addEventListener('click', () => run(() => addStep(t, scenario)));
-      body.appendChild(add);
+      const addDetails = el('button', 'rd-tpl-btn rd-tpl-btn-small rd-scn-add-step-details', 'Add with details…');
+      addDetails.type = 'button';
+      addDetails.title = 'Open the step editor (name, description, PlantUML, Markdown with previews), then capture the drawing';
+      addDetails.addEventListener('click', () => run(() => addStepWithDetails(t, scenario)));
+      addRow.append(add, addDetails);
+      body.appendChild(addRow);
       item.appendChild(body);
     }
     return item;
   }
 
   function render(): void {
+    closeActionMenuWithin(root);
     const t = tab();
     follow(t?.scenarios ?? null);
     const scrollTop = container.scrollTop;
@@ -517,6 +714,9 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
       }
     },
     destroy() {
+      closeActionMenu();
+      container.removeEventListener('scroll', onPanelScroll);
+      stopColorModeWatch();
       unsubscribe?.();
       unsubscribe = null;
       observer?.disconnect();
@@ -525,36 +725,48 @@ export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosP
   };
 }
 
+/** Views of the right panel (one switch button each, `data-right-panel`). */
+export type RightPanelView = 'properties' | 'data' | 'checks' | 'scenarios' | 'ai';
+
+/** Bus event (core/event-bus.ts) whenever the right panel shows a view (`{ view }`). */
+export const RIGHT_PANEL_EVENT = 'right-panel-view' as const;
+
 /**
- * The "Properties | Scenarios" switch at the top of the right panel. Properties is the default;
- * returns a function that selects a view.
+ * The "Properties | Data | Checks | Scenarios" switch at the top of the right panel. Each button's
+ * `aria-controls` names the panel it shows; Properties is the default. Returns a function that
+ * selects a view; every change is also announced as a `right-panel-view` window event.
  */
-export function installRightPanelSwitch(onShow?: (view: 'properties' | 'scenarios') => void): (view: 'properties' | 'scenarios') => void {
+export function installRightPanelSwitch(onShow?: (view: RightPanelView) => void): (view: RightPanelView) => void {
   const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('.right-panel-switch-btn[data-right-panel]'));
-  const properties = document.getElementById('property-content');
-  const scenarios = document.getElementById('scenarios-panel');
-  const select = (view: 'properties' | 'scenarios'): void => {
+  const viewOf = (btn: HTMLButtonElement): RightPanelView => (btn.dataset.rightPanel ?? 'properties') as RightPanelView;
+  const panelOf = (btn: HTMLButtonElement): HTMLElement | null => {
+    const id = btn.getAttribute('aria-controls');
+    return id ? document.getElementById(id) : null;
+  };
+  const select = (view: RightPanelView): void => {
+    if (!buttons.some((b) => viewOf(b) === view)) view = 'properties';
     for (const btn of buttons) {
-      const active = btn.dataset.rightPanel === view;
+      const active = viewOf(btn) === view;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', String(active));
       btn.tabIndex = active ? 0 : -1;
+      const panel = panelOf(btn);
+      if (panel) panel.hidden = !active;
     }
-    if (properties) properties.hidden = view !== 'properties';
-    if (scenarios) scenarios.hidden = view !== 'scenarios';
     onShow?.(view);
+    emit(RIGHT_PANEL_EVENT, { view });
   };
-  for (const btn of buttons) {
-    btn.addEventListener('click', () => select(btn.dataset.rightPanel === 'scenarios' ? 'scenarios' : 'properties'));
+  buttons.forEach((btn, i) => {
+    btn.addEventListener('click', () => select(viewOf(btn)));
     btn.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault();
       e.stopPropagation();
-      const next = btn.dataset.rightPanel === 'scenarios' ? 'properties' : 'scenarios';
-      select(next);
-      buttons.find((b) => b.dataset.rightPanel === next)?.focus();
+      const next = buttons[(i + (e.key === 'ArrowRight' ? 1 : buttons.length - 1)) % buttons.length];
+      select(viewOf(next));
+      next.focus();
     });
-  }
+  });
   select('properties');
   return select;
 }

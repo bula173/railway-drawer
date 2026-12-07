@@ -1,14 +1,8 @@
 import { xmlUtils } from '@maxgraph/core';
 import { buildMxfile, emptyDrawioModelXml, generatePageId, sanitizeXmlText } from './drawio-xml';
-import { ScenarioSet } from '../scenarios/scenario-model';
-import type { ScenarioData } from '../scenarios/scenario-model';
-import {
-  assembleScenarios,
-  buildScenarioPages,
-  isScenarioStepPage,
-  scenarioIndexAttributes,
-} from '../scenarios/scenario-format';
-import type { ScenarioStepPage } from '../scenarios/scenario-format';
+import { InflateLimitError, MAX_INFLATED_BYTES, NoCompressionStreamError, inflateRawBytes } from './deflate-stream';
+import { projectSections, type ClaimedPage } from './project-sections';
+import { logger } from '../drawio/logger';
 
 export interface ProjectMetadata {
   name: string;
@@ -36,8 +30,8 @@ export interface ParsedProject {
   extraPageNames: string[];
   /** Id of the loaded page's <diagram>, reused when saving; null when it had none. */
   pageId: string | null;
-  /** Scenarios rebuilt from the step pages and the main page's index (see scenario-format.ts). */
-  scenarios: ScenarioData[];
+  // Feature sections add their parsed values here (project-sections.ts, declaration merging):
+  // `scenarios` (scenarios/project-section.ts), `railwayScript` (railway-script/project-section.ts)
 }
 
 export class ProjectService {
@@ -45,8 +39,12 @@ export class ProjectService {
   private extraPages: string[] = [];
   /** Id of the shown page's <diagram>; kept between saves so files diff cleanly. */
   private pageId: string | null = null;
-  /** Scenarios of this diagram; written as one page per step after the shown page. */
-  readonly scenarios = new ScenarioSet();
+  /**
+   * State of the registered feature sections (project-sections.ts), by key: the scenarios (one
+   * page per step after the shown page) and the Railway Script (an attribute of the shown page).
+   * The features add typed accessors (`scenarios`, `railwayScript`).
+   */
+  private readonly sectionStates = new Map<string, unknown>(projectSections().map((s) => [s.key, s.create()]));
 
   private projectMetadata: ProjectMetadata = {
     name: 'Untitled Diagram',
@@ -54,6 +52,17 @@ export class ProjectService {
     createdAt: new Date().toISOString(),
     modifiedAt: new Date().toISOString(),
   };
+
+  /** The `<diagram>` attributes the sections write on the main page (scenario index, Railway Script, title block). */
+  mainPageAttributes(): Record<string, string> {
+    return Object.assign({}, ...projectSections().map((s) => s.mainPageAttributes(this.sectionStates.get(s.key)))) as Record<string, string>;
+  }
+
+  /** The state of the registered section `key` (project-sections.ts). */
+  section<T>(key: string): T {
+    if (!this.sectionStates.has(key)) throw new Error(`Project section "${key}" is not registered`);
+    return this.sectionStates.get(key) as T;
+  }
 
   setProjectName(name: string): void {
     this.projectMetadata.name = name;
@@ -71,12 +80,25 @@ export class ProjectService {
   /**
    * Wraps the model XML of the shown page (a draw.io `<mxGraphModel>`, optionally followed by
    * comments such as the PlantUML metadata) into a native draw.io `<mxfile>`. The scenario step
-   * pages follow it, then the preserved pages of the opened file (`extraPages`), unchanged.
+   * pages follow it, then the preserved pages of the opened file (`extraPages`, or the given ones:
+   * DiagramDocument passes them with the page it shows written in place), unchanged.
    */
-  generateProjectXml(graphXml: string): string {
+  /**
+   * What the registered sections write into a file: the main page's `<diagram>` attributes and the
+   * pages after it (serialised `<diagram>` elements; `usedIds` are taken page ids). Also used by the
+   * share link, which writes every tab as one page with its sections.
+   */
+  sectionContent(usedIds: Set<string> = new Set()): { attributes: Record<string, string>; pages: string[] } {
+    const sections = projectSections();
+    const pages = sections.flatMap((s) => s.pages?.(this.sectionStates.get(s.key), usedIds) ?? []);
+    const attributes = Object.assign({}, ...sections.map((s) => s.mainPageAttributes(this.sectionStates.get(s.key)))) as Record<string, string>;
+    return { attributes, pages };
+  }
+
+  generateProjectXml(graphXml: string, extraPages: readonly string[] = this.extraPages): string {
     // The shown page's id must not collide with the ids of the preserved pages
     const usedIds = new Set<string>();
-    for (const pageXml of this.extraPages) {
+    for (const pageXml of extraPages) {
       const id = new DOMParser().parseFromString(pageXml, 'text/xml').documentElement?.getAttribute('id');
       if (id) usedIds.add(id);
     }
@@ -86,8 +108,7 @@ export class ProjectService {
       } while (usedIds.has(this.pageId));
     }
     usedIds.add(this.pageId);
-    const scenarios = this.scenarios.list();
-    const scenarioPages = buildScenarioPages(scenarios, usedIds);
+    const { attributes, pages: sectionPages } = this.sectionContent(usedIds);
 
     let model: Element | null = null;
     const comments: string[] = [];
@@ -107,8 +128,8 @@ export class ProjectService {
     }
 
     return buildMxfile(
-      [{ id: this.pageId, name: this.projectMetadata.name, model, comments, attributes: scenarioIndexAttributes(scenarios) }],
-      [...scenarioPages, ...this.extraPages],
+      [{ id: this.pageId, name: this.projectMetadata.name, model, comments, attributes }],
+      [...sectionPages, ...extraPages],
       {
         host: PROJECT_HOST,
         modified: this.projectMetadata.modifiedAt,
@@ -144,34 +165,38 @@ export class ProjectService {
     const extraPages: string[] = [];
     const extraPageNames: string[] = [];
     let pageId: string | null = null;
-    let scenarios: ScenarioData[] = [];
+    const sections = projectSections();
+    // Section values; null: not an mxfile (each section's empty value)
+    let mainPage: Element | undefined;
+    let claimed: Map<string, ClaimedPage[]> | null = null;
 
     // Handle mxfile format (standard draw.io)
     if (rootEl.nodeName === 'mxfile') {
       // Pages are the direct <diagram> children of <mxfile>
       const pages = Array.from(rootEl.children).filter((el) => el.nodeName === 'diagram');
       const diagramEl = pages[0];
-      const stepPages: ScenarioStepPage[] = [];
+      mainPage = diagramEl;
+      claimed = new Map(sections.map((s) => [s.key, []]));
       for (const [index, page] of pages.slice(1).entries()) {
-        // Scenario steps become scenarios again; a step page that cannot be read stays a kept page
-        if (isScenarioStepPage(page)) {
+        // Pages of a section (scenario steps) go back to it; one that cannot be read stays a kept page
+        const owner = sections.find((s) => s.claimsPage?.(page));
+        if (owner) {
           try {
-            const stepXml = await this.extractDiagramModelXml(page);
-            if (stepXml !== null) {
-              ProjectService.validateGraphModelXml(stepXml);
-              if (!/^\s*<mxGraphModel[\s>/]/.test(stepXml)) throw new Error('not a draw.io model');
-              stepPages.push({ page, xml: stepXml });
+            const pageXml = await this.extractDiagramModelXml(page);
+            if (pageXml !== null) {
+              ProjectService.validateGraphModelXml(pageXml);
+              if (!/^\s*<mxGraphModel[\s>/]/.test(pageXml)) throw new Error('not a draw.io model');
+              claimed.get(owner.key)!.push({ page, xml: pageXml });
               continue;
             }
           } catch (error) {
-            console.warn('[Project] Keeping an unreadable scenario step page as a page:', page.getAttribute('name'), error);
+            console.warn(`[Project] Keeping an unreadable ${owner.key} page as a page:`, page.getAttribute('name'), error);
           }
         }
         // getXml: newlines in attribute values (multi-line labels) must stay escaped
         extraPages.push(xmlUtils.getXml(page));
         extraPageNames.push(page.getAttribute('name') || `Page ${index + 2}`);
       }
-      scenarios = assembleScenarios(diagramEl, stepPages);
       const isOwnFile = rootEl.getAttribute('host') === PROJECT_HOST;
       metadata = {
         name: diagramEl?.getAttribute('name') || 'Untitled Diagram',
@@ -213,7 +238,9 @@ export class ProjectService {
     }
     ProjectService.validateGraphModelXml(graphXml);
 
-    return { metadata, graphXml, extraPages, extraPageNames, pageId, scenarios };
+    const parsed: Record<string, unknown> = { metadata, graphXml, extraPages, extraPageNames, pageId };
+    for (const s of sections) parsed[s.key] = claimed ? s.parse(mainPage, claimed.get(s.key) ?? []) : s.empty();
+    return parsed as unknown as ParsedProject;
   }
 
   /**
@@ -234,7 +261,7 @@ export class ProjectService {
    * Returns the model XML of one <diagram> page: the uncompressed model element (plus any
    * comments stored next to it, e.g. PlantUML metadata), or the decompressed text content.
    */
-  private async extractDiagramModelXml(diagramEl: Element): Promise<string | null> {
+  async extractDiagramModelXml(diagramEl: Element): Promise<string | null> {
     const graphModel =
       diagramEl.getElementsByTagName('mxGraphModel')[0] ??
       diagramEl.getElementsByTagName('GraphDataModel')[0];
@@ -261,7 +288,7 @@ export class ProjectService {
    * Largest inflated size (bytes) of one compressed page. Real pages, even with embedded
    * images, stay far below it; a crafted "deflate bomb" would otherwise exhaust memory.
    */
-  static maxInflatedBytes = 100 * 1024 * 1024;
+  static maxInflatedBytes = MAX_INFLATED_BYTES;
 
   /**
    * Decodes draw.io's compressed page format: base64 -> raw deflate -> URI-encoded XML.
@@ -274,51 +301,18 @@ export class ProjectService {
       throw new Error('The diagram data is neither XML nor compressed draw.io data');
     }
 
-    if (typeof DecompressionStream === 'undefined') {
-      throw new Error(
-        'This browser cannot open compressed draw.io files. In draw.io, turn off File > Properties > Compressed and save again.'
-      );
-    }
-
     const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-    const stream = new DecompressionStream('deflate-raw');
-    const writer = stream.writable.getWriter();
-    const reader = stream.readable.getReader();
-
-    const write = (async () => {
-      await writer.write(bytes);
-      await writer.close();
-    })();
     const limit = ProjectService.maxInflatedBytes;
-    let tooLarge = false;
-    const read = (async () => {
-      const chunks: Uint8Array[] = [];
-      let total = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        total += value.length;
-        if (total > limit) {
-          tooLarge = true;
-          await reader.cancel();
-          throw new Error('too large');
-        }
-      }
-      const out = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of chunks) {
-        out.set(chunk, offset);
-        offset += chunk.length;
-      }
-      return new TextDecoder().decode(out);
-    })();
-
     let inflated: string;
     try {
-      [, inflated] = await Promise.all([write, read]);
-    } catch {
-      if (tooLarge) {
+      inflated = new TextDecoder().decode(await inflateRawBytes(bytes, limit));
+    } catch (error) {
+      if (error instanceof NoCompressionStreamError) {
+        throw new Error(
+          'This browser cannot open compressed draw.io files. In draw.io, turn off File > Properties > Compressed and save again.'
+        );
+      }
+      if (error instanceof InflateLimitError) {
         throw new Error(
           `The compressed page is too large to open (over ${Math.round(limit / (1024 * 1024))} MB uncompressed)`
         );
@@ -345,7 +339,7 @@ export class ProjectService {
       link.click();
       document.body.removeChild(link);
       setTimeout(() => URL.revokeObjectURL(url), 100);
-      console.log('[Project] Exported to file:', filename);
+      logger.debug('Project', 'Exported to file:', filename);
     } catch (error) {
       console.error('[Project] Export failed:', error);
       throw error;

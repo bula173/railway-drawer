@@ -1,28 +1,21 @@
 /**
  * @file templates.spec.ts
- * @brief Templates in the legacy editor: the ERTMS palette shows only the simple elements, the
- *        Templates tab lists the 22 built-in ERTMS templates, and user templates are saved
+ * @brief Templates in the main editor: the ERTMS palette shows only the simple elements, the
+ *        Templates tab lists the 19 built-in ERTMS templates, and user templates are saved
  *        ("Save as Template…"), survive a reload, insert, rename and delete.
  *
  * Runs on any port (no draw.io server is involved). The diagram is checked through the 5 s
- * autosave into localStorage `railway-drawer-cache`.
+ * autosave into localStorage (tests/e2e/autosave-cache.ts).
  */
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { autosavedXml, clearAutosave } from './autosave-cache';
+import { leftTabLabels, openLeftTab } from './menu-helpers';
 
 const TEMPLATES_KEY = 'railway-drawer-templates';
 
 function cachedXml(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    try {
-      const cache = JSON.parse(localStorage.getItem('railway-drawer-cache') ?? 'null') as {
-        data?: { tabs?: Array<{ graphXml?: string }> };
-      } | null;
-      return (cache?.data?.tabs ?? []).map((t) => t.graphXml ?? '').join('\n');
-    } catch {
-      return '';
-    }
-  });
+  return autosavedXml(page);
 }
 
 function count(text: string, needle: string): number {
@@ -45,12 +38,11 @@ async function freshApp(page: Page): Promise<void> {
   await page.goto('/');
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await expect(page.locator('body')).toHaveAttribute('data-editor', 'legacy');
   await expect(page.locator('#tabs-container .tab-button.active')).toHaveCount(1);
 }
 
 test.describe('templates', () => {
-  test('ERTMS palette shows the elements, the Templates tab the 22 ERTMS templates', async ({ page }) => {
+  test('ERTMS palette shows the elements, the Templates tab the 19 ERTMS templates', async ({ page }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
     await freshApp(page);
@@ -59,9 +51,8 @@ test.describe('templates', () => {
     await expect(ertms.locator('.rd-dp-item')).toHaveCount(18);
     await expect(ertms.locator('.rd-dp-item[title="Signal Left 3"]')).toHaveCount(1);
 
-    // tab bar: no label is cut (the tabs wrap when the panel is narrow), also with the ERTMS tab
-    const tabs = page.locator('.left-panel-tab-btn:visible');
-    await expect(tabs).toHaveText(['Shapes', 'Templates', 'Layers', /PlantUML/]);
+    // tab bar: one row, no label is cut (the tabs that do not fit are in the » menu), also with the ERTMS tab
+    expect(await leftTabLabels(page)).toEqual(['Shapes', 'Templates', 'Layers', 'PlantUML', 'Railway Script']);
     const clippedTabs = (): Promise<number> =>
       page.locator('.left-panel-tab-btn:visible').evaluateAll((btns) => {
         const bar = btns[0].parentElement!.getBoundingClientRect();
@@ -73,17 +64,18 @@ test.describe('templates', () => {
     expect(await clippedTabs()).toBe(0);
     await page.locator('.menu-item[data-menu="view"]').click();
     await page.locator('[data-action="toggleErtmsTab"]').click();
-    await expect(tabs).toHaveText(['Shapes', 'ERTMS×', 'Templates', 'Layers', /PlantUML/]);
+    expect(await leftTabLabels(page)).toEqual(['Shapes', 'ERTMS', 'Templates', 'Layers', 'PlantUML', 'Railway Script']);
+    await expect(page.locator('.left-panel-tab-btn[data-tab="ertms"]')).toBeVisible();
     expect(await clippedTabs()).toBe(0);
     await page.locator('#ertms-panel section[data-palette-id="ertms"] .rd-dp-item').first().waitFor();
     await expect(page.locator('#ertms-panel section[data-palette-id="ertms"] .rd-dp-item')).toHaveCount(18);
 
-    await page.locator('.left-panel-tab-btn', { hasText: 'Templates' }).click();
+    await openLeftTab(page, 'templates');
     const panel = page.locator('#templates-panel');
     await expect(panel).toBeVisible();
     const builtin = panel.locator('[data-section="builtin"] .rd-tpl-tile');
-    await expect(builtin).toHaveCount(22);
-    await expect(builtin.first().locator('.rd-tpl-name')).toHaveText('ERTMS scenario 1');
+    await expect(builtin).toHaveCount(19);
+    await expect(builtin.first().locator('.rd-tpl-name')).toHaveText('Section timer (L1)');
     await expect(builtin.first().locator('.rd-tpl-desc')).not.toBeEmpty();
     await expect(panel.locator('[data-section="builtin"] .rd-tpl-thumb-ready').first()).toBeVisible();
     await expect(panel.locator('[data-section="user"] .rd-tpl-empty')).toContainText('Select shapes and use Save as template');
@@ -92,7 +84,7 @@ test.describe('templates', () => {
     await panel.locator('.rd-tpl-search').fill('entrance route');
     await expect(builtin).toHaveCount(1);
     await panel.locator('.rd-tpl-search').fill('');
-    await expect(builtin).toHaveCount(22);
+    await expect(builtin).toHaveCount(19);
 
     // insert into the diagram (an HTML label of scenario 1)
     await builtin.first().click();
@@ -102,7 +94,7 @@ test.describe('templates', () => {
     // open as a new diagram tab named after the template
     await builtin.nth(1).click();
     await page.locator('.rd-tpl-popover [data-action="open"]').click();
-    await expect(page.locator('#tabs-container .tab-button.active')).toContainText('ERTMS scenario 2');
+    await expect(page.locator('#tabs-container .tab-button.active')).toContainText('MA length and speed');
     await expect(page.locator('#tabs-container .tab-button')).toHaveCount(2);
 
     // drag a tile onto the canvas
@@ -118,7 +110,7 @@ test.describe('templates', () => {
     await freshApp(page);
 
     // a selection: the inserted Hexagon (palette inserts select the new cells)
-    await page.locator('#drawio-palette-container section[data-palette-id="general"] .rd-dp-item[title="Hexagon"]').click();
+    await page.locator('#drawio-palette-container section[data-palette-id="general"] .rd-dp-item[title="Hexagon"]').click({ modifiers: ['Alt'] });
     await waitForCachedCount(page, 'shape=hexagon', 1);
 
     // the canvas context menu offers it too
@@ -127,7 +119,7 @@ test.describe('templates', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('#context-menu')).toBeHidden();
     // the right-click on the empty canvas cleared the selection: select the hexagon again
-    await page.locator('#drawio-palette-container section[data-palette-id="general"] .rd-dp-item[title="Hexagon"]').click();
+    await page.locator('#drawio-palette-container section[data-palette-id="general"] .rd-dp-item[title="Hexagon"]').click({ modifiers: ['Alt'] });
     await waitForCachedCount(page, 'shape=hexagon', 2);
 
     await page.locator('.menu-item[data-menu="file"]').click();
@@ -153,14 +145,14 @@ test.describe('templates', () => {
     // survives a reload
     await page.reload();
     await expect(page.locator('#tabs-container .tab-button.active')).toHaveCount(1);
-    await page.locator('.left-panel-tab-btn', { hasText: 'Templates' }).click();
+    await openLeftTab(page, 'templates');
     const user = page.locator('#templates-panel [data-section="user"] .rd-tpl-tile');
     await expect(user).toHaveCount(1);
     await expect(user.locator('.rd-tpl-name')).toHaveText('My hexagon');
     await expect(user.locator('.rd-tpl-desc')).toHaveText('one shape');
 
     // insert it
-    await page.evaluate(() => localStorage.removeItem('railway-drawer-cache'));
+    await clearAutosave(page);
     await user.click();
     await page.locator('.rd-tpl-popover [data-action="insert"]').click();
     await waitForCachedCount(page, 'shape=hexagon', 3);

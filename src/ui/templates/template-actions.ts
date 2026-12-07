@@ -3,7 +3,11 @@
  * @brief What a template tile does: insert into the current diagram, open as a new diagram tab,
  *        and the "Save as template…" flow.
  */
+import { zoomRailwayDrawing } from '../railway-zoom';
 import type { Cell, Graph } from '@maxgraph/core';
+import type { KindId } from '../../railway/catalogue';
+import { prepareClonedCells } from '../../railway/clone';
+import { withSnapSuspended } from '../../railway/snap';
 import { getDrawioPaletteEngine } from '../drawio-palette/drawio-palette-view';
 import { insertEntry, wrapModelXml } from '../drawio-palette/entry-cells';
 import { promptTemplateDetails } from './template-dialogs';
@@ -21,11 +25,23 @@ export interface TemplateNotifier {
 
 /**
  * Inserts the template's cells centred on `at` (graph coordinates; default the view centre) as
- * one undoable edit, with their draw.io styles verbatim; selects and returns them.
+ * one undoable edit, with their draw.io styles verbatim; selects and returns them. Railway IDs
+ * that are taken in the diagram are renumbered (references follow), and snap to track does not
+ * move the template's symbols (they are drawn exactly). `onRenamed` receives the renamed IDs per kind
+ * (old upper-case ID -> new ID).
  */
-export function insertTemplate(graph: Graph, template: DiagramTemplate, at?: { x: number; y: number }): Cell[] {
+export function insertTemplate(
+  graph: Graph,
+  template: DiagramTemplate,
+  at?: { x: number; y: number },
+  onRenamed?: (renamed: Map<KindId, Map<string, string>>) => void
+): Cell[] {
   const entry = templateToPaletteEntry(template);
-  const inserted = insertEntry(graph, entry, at);
+  const inserted = withSnapSuspended(() =>
+    insertEntry(graph, entry, at, (cells) => {
+      const renamed = prepareClonedCells(graph.getDataModel(), cells);
+      onRenamed?.(renamed);
+    }));
   if (inserted.length > 0) {
     // Named stencils not loaded yet (the autoload also does this for tab graphs)
     getDrawioPaletteEngine()
@@ -38,7 +54,7 @@ export function insertTemplate(graph: Graph, template: DiagramTemplate, at?: { x
 
 /** The part of TabManager that "Open as new diagram" needs. */
 export interface TemplateTabHost {
-  createTab(name: string): { id: string; saveLoadController: { load(xml: string): void } };
+  createTab(name: string): { id: string; document: { load(xml: string): void; setProjectName?(name: string): void } };
   switchTab(tabId: string): void;
   closeTab(tabId: string): void;
 }
@@ -47,12 +63,17 @@ export interface TemplateTabHost {
 export function openTemplateAsNewDiagram(host: TemplateTabHost, template: DiagramTemplate): string {
   const tab = host.createTab(template.name);
   try {
-    tab.saveLoadController.load(wrapModelXml(template.xml));
+    tab.document.load(wrapModelXml(template.xml));
   } catch (err) {
     host.closeTab(tab.id);
     throw err;
   }
+  // The tab's project is named after the template too: top-bar title, Save/Export file names
+  tab.document.setProjectName?.(template.name);
   host.switchTab(tab.id);
+  // railway symbols are small: open zoomed in (150-200 %, src/ui/railway-zoom.ts)
+  const graph = (tab as { graph?: Graph }).graph;
+  if (graph) zoomRailwayDrawing(graph);
   return tab.id;
 }
 

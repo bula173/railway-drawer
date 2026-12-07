@@ -1,6 +1,23 @@
+import type { Cell, Graph, GraphDataModel } from '@maxgraph/core';
+
+/**
+ * A step run on the pasted clones inside the paste edit, before they are imported. The railway
+ * feature registers its renumbering (railway/clone.ts: unique railway IDs, copies lose route /
+ * railML ids), so this document-layer service never imports a feature.
+ */
+export type PasteHook = (model: GraphDataModel, cells: Cell[]) => void;
+
+const PASTE_HOOKS = new Set<PasteHook>();
+
+/** Adds a paste hook (idempotent per function); returns its removal. */
+export function registerPasteHook(hook: PasteHook): () => void {
+  PASTE_HOOKS.add(hook);
+  return () => PASTE_HOOKS.delete(hook);
+}
+
 export class ClipboardService {
   private static instance: ClipboardService;
-  private clipboard: any[] = [];
+  private clipboard: Cell[] = [];
   private listeners: Array<(hasContent: boolean) => void> = [];
 
   private constructor() {}
@@ -12,37 +29,36 @@ export class ClipboardService {
     return ClipboardService.instance;
   }
 
-  copy(cells: any[], graph: any): boolean {
+  copy(cells: Cell[], graph: Graph): boolean {
     if (cells.length === 0) return false;
     this.clipboard = graph.cloneCells(cells);
     this.notifyListeners();
-    console.log('[Clipboard] Copied', cells.length, 'cell(s)');
     return true;
   }
 
-  cut(cells: any[], graph: any): boolean {
+  cut(cells: Cell[], graph: Graph): boolean {
     if (cells.length === 0) return false;
     this.clipboard = graph.cloneCells(cells);
     graph.batchUpdate(() => {
-      graph.removeCells(cells);
+      graph.removeCells(graph.getDeletableCells(cells));
     });
     this.notifyListeners();
-    console.log('[Clipboard] Cut', cells.length, 'cell(s)');
     return true;
   }
 
-  paste(graph: any, offsetX: number = 20, offsetY: number = 20): any[] {
+  paste(graph: Graph, offsetX: number = 20, offsetY: number = 20): Cell[] {
     if (this.clipboard.length === 0) return [];
 
-    const imported: any[] = [];
+    const imported: Cell[] = [];
     graph.batchUpdate(() => {
       const cloned = graph.cloneCells(this.clipboard);
+      // e.g. railway IDs unique in this graph (paste twice: S2, S3), copies lose route / railML ids
+      for (const hook of PASTE_HOOKS) hook(graph.getDataModel(), cloned);
       const result = graph.importCells(cloned, offsetX, offsetY);
       graph.setSelectionCells(result);
       imported.push(...result);
     });
 
-    console.log('[Clipboard] Pasted', imported.length, 'cell(s)');
     return imported;
   }
 
@@ -50,7 +66,7 @@ export class ClipboardService {
     return this.clipboard.length > 0;
   }
 
-  getContent(): any[] {
+  getContent(): Cell[] {
     return this.clipboard;
   }
 

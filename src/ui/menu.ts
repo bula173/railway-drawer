@@ -1,418 +1,327 @@
-import { Graph } from '@maxgraph/core';
-import { GraphCommandService } from '../services/graph-command-service';
-import { SaveLoadController } from './saveload';
+/**
+ * @file menu.ts
+ * @brief The menu bar (installed once by main-editor.ts): WAI-ARIA menubar keyboard pattern,
+ *        submenus, shortcut hints; an item runs its `data-action` command from the registry
+ *        (ui/commands) on the active tab. Escape closing the menus is the `menus.close` command.
+ */
+import { installOnce } from '../core/install-once';
+import { applyShortcutHints } from './shortcut-keys';
+import { commandRegistry } from './commands/registry';
+import { syncMenuItemsFromCommands } from './menu-state';
 
-export class MenuController {
-  private graph: Graph;
-  private commandService: GraphCommandService;
-  private saveLoadController: SaveLoadController;
-  private alignmentController: any;
+/** Families that run without the graph refresh that follows the other menu actions (as before). */
+const NO_REFRESH_PREFIXES = ['exportRailway:', 'railwayRoute:', 'railwayState:'];
 
-  constructor(graph: Graph, commandService: GraphCommandService, saveLoadController: SaveLoadController) {
-    this.graph = graph;
-    this.commandService = commandService;
-    this.saveLoadController = saveLoadController;
-    this.setupMenus();
-  }
+/** Runs a menu item's action on the active tab, then refreshes its graph (except the families above). */
+export function runMenuAction(action: string): void {
+  const ctx = commandRegistry.context('menu');
+  commandRegistry.run(action, ctx);
+  if (NO_REFRESH_PREFIXES.some((prefix) => action.startsWith(prefix))) return;
+  ctx.tab?.graph.refresh();
+}
 
-  setAlignmentController(controller: any): void {
-    this.alignmentController = controller;
-  }
+/** Binds the menu bar (once per `#menu-bar` element). */
+export function installMenuBar(): void {
+  const bar = document.getElementById('menu-bar');
+  if (!bar || !installOnce(bar, 'menu-bar')) return;
+  // WAI-ARIA menubar roles
+  setupMenubarAria();
 
-  private setupMenus() {
-    // Setup menu item clicks to toggle dropdowns
-    const menuItems = document.querySelectorAll('.menu-item');
-    console.log('[Menu] Found', menuItems.length, 'menu items');
-    menuItems.forEach((item) => {
-      item.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const menu = item.getAttribute('data-menu');
-        this.toggleMenu(menu!);
-      });
+  // Setup menu item clicks to toggle dropdowns
+  const menuItems = document.querySelectorAll<HTMLElement>('.menu-item');
+  menuItems.forEach((item) => {
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const menu = item.getAttribute('data-menu');
+      toggleMenu(menu!);
     });
+    item.addEventListener('keydown', (e) => onMenubarKeydown(e, item));
+  });
 
-    // Setup menu dropdown item clicks
-    const dropdownItems = document.querySelectorAll('.menu-dropdown-item');
-    console.log('[Menu] Found', dropdownItems.length, 'dropdown items');
-    dropdownItems.forEach((item) => {
-      item.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const action = item.getAttribute('data-action');
-        console.log('[Menu] Dropdown item clicked:', action);
-        if (action) {
-          this.executeMenuAction(action);
-        }
-        this.closeAllMenus();
-      });
-    });
-
-    // Close menus when clicking elsewhere
-    document.addEventListener('click', () => {
-      this.closeAllMenus();
-    });
-
-    // Close menus on Escape
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        this.closeAllMenus();
+  // Setup menu dropdown item clicks (also the generated remote-provider items: delegated)
+  document.querySelectorAll<HTMLElement>('.menu-dropdown').forEach((dropdown) => {
+    dropdown.addEventListener('click', (e) => {
+      const item = (e.target as Element | null)?.closest<HTMLElement>('.menu-dropdown-item');
+      if (!item || !dropdown.contains(item)) return;
+      e.stopPropagation();
+      if (item.getAttribute('aria-disabled') === 'true') return;
+      // Items that bring their own handler (File > Open from <provider>…) only close the menu
+      if (item.closest('#file-menu-remote-items')) {
+        closeAllMenus();
+        return;
       }
+      const action = item.getAttribute('data-action');
+      // Close (and give the focus back to the page) before the action opens a dialog
+      closeAllMenus();
+      if (action) runMenuAction(action);
     });
-  }
+    dropdown.addEventListener('keydown', (e) => onMenuKeydown(e, dropdown));
+    // Submenu titles: aria-expanded while their list shows (CSS :hover / :focus-within)
+    const syncExpanded = (): void => syncSubmenusExpanded(dropdown);
+    for (const type of ['focusin', 'focusout', 'mouseover', 'mouseleave']) dropdown.addEventListener(type, () => requestAnimationFrame(syncExpanded));
+  });
 
-  private toggleMenu(menu: string) {
-    const dropdown = document.querySelector(`.menu-dropdown[data-menu="${menu}"]`) as HTMLElement;
-    if (dropdown) {
-      // Close all other menus
-      this.closeAllMenus();
-      // Toggle this menu
-      dropdown.style.display = dropdown.style.display === 'none' ? 'block' : 'none';
-    }
-  }
+  // Close menus when clicking elsewhere
+  document.addEventListener('click', () => {
+    closeAllMenus();
+  });
+}
 
-  private closeAllMenus(): void {
-    const dropdowns = document.querySelectorAll('.menu-dropdown');
-    dropdowns.forEach((dropdown) => {
-      (dropdown as HTMLElement).style.display = 'none';
-    });
+function toggleMenu(menu: string, focus: 'first' | 'last' | null = null) {
+  const dropdown = document.querySelector(`.menu-dropdown[data-menu="${menu}"]`) as HTMLElement;
+  if (dropdown) {
+    const wasOpen = dropdown.style.display !== 'none';
+    // Close all other menus
+    closeAllMenus();
+    if (!wasOpen || focus) openMenu(menu, focus);
   }
+}
 
-  private openProject(): void {
-    console.log('[Menu] Opening file dialog...');
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.railwaydrawer,.drawio,.xml';
-    input.onchange = async (e: any) => {
-      console.log('[Menu] File selected:', e.target.files);
-      const file = e.target.files?.[0];
-      if (file) {
-        console.log('[Menu] Loading file:', file.name);
-        try {
-          await this.saveLoadController.loadProjectFromFile(file);
-          console.log('[Menu] File loaded successfully');
-        } catch (error) {
-          // SaveLoadController already showed the error to the user and kept the current diagram
-          console.error('[Menu] Error loading file:', error);
-        }
+/** Opens one dropdown (the others closed) and optionally focuses its first/last item. */
+function openMenu(menu: string, focus: 'first' | 'last' | null): void {
+  const dropdown = document.querySelector<HTMLElement>(`.menu-dropdown[data-menu="${menu}"]`);
+  const button = document.querySelector<HTMLElement>(`.menu-item[data-menu="${menu}"]`);
+  if (!dropdown || !button) return;
+  closeAllMenus();
+  setupMenuItemsAria(dropdown);
+  // check marks / disabled items from the commands (menu-state.ts)
+  syncMenuItemsFromCommands(dropdown);
+  dropdown.style.display = 'block';
+  button.setAttribute('aria-expanded', 'true');
+  setRovingButton(button);
+  if (focus) {
+    const items = visibleMenuItems(dropdown);
+    (focus === 'first' ? items[0] : items[items.length - 1])?.focus();
+  }
+}
+
+/** Closes every dropdown of the menu bar. */
+export function closeAllMenus(): void {
+  const dropdowns = document.querySelectorAll('.menu-dropdown');
+  dropdowns.forEach((dropdown) => {
+    (dropdown as HTMLElement).style.display = 'none';
+  });
+  document.querySelectorAll('.menu-item[aria-expanded="true"]').forEach((button) => button.setAttribute('aria-expanded', 'false'));
+}
+
+/** The open dropdown's menu name, or null. */
+function openMenuName(): string | null {
+  const open = Array.from(document.querySelectorAll<HTMLElement>('.menu-dropdown')).find((d) => d.style.display !== 'none');
+  return open?.getAttribute('data-menu') ?? null;
+}
+
+/** Keys on a menubar button (File, Edit, ...): WAI-ARIA menubar pattern. */
+function onMenubarKeydown(e: KeyboardEvent, button: HTMLElement): void {
+  const buttons = menubarButtons();
+  const index = buttons.indexOf(button);
+  const menu = button.getAttribute('data-menu')!;
+  const moveTo = (target: HTMLElement | undefined): void => {
+    if (!target) return;
+    const wasOpen = openMenuName() !== null;
+    setRovingButton(target);
+    target.focus();
+    if (wasOpen) openMenu(target.getAttribute('data-menu')!, 'first');
+  };
+  switch (e.key) {
+    case 'ArrowDown':
+    case 'Enter':
+    case ' ':
+      e.preventDefault();
+      e.stopPropagation();
+      openMenu(menu, 'first');
+      break;
+    case 'ArrowUp':
+      e.preventDefault();
+      e.stopPropagation();
+      openMenu(menu, 'last');
+      break;
+    case 'ArrowRight':
+      e.preventDefault();
+      moveTo(buttons[(index + 1) % buttons.length]);
+      break;
+    case 'ArrowLeft':
+      e.preventDefault();
+      moveTo(buttons[(index - 1 + buttons.length) % buttons.length]);
+      break;
+    case 'Home':
+      e.preventDefault();
+      moveTo(buttons[0]);
+      break;
+    case 'End':
+      e.preventDefault();
+      moveTo(buttons[buttons.length - 1]);
+      break;
+    case 'Escape':
+      closeAllMenus();
+      break;
+  }
+}
+
+/** Keys inside an open dropdown (and its submenu). */
+function onMenuKeydown(e: KeyboardEvent, dropdown: HTMLElement): void {
+  const target = e.target as HTMLElement;
+  const menu = dropdown.getAttribute('data-menu')!;
+  const button = document.querySelector<HTMLElement>(`.menu-item[data-menu="${menu}"]`);
+  const submenu = target.closest<HTMLElement>('.menu-submenu-list');
+  const list = submenu ?? dropdown;
+  const items = submenu ? visibleMenuItems(submenu, submenu) : visibleMenuItems(dropdown);
+  const index = items.indexOf(target);
+  const buttons = menubarButtons();
+  const buttonIndex = button ? buttons.indexOf(button) : -1;
+  const focusItem = (item: HTMLElement | undefined): void => item?.focus();
+  switch (e.key) {
+    case 'ArrowDown':
+      e.preventDefault();
+      focusItem(items[(index + 1) % items.length]);
+      break;
+    case 'ArrowUp':
+      e.preventDefault();
+      focusItem(items[(index - 1 + items.length) % items.length]);
+      break;
+    case 'Home':
+      e.preventDefault();
+      focusItem(items[0]);
+      break;
+    case 'End':
+      e.preventDefault();
+      focusItem(items[items.length - 1]);
+      break;
+    case 'Enter':
+    case ' ':
+      e.preventDefault();
+      e.stopPropagation();
+      if (target.classList.contains('menu-submenu-title')) {
+        const sub = target.parentElement?.querySelector<HTMLElement>('.menu-submenu-list');
+        if (sub) focusItem(visibleMenuItems(sub, sub)[0]);
       } else {
-        console.log('[Menu] No file selected');
+        // Focus back on the menubar first: a dialog opened by the item takes it from there and
+        // returns it there when it closes
+        button?.focus();
+        target.click();
       }
-    };
-    input.click();
+      break;
+    case 'ArrowRight':
+      e.preventDefault();
+      if (target.classList.contains('menu-submenu-title')) {
+        const sub = target.parentElement?.querySelector<HTMLElement>('.menu-submenu-list');
+        if (sub) focusItem(visibleMenuItems(sub, sub)[0]);
+      } else if (buttonIndex >= 0) {
+        const next = buttons[(buttonIndex + 1) % buttons.length];
+        setRovingButton(next);
+        openMenu(next.getAttribute('data-menu')!, 'first');
+      }
+      break;
+    case 'ArrowLeft':
+      e.preventDefault();
+      if (submenu && list !== dropdown) {
+        focusItem(submenu.parentElement?.querySelector<HTMLElement>('.menu-submenu-title') ?? undefined);
+      } else if (buttonIndex >= 0) {
+        const prev = buttons[(buttonIndex - 1 + buttons.length) % buttons.length];
+        setRovingButton(prev);
+        openMenu(prev.getAttribute('data-menu')!, 'first');
+      }
+      break;
+    case 'Escape':
+      e.preventDefault();
+      if (submenu) {
+        focusItem(submenu.parentElement?.querySelector<HTMLElement>('.menu-submenu-title') ?? undefined);
+        e.stopPropagation();
+      } else {
+        closeAllMenus();
+        button?.focus();
+      }
+      break;
+    case 'Tab':
+      closeAllMenus();
+      break;
   }
+}
 
-  private saveProjectAs(): void {
-    const titleElement = document.querySelector('.document-title');
-    const currentName = titleElement?.textContent || this.saveLoadController.getProjectName() || 'Untitled';
+// ---- WAI-ARIA menubar ---------------------------------------------------------------------------
 
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.value = currentName;
-    input.placeholder = 'Project name';
+/** The menubar buttons (File, Edit, View, ...) in order. */
+function menubarButtons(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('#menu-bar .menu-item[data-menu]'));
+}
 
-    const dialog = document.createElement('div');
-    dialog.style.position = 'fixed';
-    dialog.style.top = '50%';
-    dialog.style.left = '50%';
-    dialog.style.transform = 'translate(-50%, -50%)';
-    dialog.style.background = 'white';
-    dialog.style.padding = '20px';
-    dialog.style.borderRadius = '8px';
-    dialog.style.boxShadow = '0 4px 12px rgba(0,0,0,0.15)';
-    dialog.style.zIndex = '10001';
-    dialog.style.minWidth = '300px';
+/** Roving tabindex: only `button` of the menubar is in the Tab order. */
+function setRovingButton(button: HTMLElement): void {
+  for (const other of menubarButtons()) other.tabIndex = other === button ? 0 : -1;
+}
 
-    const label = document.createElement('div');
-    label.textContent = 'Enter project name:';
-    label.style.marginBottom = '10px';
-    label.style.fontWeight = '600';
-
-    const buttonContainer = document.createElement('div');
-    buttonContainer.style.display = 'flex';
-    buttonContainer.style.gap = '8px';
-    buttonContainer.style.marginTop = '16px';
-
-    const saveBtn = document.createElement('button');
-    saveBtn.textContent = 'Save';
-    saveBtn.style.flex = '1';
-    saveBtn.style.padding = '8px';
-    saveBtn.style.background = '#1976d2';
-    saveBtn.style.color = 'white';
-    saveBtn.style.border = 'none';
-    saveBtn.style.borderRadius = '4px';
-    saveBtn.style.cursor = 'pointer';
-
-    const cancelBtn = document.createElement('button');
-    cancelBtn.textContent = 'Cancel';
-    cancelBtn.style.flex = '1';
-    cancelBtn.style.padding = '8px';
-    cancelBtn.style.background = '#f0f0f0';
-    cancelBtn.style.border = '1px solid #ccc';
-    cancelBtn.style.borderRadius = '4px';
-    cancelBtn.style.cursor = 'pointer';
-
-    saveBtn.onclick = () => {
-      const name = input.value || 'Untitled';
-      this.saveLoadController.setProjectName(name);
-      // "Save As" always downloads, also for a tab bound to a remote file
-      this.saveLoadController.saveProjectToDisk();
-      document.body.removeChild(dialog);
-    };
-
-    cancelBtn.onclick = () => {
-      document.body.removeChild(dialog);
-    };
-
-    input.style.width = '100%';
-    input.style.padding = '8px';
-    input.style.border = '1px solid #ccc';
-    input.style.borderRadius = '4px';
-    input.style.boxSizing = 'border-box';
-
-    buttonContainer.appendChild(saveBtn);
-    buttonContainer.appendChild(cancelBtn);
-
-    dialog.appendChild(label);
-    dialog.appendChild(input);
-    dialog.appendChild(buttonContainer);
-    document.body.appendChild(dialog);
-
-    input.focus();
-    input.select();
-  }
-
-  private executeMenuAction(action: string): void {
-    const cells = this.graph.getSelectionCells();
-
-    switch (action) {
-      case 'new':
-        if (confirm('Create a new diagram? Any unsaved changes will be lost.')) {
-          this.graph.model.clear();
-          console.log('[Menu] New diagram');
-        }
-        break;
-
-      case 'open':
-        this.openProject();
-        break;
-
-      case 'save':
-        this.saveLoadController.saveProject();
-        break;
-
-      case 'saveAs':
-        this.saveProjectAs();
-        break;
-
-      case 'export':
-        this.saveLoadController.save();
-        break;
-
-      case 'share':
-        // legacy-main.ts opens the Share dialog (link with diagram, downloads, cloud providers)
-        window.dispatchEvent(new CustomEvent('share-request'));
-        break;
-
-      case 'saveAsTemplate':
-        // legacy-main.ts asks for a name and stores the selection (or the whole diagram)
-        window.dispatchEvent(new CustomEvent('save-template-request'));
-        break;
-
-      case 'print':
-        window.print();
-        break;
-
-      case 'undo':
-        this.commandService.undo();
-        break;
-
-      case 'redo':
-        this.commandService.redo();
-        break;
-
-      case 'cut':
-        this.commandService.cut();
-        break;
-
-      case 'copy':
-        this.commandService.copy();
-        break;
-
-      case 'paste':
-        this.commandService.paste();
-        break;
-
-      case 'delete':
-        this.commandService.delete();
-        break;
-
-      case 'selectAll':
-        this.commandService.selectAll();
-        break;
-
-      case 'zoomIn':
-        this.graph.zoomIn();
-        break;
-
-      case 'zoomOut':
-        this.graph.zoomOut();
-        break;
-
-      case 'zoomActual':
-        this.graph.zoomActual();
-        break;
-
-      case 'fitWindow':
-        this.graph.fit(10);
-        break;
-
-      case 'switchEditorDrawio':
-        // legacy-main.ts flushes the tab cache and reloads in draw.io mode
-        window.dispatchEvent(new CustomEvent('editor-switch-request', { detail: 'drawio' }));
-        break;
-
-      case 'showGrid':
-        this.graph.gridEnabled = !this.graph.gridEnabled;
-        console.log('[Menu] Grid', this.graph.gridEnabled ? 'enabled' : 'disabled');
-        break;
-
-      case 'toFront':
-        if (cells.length > 0) {
-          (this.graph as any).orderCells(false, cells);
-        }
-        break;
-
-      case 'toBack':
-        if (cells.length > 0) {
-          (this.graph as any).orderCells(true, cells);
-        }
-        break;
-
-      case 'bringForward':
-        if (cells.length > 0) {
-          const model = this.graph.model as any;
-          this.graph.batchUpdate(() => {
-            cells.forEach((cell) => {
-              const parent = model.getParent(cell);
-              if (parent) {
-                let index = -1;
-                for (let i = 0; i < model.getChildCount(parent); i++) {
-                  if (model.getChildAt(parent, i) === cell) {
-                    index = i;
-                    break;
-                  }
-                }
-                if (index >= 0 && index < model.getChildCount(parent) - 1) {
-                  const temp = model.getChildAt(parent, index + 1);
-                  model.add(parent, temp, index);
-                  model.add(parent, cell, index + 1);
-                }
-              }
-            });
-          });
-          this.graph.refresh();
-        }
-        break;
-
-      case 'sendBackward':
-        if (cells.length > 0) {
-          const model = this.graph.model as any;
-          this.graph.batchUpdate(() => {
-            cells.forEach((cell) => {
-              const parent = model.getParent(cell);
-              if (parent) {
-                let index = -1;
-                for (let i = 0; i < model.getChildCount(parent); i++) {
-                  if (model.getChildAt(parent, i) === cell) {
-                    index = i;
-                    break;
-                  }
-                }
-                if (index > 0) {
-                  const temp = model.getChildAt(parent, index - 1);
-                  model.add(parent, temp, index);
-                  model.add(parent, cell, index - 1);
-                }
-              }
-            });
-          });
-          this.graph.refresh();
-        }
-        break;
-
-      case 'alignLeft':
-        if (this.alignmentController) {
-          this.alignmentController.alignLeft();
-        }
-        break;
-
-      case 'alignCenter':
-        if (this.alignmentController) {
-          this.alignmentController.alignCenter();
-        }
-        break;
-
-      case 'alignRight':
-        if (this.alignmentController) {
-          this.alignmentController.alignRight();
-        }
-        break;
-
-      case 'plantumlEditor': {
-        console.log('[Menu] PlantUML editor clicked');
-        const leftPanelTabs = (window as any).__leftPanelTabs;
-        if (leftPanelTabs) {
-          // If tab is hidden, show it; otherwise switch to it
-          if (leftPanelTabs.isTabHidden('plantuml')) {
-            console.log('[Menu] Showing hidden plantuml tab');
-            leftPanelTabs.showTab('plantuml');
-          } else {
-            console.log('[Menu] Switching to plantuml tab');
-            leftPanelTabs.switchTab('plantuml');
-          }
-        } else {
-          console.error('[Menu] leftPanelTabs not found!');
-        }
-        break;
-      }
-
-      case 'toggleErtmsTab': {
-        // Optional left-panel tab with only the ERTMS library; visibility is persisted by legacy-main.ts
-        const leftPanelTabs = (window as any).__leftPanelTabs;
-        if (leftPanelTabs) {
-          if (leftPanelTabs.isTabHidden('ertms')) leftPanelTabs.showTab('ertms');
-          else leftPanelTabs.closeTab('ertms');
-        }
-        break;
-      }
-
-      case 'designShapes':
-        window.dispatchEvent(new CustomEvent('open-shape-designer'));
-        break;
-
-      case 'editData':
-        console.log('[Menu] Edit Data - Not yet implemented');
-        break;
-
-      case 'editStyle':
-        {
-          const styleTab = document.querySelector('.prop-tab[data-tab="style"]') as HTMLElement;
-          if (styleTab) styleTab.click();
-        }
-        break;
-
-      case 'preferences':
-        console.log('[Menu] Preferences - Not yet implemented');
-        break;
-
-      case 'shortcuts':
-        console.log('[Menu] Keyboard Shortcuts - Not yet implemented');
-        break;
-
-      case 'about':
-        alert('Railway Drawer v0.1.0\nA professional diagram editor built with maxGraph');
-        break;
+/**
+ * Roles of a dropdown's items (also the generated "Open from <provider>…" items): menuitem unless
+ * already a menuitemcheckbox, separators, the (nested) submenus; shortcut hints.
+ */
+function setupMenuItemsAria(dropdown: HTMLElement): void {
+  dropdown.querySelectorAll<HTMLElement>('.menu-dropdown-item').forEach((item) => {
+    if (!item.getAttribute('role')) item.setAttribute('role', 'menuitem');
+    item.tabIndex = -1;
+  });
+  dropdown.querySelectorAll<HTMLElement>('.rd-sep').forEach((sep) => sep.setAttribute('role', 'separator'));
+  dropdown.querySelectorAll<HTMLElement>('#file-menu-remote-items').forEach((group) => group.setAttribute('role', 'none'));
+  dropdown.querySelectorAll<HTMLElement>('.menu-submenu').forEach((submenu) => {
+    submenu.setAttribute('role', 'none');
+    submenu.removeAttribute('tabindex');
+    const title = submenu.querySelector<HTMLElement>('.menu-submenu-title');
+    const list = submenu.querySelector<HTMLElement>('.menu-submenu-list');
+    if (title) {
+      title.setAttribute('role', 'menuitem');
+      title.setAttribute('aria-haspopup', 'menu');
+      if (!title.hasAttribute('aria-expanded')) title.setAttribute('aria-expanded', 'false');
+      title.tabIndex = -1;
     }
+    if (list) {
+      list.setAttribute('role', 'menu');
+      if (title?.textContent) list.setAttribute('aria-label', title.textContent.trim());
+    }
+  });
+  applyShortcutHints(dropdown.querySelectorAll<HTMLElement>('.menu-dropdown-item[data-action]'));
+}
 
-    this.graph.refresh();
-  }
+/** Static roles of the menubar, its buttons and dropdowns (idempotent). */
+function setupMenubarAria(): void {
+  const bar = document.getElementById('menu-bar');
+  if (!bar) return;
+  bar.setAttribute('role', 'menubar');
+  bar.setAttribute('aria-label', 'Main menu');
+  bar.querySelectorAll<HTMLElement>('.menu-item-container').forEach((c) => c.setAttribute('role', 'none'));
+  menubarButtons().forEach((button, i) => {
+    const menu = button.getAttribute('data-menu')!;
+    const dropdown = bar.querySelector<HTMLElement>(`.menu-dropdown[data-menu="${menu}"]`);
+    button.setAttribute('role', 'menuitem');
+    button.setAttribute('aria-haspopup', 'menu');
+    if (!button.hasAttribute('aria-expanded')) button.setAttribute('aria-expanded', 'false');
+    if (!button.id) button.id = `menu-button-${menu}`;
+    if (button.getAttribute('tabindex') === null) button.tabIndex = i === 0 ? 0 : -1;
+    if (dropdown) {
+      if (!dropdown.id) dropdown.id = `menu-${menu}`;
+      dropdown.setAttribute('role', 'menu');
+      dropdown.setAttribute('aria-labelledby', button.id);
+      button.setAttribute('aria-controls', dropdown.id);
+      setupMenuItemsAria(dropdown);
+    }
+  });
+}
+
+function syncSubmenusExpanded(dropdown: HTMLElement): void {
+  dropdown.querySelectorAll<HTMLElement>('.menu-submenu').forEach((submenu) => {
+    const list = submenu.querySelector<HTMLElement>(':scope > .menu-submenu-list');
+    const open = !!list && list.getClientRects().length > 0;
+    submenu.querySelector(':scope > .menu-submenu-title')?.setAttribute('aria-expanded', String(open));
+  });
+}
+
+function isShown(node: HTMLElement): boolean {
+  return node.getClientRects().length > 0 || node.style.display !== 'none' && !node.hidden && !node.closest('[hidden]');
+}
+
+/**
+ * The focusable items of a menu in order: menuitem / menuitemcheckbox / submenu titles whose
+ * nearest menu is `menu` (submenu children belong to their submenu list), not hidden.
+ */
+function visibleMenuItems(menu: HTMLElement, scope: HTMLElement = menu): HTMLElement[] {
+  return Array.from(scope.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]')).filter(
+    (item) => item.parentElement?.closest('[role="menu"]') === menu && item.style.display !== 'none' && isShown(item)
+  );
 }

@@ -1,14 +1,17 @@
 #!/bin/bash
 
 # Railway Drawer LAN deployment
-# Builds the project and deploys it to root@192.168.10.22:/var/www/html/railway-drawer
-# (served at http://192.168.10.22/railway-drawer/). Production is deployed separately by
+# Builds the project and deploys it to root@192.168.0.22:/var/www/html/railway-drawer
+# (served at http://192.168.0.22/railway-drawer/). Production is deployed separately by
 # Cloudflare Workers Builds on push (wrangler.jsonc).
+# Security headers (CSP etc.): the build writes dist/.htaccess from public/_headers. Apache applies it
+# only with mod_headers (`a2enmod headers`) and `AllowOverride FileInfo` (or All) for
+# /var/www/html/railway-drawer; scp -r copies the dotfile.
 
 set -e  # Exit on error
 
 # Configuration
-SERVER_HOST="192.168.10.22"
+SERVER_HOST="${SERVER_HOST:-192.168.0.22}"  # override: SERVER_HOST=<ip> ./deploy.sh
 SERVER_USER="root"
 SERVER_PATH="/var/www/html"
 BUILD_DIR="dist"
@@ -124,7 +127,6 @@ echo -e "${YELLOW}=====================================${NC}"
 echo -e "Backup on server: ${SERVER_PATH}/${BACKUP_NAME} (if a previous build existed)"
 echo -e "\nYou can access the application at:"
 echo -e "${GREEN}  http://${SERVER_HOST}/${BUILD_NAME}/${NC}"
-echo -e "  draw.io editor: http://${SERVER_HOST}/${BUILD_NAME}/?editor=drawio"
 echo -e "\n${YELLOW}=====================================${NC}"
 
 exit 0

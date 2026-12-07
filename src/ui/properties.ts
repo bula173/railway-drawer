@@ -12,9 +12,17 @@
  *
  * The panel automatically updates when selection changes and applies changes
  * directly to the graph model with immediate visual feedback.
+ *
+ * One panel for the app (TabManager's session views): its DOM listeners are bound once, its graph
+ * listeners follow the active session (session.ts ActiveSessionBinding), so a background tab's
+ * selection or model changes never reach the visible panel.
  */
 
-import { Graph, constants } from '@maxgraph/core';
+import { Graph, InternalEvent, constants } from '@maxgraph/core';
+import { onGraphEvent, onModelChange, onSelectionChange } from '../core/graph-events';
+import { ActiveSessionBinding, type GraphSession } from './session';
+import type { EventObject } from '@maxgraph/core';
+import { selectionTitle, setPropertiesPanelState } from './properties-state';
 import type { Geometry } from '@maxgraph/core';
 import type { AlignValue, Cell, VAlignValue } from '@maxgraph/core';
 import {
@@ -28,11 +36,55 @@ import {
 } from './style-edit';
 import type { StyleRecord } from './style-edit';
 
-/** @brief Cell with the ad-hoc `locked` flag shared with context-menu/interactive-ui */
-type LockableCell = Cell & { locked?: boolean };
+import { hasLockedStyle } from './cell-lock';
 
 /** @brief A cell's own style as a record (keys not declared on CellStyle: fontWeight, blendMode, ...) */
 type EditableStyle = StyleRecord;
+
+/** The resolved style keys read by updateValues() (several are draw.io keys CellStyle does not declare). */
+interface ResolvedPanelStyle extends StyleRecord {
+  fontFamily?: string;
+  fontSize?: number;
+  fontWeight?: string;
+  fontStyle?: number;
+  textDecoration?: string;
+  textOverflow?: string;
+  align?: string;
+  verticalAlign?: string;
+  fontColor?: string;
+  minWidth?: number;
+  maxWidth?: number;
+  minHeight?: number;
+  maxHeight?: number;
+  rotation?: number;
+  gradientColor?: string;
+  gradientColor2?: string;
+  gradientOpacity?: number;
+  fillType?: string;
+  fillPattern?: string;
+  strokeWidth?: number;
+  strokeOpacity?: number;
+  opacity?: number;
+  shadow?: boolean;
+  shadowColor?: string;
+  shadowBlur?: number;
+  shadowOffsetX?: number;
+  shadowOffsetY?: number;
+  rounded?: boolean;
+  arcSize?: number;
+  blendMode?: string;
+  flipH?: boolean;
+  flipV?: boolean;
+}
+
+/**
+ * Arrange-tab controls that change a cell's geometry (position, size, rotation, flips). Disabled
+ * for a locked cell (`locked=1` on it, a group or its layer), like draw.io's Arrange panel.
+ */
+const GEOMETRY_CONTROL_IDS = [
+  'prop-x', 'prop-y', 'prop-w', 'prop-h', 'prop-constrainProportions',
+  'prop-rotation', 'btn-rotate90', 'btn-flipHorizontal', 'btn-flipVertical',
+];
 
 /** @brief Selects `value` in a <select>, adding an option for values the list does not offer */
 function selectValue(select: HTMLSelectElement | null, value: string): void {
@@ -64,8 +116,14 @@ function selectValue(select: HTMLSelectElement | null, value: string): void {
  * @note Placeholder is shown when nothing is selected; editor shows when a cell is selected
  */
 export class PropertiesPanel {
-  /** @brief Reference to the maxGraph instance */
-  private graph: Graph;
+  /** @brief The bound session's graph (the active tab's; null before the first tab) */
+  private graph!: Graph;
+  /** @brief Follows the active session (or stays on the graph given to the constructor) */
+  private readonly binding: ActiveSessionBinding<GraphSession>;
+  /** @brief Whether a graph is bound (set before the binding's first update runs) */
+  private bound = false;
+  /** @brief "Canvas Properties were asked for" of each graph shown before (kept per tab) */
+  private readonly canvasRequestedByGraph = new WeakMap<Graph, boolean>();
   /** @brief Cell whose values are currently displayed in the panel */
   private currentCell: Cell | null = null;
   /**
@@ -75,8 +133,35 @@ export class PropertiesPanel {
    * selection changes only refresh displayed values and never add listeners.
    */
   private readonly listenerAbort = new AbortController();
-  /** @brief Selection model listener, kept for removal in destroy() */
+  /** @brief Selection model listener */
   private readonly selectionListener = () => this.update();
+  /**
+   * @brief Canvas Properties were asked for (a click on the empty canvas); cleared when a cell is
+   * selected, so an empty selection shows the hint until the canvas itself is clicked.
+   */
+  private canvasRequested = false;
+  /**
+   * @brief Click on the empty canvas: Canvas Properties, but only once maxGraph has handled the click
+   * and the selection really is empty (a click in a group's gap keeps the group selected)
+   */
+  private readonly clickListener = (_sender: unknown, evt: EventObject) => {
+    if (evt.getProperty('cell')) return;
+    setTimeout(() => {
+      if (!this.isActive() || !this.graph.isSelectionEmpty()) return;
+      this.canvasRequested = true;
+      this.update();
+    }, 0);
+  };
+  /** @brief Model listener: keeps the Lock button in step with undo/redo and other lock edits */
+  private readonly modelListener = () => {
+    if (!this.currentCell || !this.isActive()) return;
+    // The header follows renames and Data edits (railway ID) of the selection
+    const cells = this.graph.getSelectionCells();
+    if (cells.length > 0) setPropertiesPanelState('cell', selectionTitle(this.graph, cells));
+    this.updateLockButton(hasLockedStyle(this.currentCell));
+    this.updateGeometryControls();
+    this.updateTransformControls(this.currentCell);
+  };
 
   /**
    * @brief Initialize properties panel
@@ -85,31 +170,46 @@ export class PropertiesPanel {
    * Sets up the panel UI, tab buttons, collapsible sections, and event listeners.
    * Automatically updates when the selection in the graph changes.
    */
-  constructor(graph: Graph) {
-    this.graph = graph;
+  constructor(graph?: Graph) {
     this.setupTabButtons();
     this.setupCollapsibles();
     this.setupEventListeners();
-
-    this.graph.getSelectionModel().addListener('change', this.selectionListener);
+    this.binding = new ActiveSessionBinding<GraphSession>(
+      (session, disposers) => {
+        this.graph = session.graph;
+        this.bound = true;
+        this.canvasRequested = this.canvasRequestedByGraph.get(session.graph) ?? false;
+        disposers.add(onSelectionChange(session.graph, this.selectionListener));
+        disposers.add(onModelChange(session.graph, this.modelListener));
+        disposers.add(onGraphEvent(session.graph, InternalEvent.CLICK, this.clickListener));
+        // the shown tab's selection (also after a tab switch)
+        this.update();
+      },
+      (session) => {
+        this.canvasRequestedByGraph.set(session.graph, this.canvasRequested);
+        this.bound = false;
+        this.currentCell = null;
+      },
+      graph ? { graph } : null
+    );
   }
 
   /**
    * @brief Remove all DOM and graph listeners registered by this panel
-   * @details Called by TabManager.destroyTab() when the owning tab is closed.
+   * @details Called when the TabManager's views are destroyed.
    */
   destroy() {
     this.listenerAbort.abort();
-    this.graph.getSelectionModel().removeListener(this.selectionListener);
+    this.binding.dispose();
     this.currentCell = null;
   }
 
   /**
-   * @brief Whether this panel's graph is the one currently shown
-   * @details The panel DOM is shared by every tab (one PropertiesPanel per tab),
-   * so only the panel of the visible graph may react to edits.
+   * @brief Whether the panel is bound to a graph that is shown
+   * @details Only the active session's graph is bound; the scenario view hides it.
    */
   private isActive(): boolean {
+    if (!this.bound) return false;
     const container = this.graph.container;
     return !!container && container.isConnected && container.style.display !== 'none';
   }
@@ -145,36 +245,21 @@ export class PropertiesPanel {
     const cells = this.graph.getSelectionCells();
     if (cells.length === 0) {
       this.currentCell = null;
-      this.showPlaceholder();
+      setPropertiesPanelState(this.canvasRequested ? 'canvas' : 'none');
       return;
     }
 
+    this.canvasRequested = false;
     this.currentCell = cells[0];
-    this.showEditor();
+    setPropertiesPanelState('cell', selectionTitle(this.graph, cells));
     this.updateValues();
   }
 
-  private showPlaceholder() {
-    const placeholder = document.getElementById('prop-placeholder');
-    const editor = document.getElementById('prop-editor');
-    if (placeholder) placeholder.style.display = 'block';
-    if (editor) editor.style.display = 'none';
-  }
-
-  private showEditor() {
-    const placeholder = document.getElementById('prop-placeholder');
-    const editor = document.getElementById('prop-editor');
-    const canvasProps = document.getElementById('canvas-props');
-    if (placeholder) placeholder.style.display = 'none';
-    if (editor) editor.style.display = 'flex';
-    if (canvasProps) canvasProps.style.display = 'none';
-  }
-
   private updateValues() {
-    const cell = this.currentCell as LockableCell | null;
+    const cell = this.currentCell;
     if (!cell) return;
     const geo = cell.geometry;
-    const style = this.graph.getCellStyle(cell) as any;
+    const style = this.graph.getCellStyle(cell) as ResolvedPanelStyle;
 
     const fontFamily = document.getElementById('prop-fontFamily') as HTMLInputElement;
     if (fontFamily) fontFamily.value = style.fontFamily || 'Arial';
@@ -321,18 +406,37 @@ export class PropertiesPanel {
     const flipV = style.flipV || false;
     const flipHBtn = document.getElementById('btn-flipHorizontal');
     const flipVBtn = document.getElementById('btn-flipVertical');
-    if (flipHBtn) flipHBtn.style.background = flipH ? '#e0e0e0' : '#f5f5f5';
-    if (flipVBtn) flipVBtn.style.background = flipV ? '#e0e0e0' : '#f5f5f5';
+    // Pressed look via the theme tokens (styles/properties.css .rd-btn-on), never a hard-coded color
+    flipHBtn?.classList.toggle('rd-btn-on', !!flipH);
+    flipVBtn?.classList.toggle('rd-btn-on', !!flipV);
 
     // Lock state of the displayed cell
-    this.updateLockButton(!!cell.locked);
+    this.updateLockButton(hasLockedStyle(cell));
+    this.updateGeometryControls();
+  }
+
+  /** @brief Whether the geometry of `cell` may change (not locked by itself, a group or its layer) */
+  private isGeometryEditable(cell: Cell | null): cell is Cell {
+    return !!cell && !this.graph.isCellLocked(cell);
+  }
+
+  /** @brief Disables the position/size/rotation/flip controls while the displayed cell is locked */
+  private updateGeometryControls() {
+    const locked = !!this.currentCell && !this.isGeometryEditable(this.currentCell);
+    for (const id of GEOMETRY_CONTROL_IDS) {
+      const control = document.getElementById(id) as HTMLInputElement | HTMLButtonElement | null;
+      if (!control) continue;
+      control.disabled = locked;
+      if (locked) control.title = 'Locked: unlock to change the geometry';
+      else if (control.title === 'Locked: unlock to change the geometry') control.removeAttribute('title');
+    }
   }
 
   private updateLockButton(isLocked: boolean) {
     const lockBtn = document.getElementById('btn-lock');
     if (lockBtn) {
       lockBtn.textContent = isLocked ? 'Unlock' : 'Lock';
-      lockBtn.style.background = isLocked ? '#ffd700' : '#f5f5f5';
+      lockBtn.classList.toggle('rd-btn-locked', isLocked);
     }
   }
 
@@ -350,8 +454,9 @@ export class PropertiesPanel {
     const tabs = document.querySelectorAll('.prop-tab') as NodeListOf<HTMLButtonElement>;
     tabs.forEach((tab) => {
       const isActive = tab.getAttribute('data-tab') === tabName;
-      tab.style.color = isActive ? '#333' : '#999';
-      tab.style.borderBottomColor = isActive ? '#2196F3' : 'transparent';
+      // Colors of .prop-tab / .prop-tab.active come from the theme tokens in styles/properties.css
+      tab.classList.toggle('active', isActive);
+      tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
     });
 
     const contents = document.querySelectorAll('.prop-tab-content') as NodeListOf<HTMLElement>;
@@ -364,7 +469,6 @@ export class PropertiesPanel {
     const headers = document.querySelectorAll('.collapsible-header');
     headers.forEach((header) => {
       header.addEventListener('click', () => {
-        // Every tab's panel registers this toggle; only one may flip it
         if (!this.isActive()) return;
         const section = header.getAttribute('data-section');
         const content = document.querySelector(
@@ -402,6 +506,13 @@ export class PropertiesPanel {
     applyStyleToCells(this.graph, cells, (style, resolved) => mutate(style, resolved));
   }
 
+  /** @brief applyStyle for rotation/flip keys: only the selected cells that are not locked */
+  private applyTransformStyle(mutate: (style: EditableStyle, resolved: EditableStyle) => void) {
+    const cells = this.getTargetCells().filter((cell) => this.isGeometryEditable(cell));
+    if (cells.length === 0) return;
+    applyStyleToCells(this.graph, cells, (style, resolved) => mutate(style, resolved));
+  }
+
   /**
    * @brief Change the geometry of the cell selected at event time through the model
    * @details model.setGeometry records an undoable change; editing the geometry in place did not.
@@ -409,7 +520,8 @@ export class PropertiesPanel {
   private applyGeometry(mutate: (geo: Geometry) => void) {
     const cell = this.getTargetCell();
     const current = cell?.getGeometry();
-    if (!cell || !current) return;
+    // A locked cell keeps its geometry (the fields are disabled; a late change event lands here)
+    if (!this.isGeometryEditable(cell) || !current) return;
     const geo = current.clone();
     mutate(geo);
     this.graph.model.setGeometry(cell, geo);
@@ -620,75 +732,25 @@ export class PropertiesPanel {
     this.bindStyle('prop-minHeight', (style, input) => { style.minHeight = parseInt(input.value); });
     this.bindStyle('prop-maxHeight', (style, input) => { style.maxHeight = parseInt(input.value); });
 
-    // Rotation
-    this.bindStyle('prop-rotation', (style, input) => { style.rotation = parseInt(input.value); });
+    // Rotation (not on locked cells)
+    this.on(document.getElementById('prop-rotation'), 'change', (e) => {
+      const input = e.target as HTMLInputElement;
+      this.applyTransformStyle((style) => { style.rotation = parseInt(input.value); });
+    });
 
     // Constrain Proportions: no listener needed - the state is read when width/height change
 
-    // Rotate 90
-    this.on(document.getElementById('btn-rotate90'), 'click', () => {
-      this.applyStyle((style, resolved) => {
-        const current = Number(resolved.rotation) || 0;
-        style.rotation = (current + 90) % 360;
-        const rotInput = document.getElementById('prop-rotation') as HTMLInputElement;
-        if (rotInput) rotInput.value = String(style.rotation);
-      });
-    });
-
-    // Flip Horizontal / Vertical (one toggle per click). maxGraph reads flips from
-    // the style; Geometry has no flipH/flipV, so geometry flags never rendered.
-    this.on(document.getElementById('btn-flipHorizontal'), 'click', () => {
-      this.applyStyle((style, resolved) => {
-        style.flipH = !resolved.flipH;
-      });
-      this.update();
-    });
-
-    this.on(document.getElementById('btn-flipVertical'), 'click', () => {
-      this.applyStyle((style, resolved) => {
-        style.flipV = !resolved.flipV;
-      });
-      this.update();
-    });
-
-    // Z-Order
-    this.bindZOrder('btn-toFront', (parent) => parent.getChildCount() - 1);
-    this.bindZOrder('btn-toBack', () => 0);
-    this.bindZOrder('btn-bringForward', (parent, index) =>
-      Math.min(index + 1, parent.getChildCount() - 1)
-    );
-    this.bindZOrder('btn-sendBackward', (_parent, index) => Math.max(index - 1, 0));
-
-    // Lock: toggles each selected cell's own flag (same flag as the context menu)
-    this.on(document.getElementById('btn-lock'), 'click', () => {
-      const cells = this.getTargetCells() as LockableCell[];
-      if (cells.length === 0) return;
-      cells.forEach((cell) => {
-        cell.locked = !cell.locked;
-      });
-      this.updateLockButton(!!cells[0].locked);
-    });
+    // Rotate 90°, Flip, z-order, Snap to Grid, Copy Size and Lock/Unlock are `data-command`
+    // buttons: they run the registry's commands (ui/commands/arrange.ts, source 'panel'; one undo
+    // step each); the model listener refreshes the pressed / locked state and the rotation field.
   }
 
-  /**
-   * @brief Bind a z-order button that moves every selected cell within its parent
-   * @param newIndex Target index for a cell currently at `index` in `parent`
-   */
-  private bindZOrder(id: string, newIndex: (parent: Cell, index: number) => number) {
-    this.on(document.getElementById(id), 'click', () => {
-      const cells = this.getTargetCells();
-      if (cells.length === 0) return;
-      this.graph.batchUpdate(() => {
-        cells.forEach((cell) => {
-          const parent = cell.getParent();
-          if (!parent) return;
-          const index = parent.getIndex(cell);
-          const target = newIndex(parent, index);
-          if (target !== index) {
-            this.graph.model.add(parent, cell, target);
-          }
-        });
-      });
-    });
+  /** @brief Rotation field and flip toggles of the displayed cell, after a command or undo changed them */
+  private updateTransformControls(cell: Cell) {
+    const style = this.graph.getCellStyle(cell) as EditableStyle;
+    document.getElementById('btn-flipHorizontal')?.classList.toggle('rd-btn-on', !!style.flipH);
+    document.getElementById('btn-flipVertical')?.classList.toggle('rd-btn-on', !!style.flipV);
+    const rotation = document.getElementById('prop-rotation') as HTMLInputElement | null;
+    if (rotation && document.activeElement !== rotation) rotation.value = String(Number(style.rotation) || 0);
   }
 }

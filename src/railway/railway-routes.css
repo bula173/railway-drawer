@@ -1,0 +1,259 @@
+/* Route tool, route tables, km ruler (src/railway/install-railway-routes.ts).
+   Chrome colors: --rd-* theme tokens only (styles/variables.css). The canvas overlays (route
+   highlight, km ruler) are diagram content with fixed colors that read on both canvas pages. */
+
+#graph-container.rd-route-tool-active,
+#graph-container.rd-route-tool-active * {
+  cursor: pointer !important;
+}
+
+#btn-route-tool.active {
+  background: var(--rd-route-line);
+  outline: 1px solid var(--rd-route);
+}
+
+.rd-route-overlay .rd-route-hl-casing {
+  fill: none;
+  stroke: var(--rd-canvas-bg);
+  stroke-width: 12;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  opacity: 0.8;
+  vector-effect: non-scaling-stroke;
+}
+
+/* stylelint-disable color-no-hex, function-disallowed-list -- diagram content: the route highlight is drawn over the
+   canvas in the route tool's orange, the same in both themes (like the diagram itself) */
+.rd-route-overlay .rd-route-hl {
+  fill: none;
+  stroke: #ff8f00;
+  stroke-width: 7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  opacity: 0.85;
+  vector-effect: non-scaling-stroke;
+}
+
+.rd-route-overlay .rd-route-hl-signal {
+  fill: rgba(255, 143, 0, 0.12);
+  stroke: #ff8f00;
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+  vector-effect: non-scaling-stroke;
+}
+
+/* Guidance after the start signal (route-tool.ts): reachable exits outlined, the other signals dimmed */
+.rd-route-overlay .rd-route-hl-target {
+  fill: none;
+  stroke: #ff8f00;
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+}
+/* stylelint-enable color-no-hex, function-disallowed-list */
+
+.rd-route-overlay .rd-route-dim {
+  fill: var(--rd-canvas-bg);
+  fill-opacity: 0.72;
+  stroke: none;
+}
+
+.rd-route-tool {
+  position: fixed;
+  z-index: 900;
+  width: 320px;
+  max-height: 60vh;
+  overflow: auto;
+  background: var(--rd-surface);
+  color: var(--rd-text);
+  border: 1px solid var(--rd-route-border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px var(--rd-shadow);
+  font: 12px/1.4 system-ui, sans-serif;
+}
+
+.rd-route-tool-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 8px;
+  background: var(--rd-route-bg);
+  border-bottom: 1px solid var(--rd-route-line);
+}
+
+.rd-route-tool-body {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rd-route-status {
+  margin: 0;
+}
+
+.rd-route-status.rd-route-none {
+  color: var(--rd-danger);
+  font-weight: 600;
+}
+
+.rd-route-paths {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rd-route-path {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.rd-route-id {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.rd-route-id-input {
+  flex: 1;
+  padding: 3px 5px;
+  border: 1px solid var(--rd-input-border);
+  border-radius: 3px;
+  background: var(--rd-input-bg);
+  color: var(--rd-input-text);
+}
+
+.rd-route-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--rd-border-strong);
+  border-radius: 3px;
+  background: var(--rd-surface-2);
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.rd-route-create {
+  background: var(--rd-route);
+  border-color: var(--rd-route-strong);
+  color: var(--rd-route-on-accent);
+  font-weight: 600;
+}
+
+.rd-route-close {
+  padding: 0 6px;
+}
+
+.rd-route-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: var(--rd-backdrop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rd-route-dialog {
+  width: min(960px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  display: flex;
+  flex-direction: column;
+  background: var(--rd-surface);
+  color: var(--rd-text);
+  border-radius: 6px;
+  box-shadow: 0 8px 32px var(--rd-shadow);
+  font: 13px/1.4 system-ui, sans-serif;
+}
+
+.rd-route-dialog-title {
+  margin: 0;
+  padding: 12px 16px 4px;
+  font-size: 15px;
+}
+
+.rd-route-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px 16px 0;
+  border-bottom: 1px solid var(--rd-border);
+}
+
+.rd-route-tab {
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.rd-route-tab[aria-selected='true'] {
+  border-color: var(--rd-border);
+  border-radius: 4px 4px 0 0;
+  background: var(--rd-route-bg);
+  font-weight: 600;
+}
+
+.rd-route-dialog-content {
+  overflow: auto;
+  padding: 12px 16px;
+  min-height: 120px;
+}
+
+.rd-route-table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.rd-route-table th,
+.rd-route-table td {
+  border: 1px solid var(--rd-border);
+  padding: 4px 6px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.rd-route-table th {
+  background: var(--rd-surface-3);
+  position: sticky;
+  top: 0;
+}
+
+.rd-route-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--rd-border);
+}
+
+/* stylelint-disable color-no-hex -- diagram content: the km ruler is drawn over the canvas, the same in both themes */
+.rd-km-ruler-line {
+  fill: none;
+  stroke: #1565c0;
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.rd-km-tick {
+  stroke: #1565c0;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.rd-km-major {
+  stroke-width: 2;
+}
+
+.rd-km-label {
+  fill: #1565c0;
+  font: 10px system-ui, sans-serif;
+  paint-order: stroke;
+  stroke: #ffffff;
+  stroke-width: 3px;
+}
+/* stylelint-enable color-no-hex */

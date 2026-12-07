@@ -5,12 +5,10 @@
  *        clone the SVG, clear the model.
  */
 import { Graph, Rectangle, Shape } from '@maxgraph/core';
-import { installUserObjectLabels, registerDrawioNamedStyles } from '../../services/drawio-xml';
-import { installTableSupport } from '../../drawio-shapes/js/shapes-edges';
-import { installDrawioHtmlLabels } from '../../drawio-shapes/engine/html-labels';
-import { installDanglingEdgeStyles, installInheritStyleValues } from '../../drawio-shapes/engine/view-fixes';
+import { setupGraph } from '../setup-graph';
+import { drawioColorModeKey, setGraphColorMode } from '../../drawio-shapes/engine/graph-compat';
 import type { PaletteEngine, PaletteEntry } from './contracts';
-import { applyDrawioDefaultStyles, createCellsForEntry, entryStyles } from './entry-cells';
+import { createCellsForEntry, entryStyles } from './entry-cells';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -34,6 +32,11 @@ export interface RenderOptions {
    * with the translate floored at this output scale; the caller rasterizes the SVG scaled by it.
    */
   exportScale?: number;
+  /**
+   * Light rendering whatever the app theme (image exports: draw.io exports the light colours
+   * unless asked for a dark export); the hidden graph follows the theme again afterwards.
+   */
+  light?: boolean;
 }
 
 /**
@@ -125,9 +128,13 @@ export class ThumbnailRenderer {
     this.disposeGraph();
   }
 
-  /** Cached thumbnail (a fresh clone each call), keyed by entry id and box size (default square). */
+  /**
+   * Cached thumbnail (a fresh clone each call), keyed by entry id, box size (default square) and
+   * the colour mode: thumbnails follow the app theme like the canvas (dark rendering in dark mode).
+   */
   thumbnail(entry: PaletteEntry, size = THUMB_SIZE, height = size): Promise<SVGSVGElement> {
-    const key = height === size ? `${entry.id}@${size}` : `${entry.id}@${size}x${height}`;
+    const mode = drawioColorModeKey();
+    const key = (height === size ? `${entry.id}@${size}` : `${entry.id}@${size}x${height}`) + (mode ? `@${mode}` : '');
     let pending = this.cache.get(key);
     if (!pending) {
       pending = this.render(entry, { width: size, height });
@@ -165,20 +172,9 @@ export class ThumbnailRenderer {
     });
     document.body.appendChild(host);
     const graph = new Graph(host);
-    graph.setEnabled(false);
-    graph.setTooltips(false);
-    graph.gridEnabled = false;
-    const stylesheet = graph.getStylesheet();
-    applyDrawioDefaultStyles(stylesheet);
-    registerDrawioNamedStyles(stylesheet);
-    installUserObjectLabels(graph);
-    this.engine.installDrawioCompat(graph);
-    // html=1 labels as (sanitized) HTML, as in draw.io
-    installDrawioHtmlLabels(graph);
-    installDanglingEdgeStyles(graph);
-    installInheritStyleValues(graph);
-    // Tables, lists and cross-functional flowcharts (layout, startSize, collapsed rendering)
-    installTableSupport(graph);
+    // the same rendering setup as every tab graph (draw.io styles, UserObject labels, light-dark(),
+    // sanitized HTML labels as the outermost getLabel wrapper, edge styles, tables): setup-graph.ts
+    setupGraph(graph, 'thumbnail');
     this.host = host;
     this.graph = graph;
     return graph;
@@ -189,6 +185,7 @@ export class ThumbnailRenderer {
     const model = graph.getDataModel();
     const view = graph.view;
     const border = opts.border ?? THUMB_BORDER;
+    if (opts.light) setGraphColorMode(graph, false);
     try {
       view.scaleAndTranslate(opts.scale ?? 1, 0, 0);
       const cells = createCellsForEntry(entry);
@@ -256,6 +253,7 @@ export class ThumbnailRenderer {
     } finally {
       model.clear();
       view.scaleAndTranslate(1, 0, 0);
+      if (opts.light) setGraphColorMode(graph, null);
     }
   }
 

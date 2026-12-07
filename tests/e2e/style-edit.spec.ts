@@ -14,6 +14,8 @@
  */
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { autosaveText } from './autosave-cache';
+import { openLeftTab } from './menu-helpers';
 
 /** Runs `body` (function body text) with `graph` = the active tab's graph and `arg`. */
 async function inGraph<T>(page: Page, body: string, arg?: unknown): Promise<T> {
@@ -83,7 +85,6 @@ async function freshApp(page: Page): Promise<void> {
   await page.goto('/');
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await expect(page.locator('body')).toHaveAttribute('data-editor', 'legacy');
   await expect(page.locator('#tabs-container .tab-button.active')).toHaveCount(1);
 }
 
@@ -143,7 +144,7 @@ test.describe('style edits on inserted templates and palette shapes', () => {
     page.on('pageerror', (err) => pageErrors.push(err.message));
     await freshApp(page);
 
-    await page.locator('.left-panel-tab-btn', { hasText: 'Templates' }).click();
+    await openLeftTab(page, 'templates');
     await page.locator('#templates-panel [data-section="builtin"] .rd-tpl-tile').first().click();
     await page.locator('.rd-tpl-popover [data-action="insert"]').click();
     await expect.poll(async () => (await selectionIds(page)).length).toBeGreaterThan(10);
@@ -187,7 +188,10 @@ test.describe('style edits on inserted templates and palette shapes', () => {
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await ownStyleOf(page, edge!.id)).strokeColor).toBe(edge!.style.strokeColor);
 
-    // A shape inside a group: first click selects the group, the next one the child
+    // A shape inside a group: first click selects the group, the next one the child (zoom 4: the
+    // template's symbols have the standard sizes, a 50x20 signal's 8 px lamps need room for a
+    // click away from their connection points and the group's handles)
+    await inGraph(page, 'graph.zoomTo(4);');
     const child = await inGraph<{ id: string; group: string; style: Record<string, unknown> } | null>(page, helpers(`
       let best = null;
       for (const g of graph.getDefaultParent().children) {
@@ -230,7 +234,7 @@ test.describe('style edits on inserted templates and palette shapes', () => {
     expect(noLinePainted.every((p) => p.stroke === null || p.stroke === 'none' || p.stroke === 'transparent'), JSON.stringify(noLinePainted)).toBe(true);
 
     // the autosave writes the explicit colors
-    await expect.poll(async () => page.evaluate(() => localStorage.getItem('railway-drawer-cache') ?? ''), { timeout: 15_000 })
+    await expect.poll(async () => autosaveText(page), { timeout: 15_000 })
       .toContain('#123456');
 
     expect(pageErrors).toEqual([]);
@@ -255,7 +259,7 @@ test.describe('style edits on inserted templates and palette shapes', () => {
     await page.reload();
     await expect(page.locator('#tabs-container .tab-button.active')).toHaveCount(1);
 
-    await page.locator('.left-panel-tab-btn', { hasText: 'Templates' }).click();
+    await openLeftTab(page, 'templates');
     await page.locator('#templates-panel [data-section="user"] .rd-tpl-tile').first().click();
     await page.locator('.rd-tpl-popover [data-action="insert"]').click();
     await expect.poll(async () => (await selectionIds(page)).length).toBe(2);

@@ -4,8 +4,9 @@
  * @details Converts PlantUML sequence diagrams to maxGraph with proper layout
  */
 
-import { Graph } from '@maxgraph/core';
+import { Cell, CellStyle, Graph } from '@maxgraph/core';
 import { DiagramData } from './plantuml-parser';
+import { logger } from '../drawio/logger';
 
 export class SequenceDiagramRenderer {
   private graph: Graph;
@@ -47,14 +48,14 @@ export class SequenceDiagramRenderer {
   /**
    * Render sequence diagram into a group
    */
-  renderIntoGroup(diagramData: DiagramData, groupCell: any): void {
-    console.log('[SequenceDiagram] Rendering into group');
+  renderIntoGroup(diagramData: DiagramData, groupCell: Cell): void {
+    logger.debug('SequenceDiagram', 'Rendering into group');
     const parent = groupCell;
 
     // Separate participants from other elements
     const participants = diagramData.elements.filter((el) => el.type === 'participant');
 
-    console.log('[SequenceDiagram] Found participants:', participants.length);
+    logger.debug('SequenceDiagram', 'Found participants:', participants.length);
     if (participants.length === 0) {
       console.warn('[SequenceDiagram] No participants found!');
       return;
@@ -62,7 +63,7 @@ export class SequenceDiagramRenderer {
 
     this.graph.batchUpdate(() => {
       // 1. Draw participant boxes and lifelines
-      const participantMap = new Map<string, { x: number; y: number; cell: any }>();
+      const participantMap = new Map<string, { x: number; y: number; cell: Cell }>();
       participants.forEach((participant, index) => {
         const x = this.startX + index * this.lifelineSpacing;
         const y = this.startY;
@@ -78,7 +79,7 @@ export class SequenceDiagramRenderer {
           y,
           this.participantWidth,
           this.participantHeight,
-          `${style}fontSize=12;fontStyle=bold;` as any
+          `${style}fontSize=12;fontStyle=bold;` as unknown as CellStyle
         );
 
         participantMap.set(participant.id, { x, y: y + this.participantHeight, cell: participantCell });
@@ -89,7 +90,7 @@ export class SequenceDiagramRenderer {
       const maxY = this.startY + this.participantHeight + diagramData.connections.length * this.messageSpacing;
 
       // Create invisible anchor points for messages
-      const messageAnchors = new Map<number, { from: any; to: any }>();
+      const messageAnchors = new Map<number, { from: Cell; to: Cell }>();
 
       diagramData.connections.forEach((connection, index) => {
         const fromInfo = participantMap.get(connection.from);
@@ -105,15 +106,15 @@ export class SequenceDiagramRenderer {
         const y = this.startY + this.participantHeight + (index + 1) * this.messageSpacing;
 
         // Create invisible anchor cells for edge endpoints
-        const fromAnchor = this.graph.insertVertex(parent, null, '', x1 - 5, y - 5, 10, 10, 'opacity=0;' as any);
-        const toAnchor = this.graph.insertVertex(parent, null, '', x2 - 5, y - 5, 10, 10, 'opacity=0;' as any);
+        const fromAnchor = this.graph.insertVertex(parent, null, '', x1 - 5, y - 5, 10, 10, 'opacity=0;' as unknown as CellStyle);
+        const toAnchor = this.graph.insertVertex(parent, null, '', x2 - 5, y - 5, 10, 10, 'opacity=0;' as unknown as CellStyle);
 
         // Draw message arrow between anchors
         const isAsync = connection.type === 'async';
         const isDashed = isAsync ? '1' : '0';
         const msgStyle = `dashed=${isDashed};endArrow=block;fontSize=11;labelBackgroundColor=white;`;
 
-        this.graph.insertEdge(parent, null, connection.label || '', fromAnchor, toAnchor, msgStyle as any);
+        this.graph.insertEdge(parent, null, connection.label || '', fromAnchor, toAnchor, msgStyle as unknown as CellStyle);
 
         messageAnchors.set(index, { from: fromAnchor, to: toAnchor });
       });
@@ -121,100 +122,13 @@ export class SequenceDiagramRenderer {
       // 3. Draw lifelines (vertical dashed lines)
       participantMap.forEach((info) => {
         const lifelineStyle = 'dashed=1;strokeColor=#999999;endArrow=none;startArrow=none;';
-        const lifelineStart = this.graph.insertVertex(parent, null, '', info.x - 5, lifelineY - 5, 10, 10, 'opacity=0;' as any);
-        const lifelineEnd = this.graph.insertVertex(parent, null, '', info.x - 5, maxY + this.messageSpacing - 5, 10, 10, 'opacity=0;' as any);
-        this.graph.insertEdge(parent, null, '', lifelineStart, lifelineEnd, lifelineStyle as any);
+        const lifelineStart = this.graph.insertVertex(parent, null, '', info.x - 5, lifelineY - 5, 10, 10, 'opacity=0;' as unknown as CellStyle);
+        const lifelineEnd = this.graph.insertVertex(parent, null, '', info.x - 5, maxY + this.messageSpacing - 5, 10, 10, 'opacity=0;' as unknown as CellStyle);
+        this.graph.insertEdge(parent, null, '', lifelineStart, lifelineEnd, lifelineStyle as unknown as CellStyle);
       });
     });
 
     // Fit diagram to view
-    setTimeout(() => this.graph.fit(50), 100);
-  }
-
-  /**
-   * Render sequence diagram with proper layout
-   */
-  render(diagramData: DiagramData): void {
-    console.log('[SequenceDiagram] Rendering', diagramData);
-    const parent = this.graph.getDefaultParent();
-
-    // Separate participants from other elements
-    const participants = diagramData.elements.filter((el) => el.type === 'participant');
-
-    console.log('[SequenceDiagram] Found participants:', participants.length);
-    if (participants.length === 0) {
-      console.warn('[SequenceDiagram] No participants found!');
-      return;
-    }
-
-    this.graph.batchUpdate(() => {
-      // 1. Draw participant boxes and lifelines
-      const participantMap = new Map<string, { x: number; y: number; cell: any }>();
-      participants.forEach((participant, index) => {
-        const x = this.startX + index * this.lifelineSpacing;
-        const y = this.startY;
-
-        const style = this.getStyleForParticipantType(participant.stereotype);
-
-        // Participant box with proper shape
-        const participantCell = this.graph.insertVertex(
-          parent,
-          `seq_participant_${participant.id}`,
-          participant.label,
-          x - this.participantWidth / 2,
-          y,
-          this.participantWidth,
-          this.participantHeight,
-          `${style}fontSize=12;fontStyle=bold;` as any
-        );
-
-        participantMap.set(participant.id, { x, y: y + this.participantHeight, cell: participantCell });
-      });
-
-      // 2. Draw messages with anchor points
-      const lifelineY = this.startY + this.participantHeight;
-      const maxY = this.startY + this.participantHeight + diagramData.connections.length * this.messageSpacing;
-
-      // Create invisible anchor points for messages
-      const messageAnchors = new Map<number, { from: any; to: any }>();
-
-      diagramData.connections.forEach((connection, index) => {
-        const fromInfo = participantMap.get(connection.from);
-        const toInfo = participantMap.get(connection.to);
-
-        if (!fromInfo || !toInfo) {
-          console.warn(`[SequenceDiagram] Missing participant: ${connection.from} or ${connection.to}`);
-          return;
-        }
-
-        const x1 = fromInfo.x;
-        const x2 = toInfo.x;
-        const y = this.startY + this.participantHeight + (index + 1) * this.messageSpacing;
-
-        // Create invisible anchor cells for edge endpoints
-        const fromAnchor = this.graph.insertVertex(parent, null, '', x1 - 5, y - 5, 10, 10, 'opacity=0;' as any);
-        const toAnchor = this.graph.insertVertex(parent, null, '', x2 - 5, y - 5, 10, 10, 'opacity=0;' as any);
-
-        // Draw message arrow between anchors
-        const isAsync = connection.type === 'async';
-        const isDashed = isAsync ? '1' : '0';
-        const msgStyle = `dashed=${isDashed};endArrow=block;fontSize=11;labelBackgroundColor=white;`;
-
-        this.graph.insertEdge(parent, null, connection.label || '', fromAnchor, toAnchor, msgStyle as any);
-
-        messageAnchors.set(index, { from: fromAnchor, to: toAnchor });
-      });
-
-      // 3. Draw lifelines (vertical dashed lines)
-      participantMap.forEach((info) => {
-        const lifelineStyle = 'dashed=1;strokeColor=#999999;endArrow=none;startArrow=none;';
-        const lifelineStart = this.graph.insertVertex(parent, null, '', info.x - 5, lifelineY - 5, 10, 10, 'opacity=0;' as any);
-        const lifelineEnd = this.graph.insertVertex(parent, null, '', info.x - 5, maxY + this.messageSpacing - 5, 10, 10, 'opacity=0;' as any);
-        this.graph.insertEdge(parent, null, '', lifelineStart, lifelineEnd, lifelineStyle as any);
-      });
-    });
-
-    // Fit to view
     setTimeout(() => this.graph.fit(50), 100);
   }
 }

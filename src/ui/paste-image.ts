@@ -1,4 +1,5 @@
 import { Graph } from '@maxgraph/core';
+import { logger } from '../drawio/logger';
 
 export class PasteImageController {
   private graph: Graph;
@@ -69,8 +70,9 @@ export class PasteImageController {
 
       // Get the center of the current view
       const container = this.graph.getContainer();
-      const centerX = container.scrollLeft + container.clientWidth / 2;
-      const centerY = container.scrollTop + container.clientHeight / 2;
+      const { scale, translate } = this.graph.view;
+      const centerX = (container.scrollLeft + container.clientWidth / 2) / scale - translate.x;
+      const centerY = (container.scrollTop + container.clientHeight / 2) / scale - translate.y;
 
       // Create the image cell
       this.graph.batchUpdate(() => {
@@ -93,9 +95,7 @@ export class PasteImageController {
         this.graph.setSelectionCells([cell]);
       });
 
-      console.log(
-        `[PasteImage] Image pasted successfully: ${blob.type} (${(blob.size / 1024).toFixed(1)} KB)`
-      );
+      logger.debug('PasteImage', `Image pasted successfully: ${blob.type} (${(blob.size / 1024).toFixed(1)} KB)`);
     };
 
     img.src = dataUrl;

@@ -25,9 +25,12 @@ import { LEGACY_MXARROWS_TO_DRAWIO } from '../../shapes/drawio-arrows/registry';
 const ROOT = path.resolve(__dirname, '../../..');
 const DATA = path.join(ROOT, 'src/drawio-shapes/palettes/data');
 
+/** The palettes this file covers entry by entry; all other draw.io palettes: drawio-xml-all-palettes.test.ts. */
+const CORE_PALETTE_FILES = ['general', 'misc', 'advanced', 'basic', 'arrows2', 'flowchart', 'arrows'].map((id) => `${id}.json`);
+
 const palettes: PaletteDef[] = fs
   .readdirSync(DATA)
-  .filter((f) => f.endsWith('.json'))
+  .filter((f) => CORE_PALETTE_FILES.includes(f))
   .sort()
   .map((f) => JSON.parse(fs.readFileSync(path.join(DATA, f), 'utf8')) as PaletteDef);
 
@@ -120,8 +123,8 @@ describe('draw.io palette entries round-trip through the save path', () => {
 });
 
 describe('ERTMS library (public/libraries/ertms.xml) round-trips', () => {
-  it('has the 40 tiles', () => {
-    expect(ertmsEntries).toHaveLength(40);
+  it('has the 37 tiles', () => {
+    expect(ertmsEntries).toHaveLength(37);
   });
 
   it.each(ertmsEntries.map((e, i) => [i, e] as const))('entry %i keeps its draw.io styles', (_i, entry) => {

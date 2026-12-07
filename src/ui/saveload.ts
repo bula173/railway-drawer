@@ -1,36 +1,24 @@
-import { Graph, GraphDataModel, Rectangle } from '@maxgraph/core';
-import {
-  emptyDrawioModelXml,
-  exportModelToDrawioXml,
-  importModelXml,
-  sanitizeXmlText,
-  type PageSettings,
-} from '../services/drawio-xml';
-import { ProjectService } from '../services/project-service';
-import { PlantUmlGroupManager } from '../services/plantuml-group-manager';
-import { GraphCommandService } from '../services/graph-command-service';
-import type { ScenarioSet } from '../scenarios/scenario-model';
+/**
+ * @file saveload.ts
+ * @brief File I/O of one tab over its DiagramDocument (document/diagram-document.ts): File > Save /
+ *        Ctrl+S (download, or the remote binding's save), File > Open of a file or file text,
+ *        File > Export (.drawio), with the user-facing notifications, the save status and the
+ *        top-bar title. The document state itself (model, project, pages, sections) is the
+ *        document's.
+ */
+// Feature sections of the project file (scenarios, Railway Script): registered before any DiagramDocument exists
+import '../scenarios/project-section';
+import '../railway-script/project-section';
+import '../print/project-section';
+import type { Graph } from '@maxgraph/core';
+import { DiagramDocument } from '../document/diagram-document';
+import { resetCanvasScroll } from './canvas-scroll';
+import { applyGridSettings } from './grid-toggle';
 import { globalNotificationManager } from './notification';
 import { globalSaveStatusIndicator } from './save-status';
+import { logger } from '../drawio/logger';
 
-/** Current marker: base64 of the UTF-8 encoded JSON. */
-const PLANTUML_METADATA_UTF8_MARKER = 'PLANTUML_METADATA_UTF8';
-/** Legacy marker: plain btoa() of the JSON (Latin-1 only). Still read for older files and caches. */
-const PLANTUML_METADATA_LEGACY_MARKER = 'PLANTUML_METADATA';
-
-function utf8ToBase64(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  bytes.forEach((byte) => {
-    binary += String.fromCharCode(byte);
-  });
-  return btoa(binary);
-}
-
-function base64ToUtf8(base64: string): string {
-  const binary = atob(base64);
-  return new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
-}
+export { modelXmlToJsonCells, type JsonExport, type JsonExportCell } from '../document/diagram-document';
 
 function readFileText(file: File): Promise<string> {
   return new Promise<string>((resolve, reject) => {
@@ -45,61 +33,51 @@ function readFileText(file: File): Promise<string> {
 }
 
 export class SaveLoadController {
-  private graph: Graph;
-  private projectService: ProjectService;
-  private plantumlGroupManager: PlantUmlGroupManager;
-  private commandService: GraphCommandService | null;
-  /** Page settings of the loaded draw.io model, written back on save. */
-  private pageSettings: PageSettings = {};
-  /** Set while the tab is bound to a remote file: saveProject() saves there instead. */
-  private saveHandler: (() => void) | null = null;
+  readonly document: DiagramDocument;
+  /** Told after a file from disk was opened into this tab (the remote session unbinds the tab). */
+  private localFileOpenedListeners = new Set<() => void>();
+  private readonly stopNameListener: () => void;
 
-  constructor(graph: Graph, commandService: GraphCommandService | null = null) {
-    this.graph = graph;
-    this.commandService = commandService;
-    this.projectService = new ProjectService();
-    this.plantumlGroupManager = new PlantUmlGroupManager(graph);
-    // Ctrl/Cmd+S is dispatched once, to the active tab, by the global shortcut handler in legacy-main.ts.
+  constructor(document: DiagramDocument) {
+    this.document = document;
+    // The top-bar title follows the shown tab's project name (renames and opened files)
+    this.stopNameListener = document.onProjectNameChange((name) => this.updateProjectNameUI(name));
+    // Ctrl/Cmd+S is dispatched once, to the active tab, by the `save` command (ui/commands keymap).
     // A per-controller `document` listener here downloaded one file per open tab.
     // The .save-status element is owned by globalSaveStatusIndicator; writing it directly
     // from here overwrote autosave error messages.
   }
 
+  destroy(): void {
+    this.stopNameListener();
+    this.localFileOpenedListeners.clear();
+  }
+
   /**
    * Ctrl/Cmd+S and File > Save. A tab bound to a remote file (SharePoint, ...) saves back there
-   * through the handler set by the remote session; otherwise the file is downloaded.
+   * through the document's save handler set by the remote session; otherwise the file is downloaded.
    */
   saveProject(): void {
-    if (this.saveHandler) {
-      this.saveHandler();
+    const handler = this.document.getSaveHandler();
+    if (handler) {
+      handler();
       return;
     }
     this.saveProjectToDisk();
   }
 
-  /** Replaces what saveProject() does (null: download again). Used for remote-file tabs. */
-  setSaveHandler(handler: (() => void) | null): void {
-    this.saveHandler = handler;
-  }
-
-  /** The whole tab as a native draw.io file (`<mxfile>`: shown page plus the preserved pages). */
-  getProjectXml(): string {
-    return this.projectService.generateProjectXml(this.serializeToXml());
-  }
-
   /** Downloads the tab as a file, whatever saveProject() is bound to. */
   saveProjectToDisk(): void {
     try {
-      console.log('[SaveLoad] Starting save...');
-      const graphXml = this.serializeToXml();
-      console.log('[SaveLoad] Graph serialized, length:', graphXml.length);
-      const projectXml = this.projectService.generateProjectXml(graphXml);
-      console.log('[SaveLoad] Project XML generated, length:', projectXml.length);
-      const filename = `${this.projectService.getProjectName() || 'diagram'}.railwaydrawer`;
-      console.log('[SaveLoad] Filename:', filename);
-      this.projectService.exportToFile(projectXml, filename);
-      this.markAsSavedToDisk();
-      console.log('[SaveLoad] Project saved as', filename);
+      logger.debug('SaveLoad', 'Starting save...');
+      const projectXml = this.document.getProjectXml();
+      logger.debug('SaveLoad', 'Project XML generated, length:', projectXml.length);
+      // A draw.io file (<mxfile>): .drawio, like Export As… and the Share dialog's download
+      const filename = `${this.document.getProjectName() || 'diagram'}.drawio`;
+      logger.debug('SaveLoad', 'Filename:', filename);
+      this.document.exportToFile(projectXml, filename);
+      this.markAsSavedToDisk(filename);
+      logger.debug('SaveLoad', 'Project saved as', filename);
     } catch (error) {
       console.error('[SaveLoad] Save failed:', error);
     }
@@ -118,6 +96,15 @@ export class SaveLoadController {
       throw error;
     }
     await this.loadProjectXml(xml, file.name);
+    this.localFileOpenedListeners.forEach((listener) => listener());
+  }
+
+  /** Calls `listener` after each successful loadProjectFromFile (File > Open); returns the unsubscribe function. */
+  onLocalFileOpened(listener: () => void): () => void {
+    this.localFileOpenedListeners.add(listener);
+    return () => {
+      this.localFileOpenedListeners.delete(listener);
+    };
   }
 
   /**
@@ -127,23 +114,15 @@ export class SaveLoadController {
   async loadProjectXml(xml: string, sourceName: string, opts: { quiet?: boolean } = {}): Promise<void> {
     const file = { name: sourceName };
     try {
-      console.log('[SaveLoad] Starting file import:', file.name);
-      const result = await this.projectService.parseProjectXml(xml);
-      console.log('[SaveLoad] File imported, metadata:', result.metadata);
-      console.log('[SaveLoad] Deserializing graph...');
-
-      // Use the same load method that works for cache
-      this.load(result.graphXml);
-
-      console.log('[SaveLoad] Graph deserialized');
-      this.projectService.setProjectMetadata(result.metadata);
-      // Pages 2..n are not shown, but are kept so a save writes them back unchanged
-      this.projectService.setExtraPages(result.extraPages);
-      this.projectService.setPageId(result.pageId);
-      // The file's scenarios replace the tab's (none in the file: the tab has none afterwards)
-      this.projectService.scenarios.replaceAll(result.scenarios);
-      this.updateProjectNameUI(result.metadata.name);
-      this.markAsSavedToDisk();
+      logger.debug('SaveLoad', 'Starting file import:', file.name);
+      const result = await this.document.parseProjectXml(xml);
+      logger.debug('SaveLoad', 'File imported, metadata:', result.metadata);
+      // Model first (the current diagram is kept when it fails), then name, pages and sections
+      this.document.applyParsedProject(result);
+      // A file whose old app layers were migrated differs from the file on disk: unsaved
+      if (this.document.hasUnsavedLoadChanges()) globalSaveStatusIndicator.setUnsaved();
+      else this.markAsSavedToDisk(file.name);
+      this.reportLoadMigration(file.name);
       if (result.extraPageNames.length > 0) {
         const names = result.extraPageNames.map((name) => `"${name}"`).join(', ');
         globalNotificationManager.warning(
@@ -153,7 +132,7 @@ export class SaveLoadController {
       } else if (!opts.quiet) {
         globalNotificationManager.success(`Opened ${file.name}`);
       }
-      console.log('[SaveLoad] Project loaded:', result.metadata.name);
+      logger.debug('SaveLoad', 'Project loaded:', result.metadata.name);
     } catch (error) {
       console.error('[SaveLoad] Failed to load project:', error);
       const reason = error instanceof Error ? error.message : String(error);
@@ -167,238 +146,46 @@ export class SaveLoadController {
    * draw.io (web and desktop) opens directly.
    */
   save(): string {
-    const xml = this.projectService.generateProjectXml(this.serializeToXml());
-    const name = this.projectService.getProjectName() || 'diagram';
-    this.projectService.exportToFile(xml, `${name}.drawio`);
-    console.log('[SaveLoad] Diagram exported');
+    const xml = this.document.getProjectXml();
+    const name = this.document.getProjectName() || 'diagram';
+    this.document.exportToFile(xml, `${name}.drawio`);
+    logger.debug('SaveLoad', 'Diagram exported');
     return xml;
   }
 
-  /**
-   * Replaces the diagram with the model in `xml`.
-   * The XML is fully decoded into a scratch model first; the current diagram is only replaced
-   * once that succeeded, otherwise this throws and the diagram is left untouched.
-   * The load is not undoable: the undo history is cleared afterwards.
-   */
-  load(xml: string): void {
-    if (!xml || xml.trim().length === 0) {
-      console.warn('[SaveLoad] Empty XML, skipping load');
-      return;
-    }
-
-    console.log('[SaveLoad] Loading XML, length:', xml.length);
-
-    // Caches written before control characters were filtered on save are otherwise unreadable
-    xml = sanitizeXmlText(xml);
-    ProjectService.validateGraphModelXml(xml);
-
-    // Native draw.io <mxGraphModel>, or the legacy <GraphDataModel> of earlier versions
-    const scratchModel = new GraphDataModel();
-    const emptyRoot = scratchModel.getRoot();
-    const pageSettings = importModelXml(xml, scratchModel);
-    const loadedRoot = scratchModel.getRoot();
-    if (!loadedRoot || loadedRoot === emptyRoot) {
-      throw new Error('The diagram data contains no cells');
-    }
-
-    this.graph.clearSelection();
-    this.graph.getDataModel().setRoot(loadedRoot);
-    this.applyPageSettings(pageSettings ?? {});
-
-    // Restore PlantUML metadata
-    this.restorePlantUmlMetadata(xml);
-
-    this.graph.refresh();
-    this.commandService?.clearHistory();
-    console.log('[SaveLoad] Diagram loaded');
-  }
-
-
-  /**
-   * Serializes the diagram as a draw.io `<mxGraphModel>` (plus the PlantUML metadata comment).
-   * Used for file save, File > Export and the browser cache.
-   */
-  serializeToXml(): string {
-    const page: PageSettings = { ...this.pageSettings, gridSize: this.graph.gridSize };
-    try {
-      console.log('[SaveLoad] Serializing graph...');
-      // Image data URLs stay in the output: custom shapes and uploaded images have no other
-      // source to be rebuilt from, so stripping them would lose content on reload.
-      let xml = exportModelToDrawioXml(this.graph.getDataModel(), {
-        stylesheet: this.graph.getStylesheet(),
-        page,
-        htmlLabels: this.graph.isHtmlLabels(),
-      });
-
-      // Embed PlantUML metadata
-      xml = this.embedPlantUmlMetadata(xml);
-
-      console.log('[SaveLoad] Serialized, length:', xml.length);
-      return xml;
-    } catch (e) {
-      console.error('[SaveLoad] Serialization error:', e);
-      return emptyDrawioModelXml(page);
-    }
-  }
-
-  /** Keeps the page settings of a loaded draw.io model and applies the grid size. */
-  private applyPageSettings(settings: PageSettings): void {
-    this.pageSettings = { ...settings };
-    if (settings.gridSize && settings.gridSize > 0) {
-      this.graph.gridSize = settings.gridSize;
-    }
-    if (settings.pageWidth && settings.pageHeight) {
-      this.graph.pageFormat = new Rectangle(0, 0, settings.pageWidth, settings.pageHeight);
-    }
-    if (settings.pageScale && settings.pageScale > 0) {
-      this.graph.pageScale = settings.pageScale;
-    }
-  }
-
-  exportAsJson(): string {
-    const model = (this.graph as any).model;
-    const children = (model as any).children || [];
-    const data = children.map((cell: any) => {
-      // Clone style and remove large SVG data URLs to reduce export size
-      const style = cell.style ? { ...cell.style } : null;
-      if (style && style.image && style.image.startsWith('data:image/svg+xml')) {
-        // Remove SVG data URL - will be regenerated from shape registry on load
-        delete style.image;
-      }
-
-      return {
-        id: cell.id,
-        label: cell.value,
-        geometry: cell.geometry
-          ? {
-              x: cell.geometry.x,
-              y: cell.geometry.y,
-              width: cell.geometry.width,
-              height: cell.geometry.height,
-            }
-          : null,
-        style: style,
-        isVertex: cell.isVertex?.(),
-        isEdge: cell.isEdge?.(),
-      };
-    });
-
-    return JSON.stringify(data, null, 2);
+  /** Tells the user once that the old layers of `name` were converted. */
+  private reportLoadMigration(name: string): void {
+    const m = this.document.lastLoadMigration();
+    if (!m || m.createdLayers === 0) return;
+    globalNotificationManager.info(
+      `${name}: the ${m.layers} layers of an earlier Railway Drawer version were converted to ` +
+        'draw.io layers (see the Layers panel). Save to keep the change.'
+    );
   }
 
   /**
-   * Pages 2..n of the opened file and the shown page's id, which only this controller holds.
-   * The tab cache stores them so a save after a browser reload still writes every page.
+   * Shows the project name in the top-bar title, only while this tab is the shown one (each tab
+   * has its own project; TabManager.switchTab shows the new tab's). Not while it is being edited.
    */
-  getPreservedPages(): { extraPages: string[]; pageId: string | null } {
-    return { extraPages: this.projectService.getExtraPages(), pageId: this.projectService.getPageId() };
-  }
-
-  /** Scenarios of this tab (saved as step pages in the file and in the tab cache). */
-  getScenarios(): ScenarioSet {
-    return this.projectService.scenarios;
-  }
-
-  /** Restores what getPreservedPages() returned (from the tab cache). */
-  setPreservedPages(extraPages: string[], pageId: string | null): void {
-    this.projectService.setExtraPages(extraPages);
-    this.projectService.setPageId(pageId);
-  }
-
-  setProjectName(name: string): void {
-    this.projectService.setProjectName(name);
-    this.updateProjectNameUI(name);
-  }
-
-  getProjectName(): string {
-    return this.projectService.getProjectName();
-  }
-
   private updateProjectNameUI(name: string): void {
-    const titleElement = document.querySelector('.document-title') as HTMLElement;
-    if (titleElement) {
+    const container = this.document.graph.container;
+    if (!container || !container.isConnected || container.style.display === 'none') return;
+    const titleElement = document.querySelector('.document-title') as HTMLElement | null;
+    if (titleElement && !titleElement.querySelector('input')) {
       titleElement.textContent = name;
     }
   }
 
-  markAsSavedToDisk(): void {
-    globalSaveStatusIndicator.setSavedToDisk();
+  /** Save status "Saved to <target>" (file name or storage provider) after a real save/open. */
+  markAsSavedToDisk(target?: string): void {
+    globalSaveStatusIndicator.setSavedToDisk(target);
   }
+}
 
-  /**
-   * Embed PlantUML metadata into XML before serialization.
-   * The authoritative copy is the group cell's `rdPlantUml` style key (written by
-   * exportModelToDrawioXml), which survives a re-save in draw.io; this comment is kept for
-   * earlier versions of the app, which read only the comment.
-   */
-  private embedPlantUmlMetadata(xml: string): string {
-    try {
-      const plantumlGroups = this.plantumlGroupManager.getAllPlantUmlGroups();
-      if (plantumlGroups.length === 0) return xml;
-
-      console.log('[SaveLoad] Embedding PlantUML metadata for', plantumlGroups.length, 'groups');
-
-      // Create a root element to hold PlantUML data
-      const plantumlData = plantumlGroups.map((group) => {
-        const metadata = this.plantumlGroupManager.getPlantUmlMetadata(group);
-        return {
-          cellId: group.getId(),
-          cellLabel: group.getValue(),
-          plantumlSource: metadata?.plantumlSource || '',
-          diagramType: metadata?.diagramType || '',
-          createdAt: metadata?.createdAt || 0,
-          lastModified: metadata?.lastModified || 0,
-        };
-      });
-
-      // Store PlantUML metadata as JSON in a comment at the end
-      // UTF-8 base64: plain btoa() throws on characters outside Latin-1 (e.g. Polish 'ą', 'ł')
-      const comment = `\n<!-- ${PLANTUML_METADATA_UTF8_MARKER}:${utf8ToBase64(JSON.stringify(plantumlData))} -->`;
-      return xml + comment;
-    } catch (e) {
-      console.warn('[SaveLoad] Failed to embed PlantUML metadata:', e);
-      return xml; // Return original XML on failure
-    }
-  }
-
-  /**
-   * Extract and restore PlantUML metadata from XML after deserialization
-   */
-  private restorePlantUmlMetadata(xml: string): void {
-    try {
-      const utf8Match = xml.match(new RegExp(`<!-- ${PLANTUML_METADATA_UTF8_MARKER}:(.+?) -->`));
-      const legacyMatch = utf8Match ? null : xml.match(new RegExp(`<!-- ${PLANTUML_METADATA_LEGACY_MARKER}:(.+?) -->`));
-      let json: string;
-      if (utf8Match?.[1]) {
-        json = base64ToUtf8(utf8Match[1]);
-      } else if (legacyMatch?.[1]) {
-        json = atob(legacyMatch[1]);
-      } else {
-        console.log('[SaveLoad] No PlantUML metadata found in XML');
-        return;
-      }
-
-      const plantumlData = JSON.parse(json);
-      console.log('[SaveLoad] Restoring PlantUML metadata for', plantumlData.length, 'groups');
-
-      const model = (this.graph as any).model;
-      const cells = (model as any).cells || {};
-
-      plantumlData.forEach((data: any) => {
-        const cell = cells[data.cellId];
-        // The cell's own rdPlantUml style key (read by importModelXml) takes precedence
-        if (cell && !this.plantumlGroupManager.hasPlantUmlMetadata(cell)) {
-          this.plantumlGroupManager.setPlantUmlMetadata(cell, {
-            plantumlSource: data.plantumlSource,
-            diagramType: data.diagramType,
-            createdAt: data.createdAt,
-            lastModified: data.lastModified,
-          });
-          console.log('[SaveLoad] Restored PlantUML metadata for:', data.cellLabel);
-        }
-      });
-    } catch (e) {
-      console.warn('[SaveLoad] Failed to restore PlantUML metadata:', e);
-    }
-  }
+/** A tab's DiagramDocument with the view effects of a load (grid background, scroll reset) wired. */
+export function createTabDocument(graph: Graph, commandService: { clearHistory(): void } | null = null): DiagramDocument {
+  return new DiagramDocument(graph, {
+    commandService,
+    view: { applyGrid: applyGridSettings, resetView: resetCanvasScroll },
+  });
 }

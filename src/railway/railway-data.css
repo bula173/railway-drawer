@@ -1,0 +1,268 @@
+/* Railway object data: right-panel Data and Checks views, File > Export Railway Data submenu (src/railway).
+   Colors: --rd-* theme tokens only (styles/variables.css), both themes. */
+
+#railway-data-panel[hidden],
+#railway-checks-panel[hidden] {
+  display: none !important;
+}
+#railway-data-panel,
+#railway-checks-panel {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 0;
+  font-size: 12px;
+  color: var(--rd-text);
+}
+
+/* Five switch buttons in the 280px panel: each keeps its own padding (labels never run together, e.g.
+   "ChecksScenarios"); in a narrower panel a label is cut with an ellipsis (the title names it) */
+.right-panel-switch {
+  gap: 1px;
+  overflow: hidden;
+}
+.right-panel-switch-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  padding: 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rd-rw-badge {
+  display: inline-block;
+  min-width: 16px;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--rd-warning-solid);
+  color: var(--rd-accent-text);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  vertical-align: 1px;
+}
+.rd-rw-badge[hidden] {
+  display: none;
+}
+.rd-rw-badge.rd-rw-badge-error {
+  background: var(--rd-danger-solid);
+}
+
+.rd-rw-data,
+.rd-rw-checks {
+  padding: 10px 12px;
+}
+.rd-rw-empty p {
+  margin: 0 0 8px;
+}
+.rd-rw-muted {
+  color: var(--rd-text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.rd-rw-title {
+  font-weight: 600;
+  font-size: 13px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--rd-divider);
+  overflow-wrap: anywhere;
+}
+.rd-rw-row {
+  display: block;
+  margin-bottom: 8px;
+}
+.rd-rw-label {
+  display: block;
+  margin-bottom: 3px;
+  font-weight: 600;
+}
+.rd-rw-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 6px;
+  border: 1px solid var(--rd-border-strong);
+  border-radius: 3px;
+  font: inherit;
+  background: var(--rd-surface-3);
+  color: inherit;
+}
+.rd-rw-input:disabled {
+  opacity: 0.6;
+}
+.rd-rw-input.rd-rw-invalid {
+  border-color: var(--rd-danger);
+  background: var(--rd-danger-bg);
+}
+.rd-rw-hint {
+  color: var(--rd-text-muted);
+  font-size: 10.5px;
+  margin-top: 2px;
+}
+.rd-rw-hint:empty,
+.rd-rw-problem:empty {
+  display: none;
+}
+.rd-rw-problem {
+  margin-top: 3px;
+  font-size: 11px;
+}
+.rd-rw-problem-error {
+  color: var(--rd-danger);
+}
+.rd-rw-problem-warning {
+  color: var(--rd-warning);
+}
+.rd-rw-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.rd-rw-checks-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.rd-rw-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--rd-border-strong);
+  border-radius: 3px;
+  background: var(--rd-surface-3);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.rd-rw-btn:hover {
+  background: var(--rd-hover);
+}
+.rd-rw-btn-primary {
+  background: var(--rd-accent);
+  border-color: var(--rd-accent);
+  color: var(--rd-accent-text);
+}
+.rd-rw-btn-primary:hover {
+  background: var(--rd-accent-hover);
+}
+.rd-rw-summary {
+  font-weight: 600;
+  margin: 4px 0;
+}
+.rd-rw-summary-error {
+  color: var(--rd-danger);
+}
+.rd-rw-summary-warning {
+  color: var(--rd-warning);
+}
+.rd-rw-summary-ok {
+  color: var(--rd-success);
+}
+.rd-rw-objects {
+  margin-bottom: 8px;
+}
+.rd-rw-issues {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.rd-rw-issue {
+  display: flex;
+  align-items: stretch;
+  border-left: 3px solid var(--rd-warning);
+  margin-bottom: 4px;
+  background: var(--rd-warning-bg);
+}
+.rd-rw-issue-error {
+  border-left-color: var(--rd-danger);
+  background: var(--rd-danger-bg);
+}
+.rd-rw-issue-main {
+  flex: 1 1 auto;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 5px 6px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.rd-rw-issue-main:hover {
+  text-decoration: underline;
+}
+.rd-rw-sev {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--rd-warning);
+}
+.rd-rw-issue-error .rd-rw-sev {
+  color: var(--rd-danger);
+}
+.rd-rw-issue-edit {
+  flex: 0 0 auto;
+  border: none;
+  border-left: 1px solid var(--rd-border);
+  background: transparent;
+  color: var(--rd-link);
+  font: inherit;
+  font-size: 11px;
+  padding: 0 8px;
+  cursor: pointer;
+}
+.rd-rw-section-title {
+  font-weight: 600;
+  margin: 8px 0 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rd-divider);
+}
+.rd-rw-report-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Scenario view: the live drawing is hidden, so its data is not editable */
+body.rd-scenario-viewing #railway-data-panel,
+body.rd-scenario-viewing #railway-checks-panel {
+  pointer-events: none;
+  opacity: 0.45;
+  user-select: none;
+}
+
+/* Related objects of an issue (rule checks) and the rule notes (info) */
+.rd-rw-issue-rel {
+  flex: 0 0 auto;
+  border: none;
+  border-left: 1px solid var(--rd-border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  text-decoration: underline;
+  padding: 0 6px;
+  cursor: pointer;
+}
+
+.rd-rw-notes {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.rd-rw-note {
+  border-left: 3px solid var(--rd-info);
+  background: var(--rd-info-bg);
+  margin-bottom: 4px;
+  padding: 5px 6px;
+  overflow-wrap: anywhere;
+}
+
+.rd-rw-note .rd-rw-sev {
+  color: var(--rd-text);
+}

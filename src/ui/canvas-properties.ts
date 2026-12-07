@@ -1,4 +1,6 @@
 import { Graph } from '@maxgraph/core';
+import { applyGridBackground } from './grid-background';
+import { ActiveSessionBinding, type GraphSession } from './session';
 
 export type CanvasSize = 'A4' | 'A5' | 'Letter' | 'Fullscreen' | 'Custom';
 
@@ -11,8 +13,18 @@ interface CanvasConfig {
   height?: number;
 }
 
+/**
+ * Canvas settings (grid, background, size) of the Canvas Properties section. When it is shown is
+ * decided by PropertiesPanel (properties-state.ts): after a click on the empty canvas, only while
+ * nothing is selected. One view for the app (TabManager's session views): the fields act on the
+ * active session's graph (session.ts); the grid fields show its grid (grid-toggle.ts syncGridUi).
+ */
 export class CanvasProperties {
-  private graph: Graph;
+  /** The bound session's graph (the active tab's). */
+  private graph!: Graph;
+  private bound = false;
+  private readonly listenerAbort = new AbortController();
+  private readonly binding: ActiveSessionBinding<GraphSession>;
   private config: CanvasConfig = {
     size: 'Fullscreen',
     gridEnabled: true,
@@ -28,47 +40,51 @@ export class CanvasProperties {
     Custom: null,
   };
 
-  constructor(graph: Graph) {
-    this.graph = graph;
-    this.setupGraphListeners();
+  /** Follows the active session; with `graph`, stays on that graph (tests). */
+  constructor(graph?: Graph) {
     this.setupEventListeners();
+    this.binding = new ActiveSessionBinding<GraphSession>(
+      (session) => {
+        this.graph = session.graph;
+        this.bound = true;
+      },
+      () => {
+        this.bound = false;
+      },
+      graph ? { graph } : null
+    );
   }
 
-  private setupGraphListeners() {
-    this.graph.addListener('click', (_sender: any, evt: any) => {
-      const cell = evt.getProperty('cell');
-      if (!cell) {
-        this.showCanvasProperties();
-      }
-    });
-
-    this.graph.getSelectionModel().addListener('change', () => {
-      const cells = this.graph.getSelectionCells();
-      if (cells.length > 0) {
-        this.hideCanvasProperties();
-      }
-    });
+  /** Unbinds the view (TabManager's views are destroyed). */
+  destroy(): void {
+    this.listenerAbort.abort();
+    this.binding.dispose();
   }
 
   private setupEventListeners() {
-    document.getElementById('canvas-gridEnabled')?.addEventListener('change', (e) => {
+    const on = (id: string, handler: (e: Event) => void): void => {
+      document.getElementById(id)?.addEventListener('change', (e) => {
+        if (this.bound) handler(e);
+      }, { signal: this.listenerAbort.signal });
+    };
+    on('canvas-gridEnabled', (e) => {
       const enabled = (e.target as HTMLInputElement).checked;
       this.toggleGrid(enabled);
     });
 
-    document.getElementById('canvas-gridSize')?.addEventListener('change', (e) => {
+    on('canvas-gridSize', (e) => {
       const size = parseInt((e.target as HTMLInputElement).value);
       this.setGridSize(size);
     });
 
-    document.getElementById('canvas-bgColor')?.addEventListener('change', (e) => {
+    on('canvas-bgColor', (e) => {
       const color = (e.target as HTMLInputElement).value;
       const textInput = document.getElementById('canvas-bgColorText') as HTMLInputElement;
       if (textInput) textInput.value = color;
       this.setBackgroundColor(color);
     });
 
-    document.getElementById('canvas-bgColorText')?.addEventListener('change', (e) => {
+    on('canvas-bgColorText', (e) => {
       const color = (e.target as HTMLInputElement).value;
       if (/^#[0-9A-F]{6}$/i.test(color)) {
         const colorInput = document.getElementById('canvas-bgColor') as HTMLInputElement;
@@ -77,68 +93,25 @@ export class CanvasProperties {
       }
     });
 
-    document.getElementById('canvas-size')?.addEventListener('change', (e) => {
+    on('canvas-size', (e) => {
       const size = (e.target as HTMLInputElement).value as CanvasSize;
       this.setCanvasSize(size);
     });
   }
 
-  private showCanvasProperties() {
-    const placeholder = document.getElementById('prop-placeholder');
-    const editor = document.getElementById('prop-editor');
-    const canvasProps = document.getElementById('canvas-props');
-
-    if (placeholder) placeholder.style.display = 'none';
-    if (editor) editor.style.display = 'none';
-    if (canvasProps) canvasProps.style.display = 'block';
-  }
-
-  private hideCanvasProperties() {
-    const canvasProps = document.getElementById('canvas-props');
-    if (canvasProps) canvasProps.style.display = 'none';
-  }
-
+  // The tab's graph holds the grid state (gridEnabled / gridSize, also set by a loaded file's page
+  // settings, grid-toggle.ts applyGridSettings), so the background follows it
   toggleGrid(enabled: boolean) {
     this.config.gridEnabled = enabled;
-    const gridColor = '#e0e0e0';
-    const container = this.graph.getContainer();
-
-    if (!container) return;
-
-    if (enabled) {
-      const gridSize = this.config.gridSize;
-      const gridImage = this.createGridSvg(gridColor, gridSize);
-      container.style.backgroundImage = `url('${gridImage}')`;
-      container.style.backgroundSize = `${gridSize}px ${gridSize}px`;
-      container.style.backgroundRepeat = 'repeat';
-      container.style.backgroundPosition = '0 0';
-    } else {
-      container.style.backgroundImage = 'none';
-    }
-  }
-
-  private createGridSvg(color: string, gridSize: number): string {
-    const svg = `
-      <svg width="${gridSize}" height="${gridSize}" xmlns="http://www.w3.org/2000/svg">
-        <defs>
-          <pattern id="grid" width="${gridSize}" height="${gridSize}" patternUnits="userSpaceOnUse">
-            <path d="M ${gridSize} 0 L 0 0 0 ${gridSize}" fill="none" stroke="${color}" stroke-width="0.5"/>
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill="white" />
-        <rect width="100%" height="100%" fill="url(#grid)" />
-      </svg>
-    `;
-    const blob = new Blob([svg], { type: 'image/svg+xml' });
-    return URL.createObjectURL(blob);
+    // Theme-aware tile (light/dark grid color), see grid-background.ts
+    applyGridBackground(this.graph.getContainer(), this.graph.gridSize, enabled);
   }
 
   setGridSize(size: number) {
+    if (!Number.isFinite(size) || size <= 0) return;
     this.config.gridSize = size;
     this.graph.gridSize = size;
-    if (this.config.gridEnabled) {
-      this.toggleGrid(true);
-    }
+    applyGridBackground(this.graph.getContainer(), size, this.graph.gridEnabled);
   }
 
   setBackgroundColor(color: string) {

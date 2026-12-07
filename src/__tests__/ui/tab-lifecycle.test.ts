@@ -6,6 +6,7 @@
  * - per-tab subscriptions (clipboard) and editors (label textarea) go with the tab
  * - tab rename by double-click works, also when the double-click starts on an inactive tab
  */
+import { isAutosaveKey, storedAutosave, storedAutosaveText } from './autosave-store';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { TabManager } from '../../ui/tabs';
 import { CacheService } from '../../services/cache-service';
@@ -13,11 +14,11 @@ import { ClipboardService } from '../../services/clipboard-service';
 import { globalNotificationManager } from '../../ui/notification';
 import { globalSaveStatusIndicator } from '../../ui/save-status';
 import { loadAppDom, clearAppDom } from './app-dom';
-
-const CACHE_KEY = 'railway-drawer-cache';
+import { installShellForTest } from './shell-harness';
 
 describe('TabManager tab lifecycle', () => {
   let tabManager: TabManager | null = null;
+  let uninstallShell: (() => void) | null = null;
 
   beforeEach(() => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -36,9 +37,13 @@ describe('TabManager tab lifecycle', () => {
     );
     loadAppDom();
     localStorage.clear();
+    // toolbar buttons and keys run the commands on the active tab (main-editor.ts wiring)
+    uninstallShell = installShellForTest(() => tabManager?.getActiveTab() ?? null);
   });
 
   afterEach(() => {
+    uninstallShell?.();
+    uninstallShell = null;
     tabManager?.destroy();
     tabManager = null;
     localStorage.clear();
@@ -48,9 +53,23 @@ describe('TabManager tab lifecycle', () => {
   });
 
   const autosave = (tm: TabManager) => (tm as unknown as { saveToCache(): void }).saveToCache();
-  const storedTabs = () =>
-    (JSON.parse(localStorage.getItem(CACHE_KEY)!) as { data: { tabs: { name: string; graphXml: string }[] } }).data
-      .tabs;
+  const storedTabs = () => storedAutosave()!.data.tabs as Array<{ name: string; graphXml: string }>;
+
+  it('the session views listen to the shown tab only; closing it hands them to the next one', () => {
+    tabManager = new TabManager('tabs-container', 'graph-container');
+    const first = tabManager.createTab('One');
+    const second = tabManager.createTab('Two');
+    const listeners = (graph: typeof first.graph): number =>
+      (graph.getSelectionModel() as unknown as { eventListeners: unknown[] }).eventListeners.length;
+    const firstShown = listeners(first.graph);
+    const secondHidden = listeners(second.graph);
+    tabManager.switchTab(second.id);
+    // Properties, status bar, connector and property fields moved to the shown tab
+    expect(listeners(second.graph)).toBeGreaterThanOrEqual(secondHidden + 4);
+    expect(listeners(first.graph)).toBeLessThanOrEqual(firstShown - 4);
+    tabManager.closeTab(second.id);
+    expect(listeners(first.graph)).toBe(firstShown);
+  });
 
   it('keeps the cached XML of a tab that failed to restore and tells the user', () => {
     const warning = vi.spyOn(globalNotificationManager, 'warning');
@@ -81,7 +100,7 @@ describe('TabManager tab lifecycle', () => {
     tabManager = new TabManager('tabs-container', 'graph-container');
     const tab = tabManager.createTab('One');
     autosave(tabManager);
-    const before = localStorage.getItem(CACHE_KEY);
+    const before = storedAutosaveText();
     expect(CacheService.getStaleSince()).toBeNull();
 
     const nativeSetItem = Storage.prototype.setItem;
@@ -90,14 +109,14 @@ describe('TabManager tab lifecycle', () => {
       key: string,
       value: string
     ) {
-      if (key === CACHE_KEY) throw new DOMException('full', 'QuotaExceededError');
+      if (isAutosaveKey(key)) throw new DOMException('full', 'QuotaExceededError');
       nativeSetItem.call(this, key, value);
     });
     tab.graph.insertVertex(tab.graph.getDefaultParent(), null, 'Lost', 0, 0, 40, 40);
     autosave(tabManager);
     autosave(tabManager);
 
-    expect(localStorage.getItem(CACHE_KEY)).toBe(before);
+    expect(storedAutosaveText()).toBe(before);
     expect(CacheService.getStaleSince()).not.toBeNull();
     expect(setError).toHaveBeenCalledTimes(1);
     expect(setError.mock.calls[0][0]).toMatch(/storage is full/i);
@@ -136,13 +155,13 @@ describe('TabManager tab lifecycle', () => {
     expect(undoFirst).toHaveBeenCalledTimes(2);
   });
 
-  it('closing a tab releases its clipboard subscription and open label editor', () => {
+  it('tabs add no clipboard subscriptions (one context menu view); closing a tab releases its open label editor', () => {
     const clipboard = ClipboardService.getInstance() as unknown as { listeners: unknown[] };
-    const baseline = clipboard.listeners.length;
     tabManager = new TabManager('tabs-container', 'graph-container');
+    const baseline = clipboard.listeners.length;
     tabManager.createTab('First');
     const second = tabManager.createTab('Second');
-    expect(clipboard.listeners.length).toBe(baseline + 2);
+    expect(clipboard.listeners.length).toBe(baseline);
 
     tabManager.switchTab(second.id);
     const cell = second.graph.insertVertex(second.graph.getDefaultParent(), null, 'A', 0, 0, 40, 40);
@@ -151,8 +170,11 @@ describe('TabManager tab lifecycle', () => {
     expect(document.querySelector('body > textarea')).not.toBeNull();
 
     tabManager.closeTab(second.id);
-    expect(clipboard.listeners.length).toBe(baseline + 1);
+    expect(clipboard.listeners.length).toBe(baseline);
     expect(document.querySelector('body > textarea')).toBeNull();
+    tabManager.destroy();
+    tabManager = null;
+    expect(clipboard.listeners.length).toBe(baseline - 1);
   });
 
   it.each(['Enter', ' '])(
@@ -222,6 +244,27 @@ describe('TabManager tab lifecycle', () => {
       expect(second.name).toBe('Renamed');
       expect(tabElement('Renamed').querySelector('.tab-label')?.textContent).toBe('Renamed');
       expect(document.querySelector('#tabs-container input')).toBeNull();
+    });
+
+    it('a label equal to the project name renames the project too; another label leaves it', () => {
+      tabManager = new TabManager('tabs-container', 'graph-container');
+      const tab = tabManager.createTab('Station A');
+      tabManager.switchTab(tab.id);
+      // tabs opened from a file / link / File > New are named after their project
+      tab.document.setProjectName('Station A');
+      const rename = (from: string, to: string): void => {
+        doubleClick(tabElement(from).querySelector<HTMLElement>('.tab-label')!);
+        const input = tabElement(from).querySelector('input')!;
+        input.value = to;
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      };
+      rename('Station A', 'Station B');
+      expect(tab.name).toBe('Station B');
+      expect(tab.document.getProjectName()).toBe('Station B');
+      tab.document.setProjectName('Project X');
+      rename('Station B', 'My label');
+      expect(tab.name).toBe('My label');
+      expect(tab.document.getProjectName()).toBe('Project X');
     });
 
     it('Escape cancels the rename even though removing the field blurs it', () => {

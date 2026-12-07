@@ -6,11 +6,12 @@
  *        writes one draw.io page per step, and opening that file restores the scenarios.
  *
  * Runs on any port (no draw.io server involved). The live drawing is checked through the 5 s
- * autosave into localStorage `railway-drawer-cache`.
+ * autosave into localStorage (tests/e2e/autosave-cache.ts).
  */
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { autosavedTabs } from './autosave-cache';
 
 const HEXAGON = '#drawio-palette-container section[data-palette-id="general"] .rd-dp-item[title="Hexagon"]';
 
@@ -20,15 +21,8 @@ interface CachedTab {
   scenarios?: Array<{ name: string; steps: Array<{ name: string; xml: string }> }>;
 }
 
-function cachedTabs(page: Page): Promise<CachedTab[]> {
-  return page.evaluate(() => {
-    try {
-      const cache = JSON.parse(localStorage.getItem('railway-drawer-cache') ?? 'null') as { data?: { tabs?: CachedTab[] } } | null;
-      return cache?.data?.tabs ?? [];
-    } catch {
-      return [];
-    }
-  });
+async function cachedTabs(page: Page): Promise<CachedTab[]> {
+  return (await autosavedTabs(page)) as CachedTab[];
 }
 
 function count(text: string, needle: string): number {
@@ -62,7 +56,6 @@ async function freshApp(page: Page): Promise<void> {
   await page.goto('/');
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await expect(page.locator('body')).toHaveAttribute('data-editor', 'legacy');
   await expect(page.locator('#tabs-container .tab-button.active')).toHaveCount(1);
 }
 
@@ -88,9 +81,9 @@ test.describe('scenarios', () => {
 
     // 3 steps: 1, 2 and 3 hexagons
     for (let i = 1; i <= 3; i++) {
-      await page.locator(HEXAGON).click();
+      await page.locator(HEXAGON).click({ modifiers: ['Alt'] }); // Alt: not placed next to / connected to the selection
       await waitForHexagons(page, i);
-      await panel.locator('.rd-scn-add-step').click();
+      await panel.locator('.rd-scn-add-step-details').click();
       await answer(page, `Krok ${i}`);
     }
     const stepNames = panel.locator('.rd-scn-step-name');
@@ -135,18 +128,21 @@ test.describe('scenarios', () => {
     await waitForHexagons(page, 3);
 
     // rename step 2
+    await panel.locator('.rd-scn-step').nth(1).locator('.rd-scn-more').click();
     await panel.locator('.rd-scn-step').nth(1).locator('.rd-scn-step-edit').click();
     await answer(page, 'Zajęcie odcinka', 'S2 → czerwony');
     await expect(stepNames).toHaveText(['Krok 1', 'Zajęcie odcinka', 'Krok 3']);
     await expect(panel.locator('.rd-scn-step').nth(1).locator('.rd-scn-step-desc')).toHaveText('S2 → czerwony');
 
     // reorder: ↓ on step 1, then drag it back to the top
+    await panel.locator('.rd-scn-step').first().locator('.rd-scn-more').click();
     await panel.locator('.rd-scn-step').first().locator('.rd-scn-step-down').click();
     await expect(stepNames).toHaveText(['Zajęcie odcinka', 'Krok 1', 'Krok 3']);
     await panel.locator('.rd-scn-step').nth(1).dragTo(panel.locator('.rd-scn-step').first(), { targetPosition: { x: 20, y: 4 } });
     await expect(stepNames).toHaveText(['Krok 1', 'Zajęcie odcinka', 'Krok 3']);
 
     // delete step 3 (confirmed)
+    await panel.locator('.rd-scn-step').nth(2).locator('.rd-scn-more').click();
     await panel.locator('.rd-scn-step').nth(2).locator('.rd-scn-step-delete').click();
     await answer(page);
     await expect(stepNames).toHaveText(['Krok 1', 'Zajęcie odcinka']);
@@ -206,12 +202,12 @@ test.describe('scenarios', () => {
     const panel = page.locator('#scenarios-panel');
     await panel.locator('.rd-scn-new').click();
     await answer(page, 'S');
-    await page.locator(HEXAGON).click();
+    await page.locator(HEXAGON).click({ modifiers: ['Alt'] }); // Alt: not placed next to / connected to the selection
     await waitForHexagons(page, 1);
-    await panel.locator('.rd-scn-add-step').click();
+    await panel.locator('.rd-scn-add-step-details').click();
     await answer(page, 'one');
-    await page.locator(HEXAGON).click();
-    await page.locator(HEXAGON).click();
+    await page.locator(HEXAGON).click({ modifiers: ['Alt'] }); // Alt: not placed next to / connected to the selection
+    await page.locator(HEXAGON).click({ modifiers: ['Alt'] }); // Alt: not placed next to / connected to the selection
     await waitForHexagons(page, 3);
 
     await panel.locator('.rd-scn-play').click();

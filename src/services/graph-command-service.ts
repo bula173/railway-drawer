@@ -1,5 +1,33 @@
-import { EventObject, EventSource, Graph, InternalEvent, UndoManager } from '@maxgraph/core';
+import { EventObject, EventSource, Graph, InternalEvent, UndoManager, styleUtils } from '@maxgraph/core';
 import { ClipboardService } from './clipboard-service';
+import { withSnapDataOnly } from '../core/snap-mode';
+import type { Cell } from '@maxgraph/core';
+import { copyPasteStyle, pasteStyleToCells } from './style-edit';
+import type { StyleRecord } from './style-edit';
+import { logger } from '../drawio/logger';
+
+/**
+ * The z-order of `children` after moving every selected cell one step up (`step` 1) or down (-1).
+ * A cell only swaps with an unselected neighbour, so adjacent selected cells move together and a
+ * cell already at the end (or blocked by such a cell) stays.
+ */
+export function stepOrder(children: readonly Cell[], selected: ReadonlySet<Cell>, step: 1 | -1): Cell[] {
+  const order = [...children];
+  const n = order.length;
+  const swap = (i: number, j: number): void => {
+    [order[i], order[j]] = [order[j], order[i]];
+  };
+  if (step === 1) {
+    for (let i = n - 2; i >= 0; i--) {
+      if (selected.has(order[i]) && !selected.has(order[i + 1])) swap(i, i + 1);
+    }
+  } else {
+    for (let i = 1; i < n; i++) {
+      if (selected.has(order[i]) && !selected.has(order[i - 1])) swap(i, i - 1);
+    }
+  }
+  return order;
+}
 
 export class GraphCommandService {
   private graph: Graph;
@@ -69,14 +97,14 @@ export class GraphCommandService {
   undo(): void {
     if (this.undoManager.canUndo()) {
       this.undoManager.undo();
-      console.log('[GraphCommand] Undo executed');
+      logger.debug('GraphCommand', 'Undo executed');
     }
   }
 
   redo(): void {
     if (this.undoManager.canRedo()) {
       this.undoManager.redo();
-      console.log('[GraphCommand] Redo executed');
+      logger.debug('GraphCommand', 'Redo executed');
     }
   }
 
@@ -88,12 +116,18 @@ export class GraphCommandService {
     return this.undoManager.canRedo();
   }
 
+  /** The edit the next undo() would undo (null: none). Lets the AI chat undo exactly its own edits. */
+  nextUndoEdit(): object | null {
+    const m = this.undoManager;
+    return m.indexOfNextAdd > 0 ? (m.history[m.indexOfNextAdd - 1] ?? null) : null;
+  }
+
   copy(): void {
     const cells = this.graph.getSelectionCells();
     if (cells.length > 0) {
       this.clipboardService.copy(cells, this.graph);
       this.notifyListeners('clipboardChanged');
-      console.log('[GraphCommand] Copy executed');
+      logger.debug('GraphCommand', 'Copy executed');
     }
   }
 
@@ -102,14 +136,14 @@ export class GraphCommandService {
     if (cells.length > 0) {
       this.clipboardService.cut(cells, this.graph);
       this.notifyListeners('clipboardChanged');
-      console.log('[GraphCommand] Cut executed');
+      logger.debug('GraphCommand', 'Cut executed');
     }
   }
 
   paste(): void {
     this.clipboardService.paste(this.graph);
     this.notifyListeners('stateChanged');
-    console.log('[GraphCommand] Paste executed');
+    logger.debug('GraphCommand', 'Paste executed');
   }
 
   canPaste(): boolean {
@@ -119,154 +153,46 @@ export class GraphCommandService {
   delete(): void {
     const cells = this.graph.getSelectionCells();
     if (cells.length > 0) {
-      this.graph.removeCells(cells);
+      // locked cells (locked=1) are not deleted, nor are their edges (draw.io deleteCells)
+      this.graph.removeCells(this.graph.getDeletableCells(cells));
       this.notifyListeners('stateChanged');
-      console.log('[GraphCommand] Delete executed');
+      logger.debug('GraphCommand', 'Delete executed');
     }
   }
 
+  /**
+   * Arrow keys (draw.io nudge): moves the selection by (dx, dy) as one undoable edit. Only movable
+   * cells move: locked cells (`locked=1` on them, a group or their layer) stay put; children of a
+   * selected group move with it (only the topmost selected cells are moved).
+   * @returns whether anything moved
+   */
+  nudge(dx: number, dy: number): boolean {
+    const selection = this.graph.getSelectionCells();
+    const topmost = selection.filter((cell) => {
+      for (let p = cell.getParent(); p; p = p.getParent()) if (selection.includes(p)) return false;
+      return true;
+    });
+    const cells = this.graph.getMovableCells(topmost);
+    if (cells.length === 0 || (dx === 0 && dy === 0)) return false;
+    // draw.io nudge: exactly (dx, dy); snap to track never pulls the cells back onto a line
+    withSnapDataOnly(() => this.graph.moveCells(cells, dx, dy));
+    return true;
+  }
+
+  /**
+   * Edit > Select All / Ctrl+A, like draw.io's `selectAll` action (`graph.selectAll(null, true)`):
+   * every displayed cell of the default layer, descendants included; nothing when the layer is locked.
+   */
   selectAll(): void {
     const parent = this.graph.getDefaultParent();
-    const children = (this.graph.model as any).getChildren(parent) || [];
-    this.graph.setSelectionCells(children);
-    console.log('[GraphCommand] Select All executed');
+    const locked = (this.graph.getCellStyle(parent) as Record<string, unknown>).locked;
+    if (locked === true || locked === 1 || locked === '1') return;
+    this.graph.selectAll(parent, true);
   }
 
   clearSelection(): void {
     this.graph.clearSelection();
-    console.log('[GraphCommand] Clear Selection executed');
-  }
-
-  alignShapes(alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'): void {
-    const cells = this.graph.getSelectionCells().filter((c) => !c.isEdge());
-    if (cells.length < 2) {
-      console.warn('[GraphCommand] Need at least 2 shapes to align');
-      return;
-    }
-
-    const bounds = cells.map((c) => c.getGeometry());
-    let alignValue = 0;
-
-    this.graph.batchUpdate(() => {
-      switch (alignment) {
-        case 'left':
-          alignValue = Math.min(...bounds.map((b) => b?.x || 0));
-          cells.forEach((cell) => {
-            const geo = cell.getGeometry();
-            if (geo) {
-              geo.x = alignValue;
-              cell.setGeometry(geo);
-            }
-          });
-          break;
-        case 'center':
-          alignValue = bounds.reduce((sum, b) => sum + (b?.x || 0) + (b?.width || 0) / 2, 0) / cells.length;
-          cells.forEach((cell) => {
-            const geo = cell.getGeometry();
-            if (geo) {
-              geo.x = alignValue - (geo.width || 0) / 2;
-              cell.setGeometry(geo);
-            }
-          });
-          break;
-        case 'right':
-          alignValue = Math.max(...bounds.map((b) => (b?.x || 0) + (b?.width || 0)));
-          cells.forEach((cell) => {
-            const geo = cell.getGeometry();
-            if (geo) {
-              geo.x = alignValue - (geo.width || 0);
-              cell.setGeometry(geo);
-            }
-          });
-          break;
-        case 'top':
-          alignValue = Math.min(...bounds.map((b) => b?.y || 0));
-          cells.forEach((cell) => {
-            const geo = cell.getGeometry();
-            if (geo) {
-              geo.y = alignValue;
-              cell.setGeometry(geo);
-            }
-          });
-          break;
-        case 'middle':
-          alignValue = bounds.reduce((sum, b) => sum + (b?.y || 0) + (b?.height || 0) / 2, 0) / cells.length;
-          cells.forEach((cell) => {
-            const geo = cell.getGeometry();
-            if (geo) {
-              geo.y = alignValue - (geo.height || 0) / 2;
-              cell.setGeometry(geo);
-            }
-          });
-          break;
-        case 'bottom':
-          alignValue = Math.max(...bounds.map((b) => (b?.y || 0) + (b?.height || 0)));
-          cells.forEach((cell) => {
-            const geo = cell.getGeometry();
-            if (geo) {
-              geo.y = alignValue - (geo.height || 0);
-              cell.setGeometry(geo);
-            }
-          });
-          break;
-      }
-    });
-
-    this.graph.refresh();
-    this.notifyListeners('stateChanged');
-    console.log(`[GraphCommand] Shapes aligned to ${alignment}`);
-  }
-
-  distributeShapes(direction: 'horizontal' | 'vertical'): void {
-    const cells = this.graph.getSelectionCells().filter((c) => !c.isEdge());
-    if (cells.length < 3) {
-      console.warn('[GraphCommand] Need at least 3 shapes to distribute');
-      return;
-    }
-
-    const bounds = cells.map((c) => c.getGeometry());
-
-    this.graph.batchUpdate(() => {
-      if (direction === 'horizontal') {
-        const sortedByX = cells
-          .map((cell, i) => ({ cell, x: bounds[i]?.x || 0 }))
-          .sort((a, b) => a.x - b.x);
-
-        const minX = bounds.reduce((min, b) => Math.min(min, b?.x || 0), Infinity);
-        const maxX = bounds.reduce((max, b) => Math.max(max, (b?.x || 0) + (b?.width || 0)), -Infinity);
-        const totalWidth = maxX - minX;
-        const spacing = totalWidth / (cells.length - 1);
-
-        sortedByX.forEach((item, i) => {
-          const geo = item.cell.getGeometry();
-          if (geo) {
-            geo.x = minX + i * spacing;
-            item.cell.setGeometry(geo);
-          }
-        });
-      } else {
-        const sortedByY = cells
-          .map((cell, i) => ({ cell, y: bounds[i]?.y || 0 }))
-          .sort((a, b) => a.y - b.y);
-
-        const minY = bounds.reduce((min, b) => Math.min(min, b?.y || 0), Infinity);
-        const maxY = bounds.reduce((max, b) => Math.max(max, (b?.y || 0) + (b?.height || 0)), -Infinity);
-        const totalHeight = maxY - minY;
-        const spacing = totalHeight / (cells.length - 1);
-
-        sortedByY.forEach((item, i) => {
-          const geo = item.cell.getGeometry();
-          if (geo) {
-            geo.y = minY + i * spacing;
-            item.cell.setGeometry(geo);
-          }
-        });
-      }
-    });
-
-    this.graph.refresh();
-    this.notifyListeners('stateChanged');
-    console.log(`[GraphCommand] Shapes distributed ${direction}ly`);
+    logger.debug('GraphCommand', 'Clear Selection executed');
   }
 
   addListener(event: string, callback: () => void): void {
@@ -288,124 +214,82 @@ export class GraphCommandService {
     }
   }
 
-  /**
-   * Move selected cells to front (top z-order)
-   */
+  /** Arrange > To Front: the selected cells on top of their parents, keeping their relative order. */
   toFront(): void {
-    const cells = this.graph.getSelectionCells();
-    if (cells.length === 0) return;
-
-    this.graph.batchUpdate(() => {
-      cells.forEach((cell) => {
-        if (!cell.isEdge()) {
-          this.graph.orderCells(true, [cell]);
-        }
-      });
-    });
-
-    this.notifyListeners('stateChanged');
-    console.log('[GraphCommand] Move to Front executed');
+    this.orderSelection(false);
   }
 
-  /**
-   * Move selected cells to back (bottom z-order)
-   */
+  /** Arrange > To Back: the selected cells at the bottom of their parents, keeping their relative order. */
   toBack(): void {
-    const cells = this.graph.getSelectionCells();
-    if (cells.length === 0) return;
-
-    this.graph.batchUpdate(() => {
-      cells.forEach((cell) => {
-        if (!cell.isEdge()) {
-          this.graph.orderCells(false, [cell]);
-        }
-      });
-    });
-
-    this.notifyListeners('stateChanged');
-    console.log('[GraphCommand] Move to Back executed');
+    this.orderSelection(true);
   }
 
-  /**
-   * Bring selected cells forward one step
-   */
+  /** Arrange > Bring Forward: each selected cell one step up within its parent (one undoable edit). */
   bringForward(): void {
-    const cells = this.graph.getSelectionCells();
-    if (cells.length === 0) return;
+    this.stepSelection(1);
+  }
 
-    this.graph.batchUpdate(() => {
-      cells.forEach((cell) => {
-        if (!cell.isEdge()) {
-          this.graph.orderCells(true, [cell]);
-        }
-      });
-    });
-
-    this.notifyListeners('stateChanged');
-    console.log('[GraphCommand] Bring Forward executed');
+  /** Arrange > Send Backward: each selected cell one step down within its parent (one undoable edit). */
+  sendBackward(): void {
+    this.stepSelection(-1);
   }
 
   /**
-   * Send selected cells backward one step
+   * draw.io's toFront/toBack (`graph.orderCells(back)` on the sorted selection). maxGraph 0.10's
+   * orderCells never sorts the selection itself, so the cells are passed in model order.
    */
-  sendBackward(): void {
+  private orderSelection(back: boolean): void {
     const cells = this.graph.getSelectionCells();
     if (cells.length === 0) return;
-
-    this.graph.batchUpdate(() => {
-      cells.forEach((cell) => {
-        if (!cell.isEdge()) {
-          this.graph.orderCells(false, [cell]);
-        }
-      });
-    });
-
+    this.graph.orderCells(back, styleUtils.sortCells(cells, true));
     this.notifyListeners('stateChanged');
-    console.log('[GraphCommand] Send Backward executed');
+  }
+
+  private stepSelection(step: 1 | -1): void {
+    const byParent = new Map<Cell, Set<Cell>>();
+    for (const cell of this.graph.getSelectionCells()) {
+      const parent = cell.getParent();
+      if (!parent) continue;
+      if (!byParent.has(parent)) byParent.set(parent, new Set());
+      byParent.get(parent)!.add(cell);
+    }
+    if (byParent.size === 0) return;
+    const model = this.graph.getDataModel();
+    model.batchUpdate(() => {
+      for (const [parent, selected] of byParent) {
+        const target = stepOrder(parent.children, selected, step);
+        // Earlier positions are final, so each add moves the wanted cell down to index k
+        target.forEach((cell, k) => {
+          if (parent.children[k] !== cell) model.add(parent, cell, k);
+        });
+      }
+    });
+    this.notifyListeners('stateChanged');
   }
 
   /**
    * Copy style from selected cells for format painter
    */
-  private copiedStyle: any = null;
+  private copiedStyle: StyleRecord | null = null;
 
+  /** Edit > Copy Style / format painter: the visual keys of the first selected cell (draw.io). */
   copyStyle(): void {
-    const cells = this.graph.getSelectionCells();
-    if (cells.length === 0) {
-      console.warn('[GraphCommand] No cells selected for copy style');
-      return;
-    }
-
-    this.copiedStyle = cells[0].getStyle();
+    const cell = this.graph.getSelectionCells().find((c) => c.isVertex() || c.isEdge());
+    if (!cell) return;
+    this.copiedStyle = copyPasteStyle(this.graph, cell);
     this.notifyListeners('styleChanged');
-    console.log('[GraphCommand] Style copied');
   }
 
   /**
-   * Paste style to selected cells
+   * Paste Style: only the copied visual keys change on the selected cells (draw.io pasteStyle;
+   * shape, stencil, lock and railway data stay), locked cells are skipped, one undo step.
    */
   pasteStyle(): void {
-    if (!this.copiedStyle) {
-      console.warn('[GraphCommand] No style copied');
-      return;
-    }
-
+    if (!this.copiedStyle) return;
     const cells = this.graph.getSelectionCells();
-    if (cells.length === 0) {
-      console.warn('[GraphCommand] No cells selected for paste style');
-      return;
-    }
-
-    this.graph.batchUpdate(() => {
-      cells.forEach((cell) => {
-        if (!cell.isEdge()) {
-          cell.setStyle(this.copiedStyle);
-        }
-      });
-    });
-
-    this.notifyListeners('stateChanged');
-    console.log('[GraphCommand] Style pasted');
+    if (cells.length === 0) return;
+    const changed = pasteStyleToCells(this.graph, cells, this.copiedStyle);
+    if (changed.length) this.notifyListeners('stateChanged');
   }
 
   /**

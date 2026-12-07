@@ -3,19 +3,70 @@
  * @brief Read-only presentation of scenario steps on the canvas.
  *
  * The step is shown in a separate, disabled Graph (configured like a tab graph, see
- * diagram-graph-setup.ts) inside `#graph-container`, in place of the active tab's graph div, which
+ * setup-graph.ts, profile 'view') inside `#graph-container`, in place of the active tab's graph div, which
  * is only hidden: its model, selection, view and undo history are never touched, so "Back to
  * editing" shows the live drawing exactly as it was. A banner names the scenario and the step and
- * has Prev/Next, "Replace drawing with this step…" and "Back to editing". While the view is open
+ * has Prev/Next, "Replace drawing with this step…" and "Back to editing". A collapsible side panel
+ * on the right shows the step's UML diagram (top) and Markdown text (bottom); Prev/Next switch all
+ * three together; the collapsed state is kept in localStorage `rd.scenario.sidePanel`. While the view is open
  * `body.rd-scenario-viewing` disables the menus, toolbar, left panel and properties (they act on
- * the hidden live drawing); the keyboard is routed by legacy-main.ts through scenario-keys.ts.
+ * the hidden live drawing); the keyboard is routed by main-editor.ts through scenario-keys.ts.
  */
-import { Graph, GraphDataModel } from '@maxgraph/core';
+import { Graph, GraphDataModel, Rectangle } from '@maxgraph/core';
 import { importModelXml, sanitizeXmlText } from '../services/drawio-xml';
-import { configureDiagramRendering } from '../ui/diagram-graph-setup';
-import { installStencilAutoload } from '../ui/drawio-stencil-autoload';
+import { setupGraph } from '../ui/setup-graph';
+
 import type { ScenarioData, ScenarioSet, ScenarioStepData } from './scenario-model';
+import { renderStepUml, showUmlResult } from './step-uml';
+import type { UmlRenderResult } from './step-uml';
+import { showMarkdown } from './markdown';
+import { ScenarioAutoplay, AUTOPLAY_INTERVALS } from './scenario-autoplay';
+import { buildDiffHighlightXml, diffSnapshots, diffCountsText, DIFF_COLORS, DIFF_LABELS } from './scenario-diff';
+import type { CellChangeKind, SnapshotDiff } from './scenario-diff';
+import { closeActionMenuWithin, exportMenu } from './action-menu';
+import type { ScenarioExportFormat } from './action-menu';
 import './scenarios.css';
+import './scenario-doc.css';
+import { readItem, writeItem } from '../core/safe-storage';
+import { STORAGE_KEYS } from '../core/storage-keys';
+
+/** localStorage key of the side panel state ('collapsed' | 'open'). */
+export const SIDE_PANEL_KEY = STORAGE_KEYS.scenarioSidePanel;
+
+function readCollapsed(): boolean {
+  try {
+    return readItem(SIDE_PANEL_KEY) === 'collapsed';
+  } catch {
+    return false;
+  }
+}
+
+/** localStorage key of the "Show changes" toggle ('1' | '0'). */
+export const SHOW_CHANGES_KEY = STORAGE_KEYS.scenarioShowChanges;
+
+function readShowChanges(): boolean {
+  try {
+    return readItem(SHOW_CHANGES_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeShowChanges(on: boolean): void {
+  try {
+    writeItem(SHOW_CHANGES_KEY, on ? '1' : '0');
+  } catch {
+    // storage blocked
+  }
+}
+
+function writeCollapsed(collapsed: boolean): void {
+  try {
+    writeItem(SIDE_PANEL_KEY, collapsed ? 'collapsed' : 'open');
+  } catch {
+    // storage blocked: remembered for this page only
+  }
+}
 
 export interface ScenarioViewState {
   tabId: string;
@@ -36,6 +87,10 @@ export interface ScenarioViewerOptions {
   onStateChange?(state: ScenarioViewState | null): void;
   /** Banner action "Replace drawing with this step…" (the caller confirms and replaces). */
   onReplaceDrawing?(state: ScenarioViewState, step: ScenarioStepData): void;
+  /** Banner "Export ▾" (PDF / slides / HTML document) of the scenario shown (button hidden when missing). */
+  onExport?(state: ScenarioViewState, format: ScenarioExportFormat): void;
+  /** UML renderer of the side panel (default: renderStepUml). */
+  renderUml?(source: string): Promise<UmlRenderResult>;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -63,8 +118,80 @@ export class ScenarioViewer {
   private unsubscribe: (() => void) | null = null;
   /** Xml currently rendered (re-render only when the step's snapshot changed). */
   private renderedXml: string | null = null;
+  /** Side panel: UML (top) and Markdown text (bottom) of the shown step. */
+  private side: HTMLElement | null = null;
+  private sideToggle: HTMLButtonElement | null = null;
+  private umlEl: HTMLElement | null = null;
+  private textEl: HTMLElement | null = null;
+  private renderedUml: string | null = null;
+  private renderedText: string | null = null;
+  private umlSeq = 0;
+  private collapsed = readCollapsed();
+  /** "Show changes": highlights the differences to the previous step (a copy of the snapshot is shown). */
+  private showChanges = readShowChanges();
+  private diffToggle: HTMLInputElement | null = null;
+  private legendEl: HTMLElement | null = null;
+  private changesSection: HTMLElement | null = null;
+  private changesEl: HTMLElement | null = null;
+  private lastDiff: SnapshotDiff | null = null;
+  private playBtn: HTMLButtonElement | null = null;
+  private intervalSelect: HTMLSelectElement | null = null;
+  private loopBox: HTMLInputElement | null = null;
+  private readonly autoplay: ScenarioAutoplay;
 
-  constructor(private readonly options: ScenarioViewerOptions) {}
+  constructor(private readonly options: ScenarioViewerOptions) {
+    this.autoplay = new ScenarioAutoplay({
+      position: () => {
+        const scenario = this.currentScenario();
+        return this.state && scenario ? { index: this.state.index, total: scenario.steps.length } : null;
+      },
+      show: (index) => this.show(index),
+      onChange: (playing) => this.applyPlayState(playing),
+    });
+  }
+
+  /** Autoplay (banner ▶ button, Space). */
+  isPlaying(): boolean {
+    return this.autoplay.isPlaying();
+  }
+
+  play(): void {
+    this.autoplay.play();
+  }
+
+  pause(): void {
+    this.autoplay.pause();
+  }
+
+  toggleAutoplay(): void {
+    this.autoplay.toggle();
+  }
+
+  setAutoplaySettings(settings: { seconds?: number; loop?: boolean }): void {
+    this.autoplay.setSettings(settings);
+    this.syncAutoplayControls();
+  }
+
+  getAutoplaySettings(): { seconds: number; loop: boolean } {
+    return this.autoplay.getSettings();
+  }
+
+  /** "Show changes" toggle (remembered in localStorage `rd.scenario.showChanges`). */
+  setShowChanges(on: boolean): void {
+    this.showChanges = on;
+    writeShowChanges(on);
+    if (this.diffToggle) this.diffToggle.checked = on;
+    if (this.state) this.render();
+  }
+
+  isShowingChanges(): boolean {
+    return this.showChanges;
+  }
+
+  /** Differences of the shown step to the previous one (null: off, first step or closed). */
+  getShownDiff(): SnapshotDiff | null {
+    return this.state && this.showChanges ? this.lastDiff : null;
+  }
 
   isActive(): boolean {
     return this.state !== null;
@@ -99,6 +226,7 @@ export class ScenarioViewer {
   go(delta: number): void {
     if (!this.state) return;
     this.show(this.state.index + delta);
+    this.autoplay.restartInterval();
   }
 
   show(index: number): void {
@@ -112,21 +240,29 @@ export class ScenarioViewer {
 
   first(): void {
     this.show(0);
+    this.autoplay.restartInterval();
   }
 
   last(): void {
     const scenario = this.currentScenario();
     if (scenario) this.show(scenario.steps.length - 1);
+    this.autoplay.restartInterval();
   }
 
   /** Back to editing: removes the view and shows the (untouched) live drawing again. */
   close(): void {
     if (!this.state) return;
     const { tabId } = this.state;
+    this.autoplay.pause();
+    closeActionMenuWithin(this.wrapper);
     this.state = null;
+    this.lastDiff = null;
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.renderedXml = null;
+    this.renderedUml = null;
+    this.renderedText = null;
+    this.umlSeq++;
     if (this.wrapper) this.wrapper.hidden = true;
     this.graph?.getDataModel().clear();
     // Only the active tab's div is shown: after a tab switch the switch has shown the new one
@@ -189,14 +325,104 @@ export class ScenarioViewer {
     const exit = el('button', 'rd-scn-banner-btn rd-scn-banner-primary rd-scn-exit', 'Back to editing');
     exit.type = 'button';
     exit.title = 'Back to the live drawing (Esc)';
-    banner.append(badge, prev, text, next, replace, exit);
+    // Autoplay: ▶/⏸, interval, loop
+    const play = el('button', 'rd-scn-banner-btn rd-scn-play-btn', '▶ Play');
+    play.type = 'button';
+    play.title = 'Play the steps automatically (Space)';
+    play.setAttribute('aria-pressed', 'false');
+    const interval = el('select', 'rd-scn-autoplay-interval');
+    interval.title = 'Autoplay interval';
+    interval.setAttribute('aria-label', 'Autoplay interval');
+    const seconds = this.autoplay.getSettings().seconds;
+    const values: number[] = [...AUTOPLAY_INTERVALS];
+    if (!values.includes(seconds)) values.push(seconds);
+    for (const v of values.sort((a, b) => a - b)) {
+      const opt = el('option', undefined, `${v} s`);
+      opt.value = String(v);
+      interval.appendChild(opt);
+    }
+    const loopLabel = el('label', 'rd-scn-banner-check rd-scn-autoplay-loop-label');
+    loopLabel.title = 'Start again at step 1 after the last step';
+    const loop = el('input', 'rd-scn-autoplay-loop');
+    loop.type = 'checkbox';
+    loopLabel.append(loop, document.createTextNode(' Loop'));
+    const autoplayGroup = el('div', 'rd-scn-autoplay');
+    autoplayGroup.append(play, interval, loopLabel);
+    // Show changes against the previous step
+    const diffLabel = el('label', 'rd-scn-banner-check rd-scn-diff-label');
+    diffLabel.title = 'Highlight what changed since the previous step';
+    const diffToggle = el('input', 'rd-scn-diff-toggle');
+    diffToggle.type = 'checkbox';
+    diffToggle.checked = this.showChanges;
+    diffLabel.append(diffToggle, document.createTextNode(' Show changes'));
+    banner.append(badge, prev, text, next, autoplayGroup, diffLabel);
+    if (this.options.onExport) {
+      banner.appendChild(
+        exportMenu(
+          'this scenario',
+          1,
+          (format) => {
+            if (this.state) this.options.onExport?.({ ...this.state }, format);
+          },
+          { className: 'rd-scn-banner-btn rd-scn-banner-export' }
+        )
+      );
+    }
+    banner.append(replace, exit);
     const host = el('div', 'rd-scn-view-host');
-    wrapper.append(banner, host);
+    const side = el('aside', 'rd-scn-side');
+    side.dataset.testid = 'scenario-side-panel';
+    side.setAttribute('aria-label', 'Step UML and text');
+    const sideHead = el('div', 'rd-scn-side-head');
+    const sideTitle = el('span', 'rd-scn-side-title', 'UML & text');
+    const sideToggle = el('button', 'rd-scn-side-toggle');
+    sideToggle.type = 'button';
+    sideHead.append(sideTitle, sideToggle);
+    const sideBody = el('div', 'rd-scn-side-body');
+    const umlSection = el('section', 'rd-scn-side-section');
+    umlSection.appendChild(el('h3', 'rd-scn-side-heading', 'UML'));
+    const umlEl = el('div', 'rd-scn-side-uml');
+    umlEl.setAttribute('aria-live', 'polite');
+    umlSection.appendChild(umlEl);
+    const textSection = el('section', 'rd-scn-side-section');
+    textSection.appendChild(el('h3', 'rd-scn-side-heading', 'Text'));
+    const textEl = el('div', 'rd-scn-side-text rd-scn-markdown');
+    textSection.appendChild(textEl);
+    const changesSection = el('section', 'rd-scn-side-section rd-scn-side-changes-section');
+    changesSection.appendChild(el('h3', 'rd-scn-side-heading', 'Changes'));
+    const changesEl = el('div', 'rd-scn-side-changes');
+    changesEl.setAttribute('aria-live', 'polite');
+    changesSection.appendChild(changesEl);
+    changesSection.hidden = true;
+    sideBody.append(changesSection, umlSection, textSection);
+    side.append(sideHead, sideBody);
+    const legend = el('div', 'rd-scn-diff-legend');
+    legend.dataset.testid = 'scenario-diff-legend';
+    legend.setAttribute('aria-label', 'Legend of the change highlights');
+    for (const kind of ['added', 'removed', 'moved', 'changed'] as CellChangeKind[]) {
+      const item = el('span', `rd-scn-diff-legend-item rd-scn-diff-${kind}`);
+      const swatch = el('span', 'rd-scn-diff-swatch');
+      swatch.style.borderColor = DIFF_COLORS[kind];
+      if (kind === 'removed') swatch.style.background = `${DIFF_COLORS[kind]}2e`;
+      item.append(swatch, document.createTextNode(DIFF_LABELS[kind]));
+      legend.appendChild(item);
+    }
+    legend.hidden = true;
+    const hostWrap = el('div', 'rd-scn-view-canvas');
+    hostWrap.append(host, legend);
+    const body = el('div', 'rd-scn-view-body');
+    body.append(hostWrap, side);
+    wrapper.append(banner, body);
     this.options.graphContainer.appendChild(wrapper);
+    sideToggle.addEventListener('click', () => this.setSideCollapsed(!this.collapsed));
 
     prev.addEventListener('click', () => this.go(-1));
     next.addEventListener('click', () => this.go(1));
     exit.addEventListener('click', () => this.close());
+    play.addEventListener('click', () => this.toggleAutoplay());
+    interval.addEventListener('change', () => this.setAutoplaySettings({ seconds: Number(interval.value) }));
+    loop.addEventListener('change', () => this.setAutoplaySettings({ loop: loop.checked }));
+    diffToggle.addEventListener('change', () => this.setShowChanges(diffToggle.checked));
     replace.addEventListener('click', () => {
       const scenario = this.currentScenario();
       if (!this.state || !scenario) return;
@@ -211,16 +437,74 @@ export class ScenarioViewer {
     this.errorEl = error;
     this.prevBtn = prev;
     this.nextBtn = next;
+    this.side = side;
+    this.sideToggle = sideToggle;
+    this.umlEl = umlEl;
+    this.textEl = textEl;
+    this.playBtn = play;
+    this.intervalSelect = interval;
+    this.loopBox = loop;
+    this.diffToggle = diffToggle;
+    this.legendEl = legend;
+    this.changesSection = changesSection;
+    this.changesEl = changesEl;
+    this.syncAutoplayControls();
+    this.applySideState();
+  }
+
+  /** Collapses/expands the UML & text panel (remembered in localStorage). */
+  setSideCollapsed(collapsed: boolean): void {
+    this.collapsed = collapsed;
+    writeCollapsed(collapsed);
+    this.applySideState();
+  }
+
+  isSideCollapsed(): boolean {
+    return this.collapsed;
+  }
+
+  private syncAutoplayControls(): void {
+    const settings = this.autoplay.getSettings();
+    if (this.intervalSelect) {
+      const value = String(settings.seconds);
+      if (!Array.from(this.intervalSelect.options).some((o) => o.value === value)) {
+        const opt = el('option', undefined, `${value} s`);
+        opt.value = value;
+        this.intervalSelect.appendChild(opt);
+      }
+      this.intervalSelect.value = value;
+    }
+    if (this.loopBox) this.loopBox.checked = settings.loop;
+  }
+
+  private applyPlayState(playing: boolean): void {
+    if (!this.playBtn) return;
+    this.playBtn.textContent = playing ? '⏸ Pause' : '▶ Play';
+    this.playBtn.title = playing ? 'Pause autoplay (Space)' : 'Play the steps automatically (Space)';
+    this.playBtn.setAttribute('aria-pressed', String(playing));
+    this.wrapper?.classList.toggle('rd-scn-playing', playing);
+  }
+
+  private applySideState(): void {
+    if (!this.side || !this.sideToggle) return;
+    this.side.classList.toggle('rd-scn-side-collapsed', this.collapsed);
+    this.sideToggle.textContent = this.collapsed ? '‹' : '›';
+    const label = this.collapsed ? 'Show the UML and text panel' : 'Hide the UML and text panel';
+    this.sideToggle.title = label;
+    this.sideToggle.setAttribute('aria-label', label);
+    this.sideToggle.setAttribute('aria-expanded', String(!this.collapsed));
   }
 
   private ensureGraph(): Graph {
     if (this.graph) return this.graph;
     const graph = new Graph(this.host!);
-    graph.setEnabled(false);
-    graph.setTooltips(false);
-    graph.gridEnabled = false;
-    configureDiagramRendering(graph);
-    installStencilAutoload(graph);
+    // read-only: rendering compat as in the tabs + stencil autoload (setup-graph.ts)
+    setupGraph(graph, 'view');
+    // Each step is shown with setRoot: maxGraph's default reset the view to scale 1 / translate 0 on a root
+    // change, after mount() had copied the live zoom and translate, while the live scroll position was kept, so
+    // the drawing lay outside the visible area (the reported blank step view) whenever the live view was not
+    // at the origin
+    graph.resetViewOnRootChange = false;
     this.graph = graph;
     return graph;
   }
@@ -233,6 +517,11 @@ export class ScenarioViewer {
     // Same zoom and scroll as the live drawing, so steps line up with it
     if (live) {
       const { scale, translate } = live.view;
+      // The live graph's scrollable extent (canvas-scroll.ts: padding around the content), so its
+      // scroll position below is reachable here too
+      graph.minimumGraphSize = liveDiv && liveDiv.scrollWidth > 0
+        ? new Rectangle(0, 0, liveDiv.scrollWidth / scale, liveDiv.scrollHeight / scale)
+        : null;
       graph.view.scaleAndTranslate(scale, translate.x, translate.y);
     }
     const scrollLeft = liveDiv?.scrollLeft ?? 0;
@@ -259,11 +548,85 @@ export class ScenarioViewer {
     this.descEl!.hidden = !step.description;
     this.prevBtn!.disabled = this.state.index === 0;
     this.nextBtn!.disabled = this.state.index >= total - 1;
-    if (step.xml !== this.renderedXml) {
-      this.renderedXml = step.xml;
-      this.loadSnapshot(step.xml);
+    if (this.playBtn) this.playBtn.disabled = total < 2;
+    const prevStep = this.state.index > 0 ? scenario.steps[this.state.index - 1] : null;
+    let shownXml = step.xml;
+    this.lastDiff = null;
+    if (this.showChanges && prevStep) {
+      try {
+        this.lastDiff = diffSnapshots(prevStep.xml, step.xml);
+        shownXml = buildDiffHighlightXml(prevStep.xml, step.xml, this.lastDiff);
+      } catch (error) {
+        console.error('[Scenarios] Could not compare the steps:', error);
+      }
     }
+    if (shownXml !== this.renderedXml) {
+      this.renderedXml = shownXml;
+      this.loadSnapshot(shownXml);
+    }
+    this.renderChanges(prevStep !== null);
+    this.renderSide(step);
     this.options.onStateChange?.({ ...this.state });
+  }
+
+  /** Legend, the side panel's "Changes" list and the counts on the view (data-diff-*). */
+  private renderChanges(hasPrevious: boolean): void {
+    const on = this.showChanges;
+    const diff = this.lastDiff;
+    this.legendEl!.hidden = !on || !hasPrevious;
+    this.changesSection!.hidden = !on;
+    const wrapper = this.wrapper!;
+    for (const kind of ['added', 'removed', 'moved', 'changed'] as CellChangeKind[]) {
+      if (diff) wrapper.dataset[`diff${kind.charAt(0).toUpperCase()}${kind.slice(1)}`] = String(diff.counts[kind]);
+      else delete wrapper.dataset[`diff${kind.charAt(0).toUpperCase()}${kind.slice(1)}`];
+    }
+    wrapper.classList.toggle('rd-scn-showing-changes', on && hasPrevious);
+    if (!on) return;
+    const host = this.changesEl!;
+    host.textContent = '';
+    if (!hasPrevious) {
+      host.appendChild(el('p', 'rd-scn-side-empty', 'First step: nothing to compare with.'));
+      return;
+    }
+    if (!diff) {
+      host.appendChild(el('p', 'rd-scn-side-empty', 'The steps could not be compared.'));
+      return;
+    }
+    if (diff.changes.length === 0) {
+      host.appendChild(el('p', 'rd-scn-side-empty', 'No changes since the previous step.'));
+      return;
+    }
+    host.appendChild(el('p', 'rd-scn-diff-counts', diffCountsText(diff.counts)));
+    const list = el('ul', 'rd-scn-diff-list');
+    for (const change of diff.changes) {
+      const li = el('li', `rd-scn-diff-item rd-scn-diff-${change.kind}`);
+      li.dataset.kind = change.kind;
+      li.dataset.cellId = change.id;
+      const dot = el('span', 'rd-scn-diff-dot');
+      dot.style.background = DIFF_COLORS[change.kind];
+      li.append(dot, document.createTextNode(change.summary));
+      list.appendChild(li);
+    }
+    host.appendChild(list);
+  }
+
+  /** UML (async: a server rendering may take a while; stale answers are dropped) and Markdown. */
+  private renderSide(step: ScenarioStepData): void {
+    if (step.text !== this.renderedText) {
+      this.renderedText = step.text;
+      showMarkdown(this.textEl!, step.text, 'No text for this step.');
+    }
+    if (step.uml === this.renderedUml) return;
+    this.renderedUml = step.uml;
+    const seq = ++this.umlSeq;
+    const host = this.umlEl!;
+    host.classList.add('rd-scn-busy');
+    const render = this.options.renderUml ?? ((source: string) => renderStepUml(source));
+    void render(step.uml).then((result) => {
+      if (seq !== this.umlSeq) return;
+      host.classList.remove('rd-scn-busy');
+      showUmlResult(host, result, 'No UML diagram for this step.');
+    });
   }
 
   private loadSnapshot(xml: string): void {

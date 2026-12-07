@@ -1,5 +1,6 @@
-import { Graph } from '@maxgraph/core';
-import { shouldIgnoreGraphShortcut } from './delete';
+import { Graph, type Cell } from '@maxgraph/core';
+import { prepareClonedCells } from '../railway/clone';
+import { openModal } from '../core/modal';
 
 export class DuplicateOffsetController {
   private graph: Graph;
@@ -9,34 +10,6 @@ export class DuplicateOffsetController {
 
   constructor(graph: Graph) {
     this.graph = graph;
-    this.setupButtons();
-    this.setupKeyboardShortcuts();
-  }
-
-  private setupButtons(): void {
-    const duplicateBtn = document.getElementById('btn-duplicate');
-    const duplicateMultiBtn = document.getElementById('btn-duplicate-multi');
-
-    if (duplicateBtn) {
-      duplicateBtn.addEventListener('click', () => this.duplicateOnce());
-    }
-    if (duplicateMultiBtn) {
-      duplicateMultiBtn.addEventListener('click', () => this.showDuplicateDialog());
-    }
-  }
-
-  private setupKeyboardShortcuts(): void {
-    document.addEventListener('keydown', (e) => {
-      if (shouldIgnoreGraphShortcut(e, this.graph)) {
-        return;
-      }
-
-      // Ctrl/Cmd + D for duplicate with offset
-      if ((e.ctrlKey || e.metaKey) && e.key === 'd') {
-        e.preventDefault();
-        this.duplicateOnce();
-      }
-    });
   }
 
   duplicateOnce(): void {
@@ -46,15 +19,12 @@ export class DuplicateOffsetController {
     this.duplicateWithOffset(selected, 1, this.defaultOffset);
   }
 
-  private showDuplicateDialog(): void {
+  /** The "Duplicate Multiple Times" dialog (count and offset). */
+  showDuplicateDialog(): void {
     this.closeOpenDialog?.();
     const modal = document.createElement('div');
-    const onEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeDialog();
-    };
     const closeDialog = () => {
-      document.removeEventListener('keydown', onEscape);
-      modal.remove();
+      handle.close();
       if (this.closeOpenDialog === closeDialog) this.closeOpenDialog = null;
     };
     modal.style.cssText = `
@@ -64,7 +34,7 @@ export class DuplicateOffsetController {
       left: 0;
       width: 100%;
       height: 100%;
-      background: rgba(0,0,0,0.5);
+      background: var(--rd-overlay);
       align-items: center;
       justify-content: center;
       z-index: 10000;
@@ -72,23 +42,23 @@ export class DuplicateOffsetController {
 
     const content = document.createElement('div');
     content.style.cssText = `
-      background: white;
+      background: var(--rd-surface);
       border-radius: 8px;
       padding: 24px;
       max-width: 400px;
       width: 90%;
-      box-shadow: 0 2px 12px rgba(0,0,0,0.15);
+      box-shadow: 0 2px 12px var(--rd-shadow);
     `;
 
     const title = document.createElement('h3');
     title.textContent = 'Duplicate Multiple Times';
-    title.style.cssText = 'margin: 0 0 16px 0; color: #333;';
+    title.style.cssText = 'margin: 0 0 16px 0; color: var(--rd-text);';
     content.appendChild(title);
 
     // Number of duplicates
     const countLabel = document.createElement('label');
     countLabel.textContent = 'Number of copies:';
-    countLabel.style.cssText = 'display: block; margin-bottom: 8px; font-weight: 600; color: #333;';
+    countLabel.style.cssText = 'display: block; margin-bottom: 8px; font-weight: 600; color: var(--rd-text);';
     content.appendChild(countLabel);
 
     const countInput = document.createElement('input');
@@ -99,7 +69,7 @@ export class DuplicateOffsetController {
     countInput.style.cssText = `
       width: 100%;
       padding: 8px;
-      border: 1px solid #ccc;
+      border: 1px solid var(--rd-border-strong);
       border-radius: 4px;
       box-sizing: border-box;
       margin-bottom: 16px;
@@ -109,7 +79,7 @@ export class DuplicateOffsetController {
     // Offset
     const offsetLabel = document.createElement('label');
     offsetLabel.textContent = 'Offset (px):';
-    offsetLabel.style.cssText = 'display: block; margin-bottom: 8px; font-weight: 600; color: #333;';
+    offsetLabel.style.cssText = 'display: block; margin-bottom: 8px; font-weight: 600; color: var(--rd-text);';
     content.appendChild(offsetLabel);
 
     const offsetInput = document.createElement('input');
@@ -118,7 +88,7 @@ export class DuplicateOffsetController {
     offsetInput.style.cssText = `
       width: 100%;
       padding: 8px;
-      border: 1px solid #ccc;
+      border: 1px solid var(--rd-border-strong);
       border-radius: 4px;
       box-sizing: border-box;
       margin-bottom: 16px;
@@ -133,8 +103,8 @@ export class DuplicateOffsetController {
     createBtn.textContent = 'Create Duplicates';
     createBtn.style.cssText = `
       padding: 10px 16px;
-      background: #1976d2;
-      color: white;
+      background: var(--rd-accent);
+      color: var(--rd-accent-text);
       border: none;
       border-radius: 4px;
       cursor: pointer;
@@ -156,9 +126,9 @@ export class DuplicateOffsetController {
     closeBtn.textContent = 'Cancel';
     closeBtn.style.cssText = `
       padding: 10px 16px;
-      background: #f5f5f5;
-      color: #333;
-      border: 1px solid #ddd;
+      background: var(--rd-surface-3);
+      color: var(--rd-text);
+      border: 1px solid var(--rd-border-strong);
       border-radius: 4px;
       cursor: pointer;
       font-weight: 600;
@@ -168,44 +138,47 @@ export class DuplicateOffsetController {
 
     content.appendChild(buttonContainer);
     modal.appendChild(content);
-    document.body.appendChild(modal);
+    // Esc / backdrop close it; focus trap and return, keys kept from the diagram shortcuts: the
+    // app's modal primitive (core/modal.ts), released with the dialog
+    const handle = openModal({ overlay: modal, dialog: content, labelledBy: title, backdropEvent: 'click', onCancel: closeDialog });
 
     // Focus on count input
     countInput.focus();
     countInput.select();
 
-    // Close on background click or escape
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) closeDialog();
-    });
-
-    // Registered after construction, so the TabManager's per-tab listener swap does not see it:
-    // it lives exactly as long as the dialog and is removed with it (it used to stay on
-    // `document` for good, one more per dialog opened, in every tab)
-    document.addEventListener('keydown', onEscape);
     this.closeOpenDialog = closeDialog;
   }
 
-  private duplicateWithOffset(cells: any[], count: number, offset: number): void {
-    const selected = cells.filter((cell: any) => !cell.isEdge?.());
-    if (selected.length === 0) return;
-
-    const duplicated: any[] = [];
-
-    this.graph.batchUpdate(() => {
-      for (let i = 0; i < count; i++) {
-        const cloned = this.graph.cloneCells(selected);
-        const imported = this.graph.importCells(cloned, offset * (i + 1), offset * (i + 1));
-        duplicated.push(...imported);
-      }
-      this.graph.setSelectionCells(duplicated);
-    });
-
-    console.log(`[DuplicateOffset] Created ${count} duplicates with ${offset}px offset`);
+  private duplicateWithOffset(cells: Cell[], count: number, offset: number): void {
+    duplicateCells(this.graph, cells, count, offset);
   }
 
   destroy(): void {
     // A dialog left open when the tab closes goes with the tab, with its document listener
     this.closeOpenDialog?.();
   }
+}
+
+/**
+ * Duplicates the vertices among `cells` (selected edges are skipped, like before) `count` times, `offset` px
+ * apart, in one undo step and selects the copies.
+ * Railway IDs stay unique (each round sees the previous one), copies lose route / railML ids
+ * (src/railway/clone.ts). Ctrl/Cmd+D, Edit > Duplicate and the context menu use it.
+ */
+export function duplicateCells(graph: Graph, cells: Cell[], count = 1, offset = 20): Cell[] {
+  const selected = cells.filter((cell: Cell) => !cell.isEdge?.());
+  if (selected.length === 0) return [];
+
+  const duplicated: Cell[] = [];
+
+  graph.batchUpdate(() => {
+    for (let i = 0; i < count; i++) {
+      const cloned = graph.cloneCells(selected);
+      prepareClonedCells(graph.getDataModel(), cloned);
+      const imported = graph.importCells(cloned, offset * (i + 1), offset * (i + 1));
+      duplicated.push(...imported);
+    }
+    graph.setSelectionCells(duplicated);
+  });
+  return duplicated;
 }

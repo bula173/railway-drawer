@@ -1,6 +1,9 @@
 import { Cell, Geometry } from '@maxgraph/core';
 import { ShapeRegistry, ShapeConfig } from './registry.js';
 import { generateShapeIcon } from './svg-icon-generator.js';
+import { logger } from '../drawio/logger';
+import { readItem, writeItem } from '../core/safe-storage';
+import { STORAGE_KEYS } from '../core/storage-keys';
 
 export class ShapeToolbar {
   private container: HTMLElement;
@@ -13,7 +16,7 @@ export class ShapeToolbar {
   constructor(toolbarContainer: HTMLElement, registry: ShapeRegistry) {
     this.container = toolbarContainer;
     this.registry = registry;
-    console.log('[Toolbar] Constructor called, groups:', registry.getGroups());
+    logger.debug('Toolbar', 'Constructor called, groups:', registry.getGroups());
 
     // Load custom group order from localStorage or use default
     this.loadGroupOrder();
@@ -54,7 +57,7 @@ export class ShapeToolbar {
 
     // Use custom group order
     const groups = this.getOrderedGroups();
-    console.log('[Toolbar] buildToolbar: groups =', groups);
+    logger.debug('Toolbar', 'buildToolbar: groups =', groups);
     let isFirstGroup = true;
 
     groups.forEach((group: string) => {
@@ -105,7 +108,7 @@ export class ShapeToolbar {
 
       if (!isCollapsed) {
         const shapes = this.registry.getShapesByGroup(group);
-        console.log(`[Toolbar] Group "${group}": ${shapes.length} shapes`);
+        logger.debug('Toolbar', `Group "${group}": ${shapes.length} shapes`);
         const shapeGroup = document.createElement('div');
         shapeGroup.className = 'shapes-group-icons';
 
@@ -178,7 +181,7 @@ export class ShapeToolbar {
   }
 
   private loadGroupOrder(): void {
-    const stored = localStorage.getItem('shapeToolbarGroupOrder');
+    const stored = readItem(STORAGE_KEYS.shapeToolbarGroupOrder);
     if (stored) {
       try {
         this.groupOrder = JSON.parse(stored);
@@ -189,7 +192,7 @@ export class ShapeToolbar {
   }
 
   private saveGroupOrder(): void {
-    localStorage.setItem('shapeToolbarGroupOrder', JSON.stringify(this.groupOrder));
+    writeItem(STORAGE_KEYS.shapeToolbarGroupOrder, JSON.stringify(this.groupOrder));
   }
 
   private setDefaultGroupOrder(): void {
@@ -203,7 +206,7 @@ export class ShapeToolbar {
   }
 
   private createShapeItem(shape: ShapeConfig): HTMLElement {
-    const prototype = new Cell(shape.label, new Geometry(0, 0, shape.width, shape.height), shape.style as any);
+    const prototype = new Cell(shape.label, new Geometry(0, 0, shape.width, shape.height), shape.style);
     prototype.setVertex(true);
 
     const item = document.createElement('div');
@@ -218,7 +221,7 @@ export class ShapeToolbar {
     // Generate SVG icon from Shape class if available
     if (shape.iconGeneratorClass) {
       const svgElement = generateShapeIcon(shape.iconGeneratorClass, 32, 30);
-      console.log(`Icon for ${shape.id}:`, svgElement ? 'generated' : 'failed');
+      logger.debug('toolbar', `Icon for ${shape.id}:`, svgElement ? 'generated' : 'failed');
       if (svgElement) {
         iconDiv.appendChild(svgElement);
       } else {

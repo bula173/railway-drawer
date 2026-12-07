@@ -1,89 +1,68 @@
-import { Graph, RubberBandHandler, CellEditorHandler, InternalEvent } from '@maxgraph/core';
-import { configureDiagramRendering } from './diagram-graph-setup';
-import { PropertiesPanel } from './properties';
-import { ToolbarController } from './toolbar';
-import { StatusBarController } from './statusbar';
+import { Graph } from '@maxgraph/core';
+import { setupGraph, teardownGraph } from './setup-graph';
+import { createSessionViews, type SessionViews } from './session-views';
+import { setActiveSession, type DiagramSession } from './session';
 import { ClipboardController } from './clipboard';
 import { DeleteController } from './delete';
-import { UndoRedoController } from './undoredo';
 import { PanController } from './pan';
 import { GridController } from './grid';
-import { SaveLoadController } from './saveload';
-import { CanvasProperties } from './canvas-properties';
-import { ContextMenuController } from './context-menu';
-import { MenuController } from './menu';
-import { InteractiveUIController } from './interactive-ui';
-import { installDrawioBehaviour } from '../drawio-shapes/behaviour';
-import { installDrawioHandles } from '../drawio-shapes/handles';
-import { installStencilAutoload } from './drawio-stencil-autoload';
-import { CacheService, CacheData, CacheSaveResult } from '../services/cache-service';
-import { sanitizeScenarios } from '../scenarios/scenario-model';
+import { GRID_SETTINGS_EVENT, syncGridUi } from './grid-toggle';
+import type { DiagramDocument } from '../document/diagram-document';
+import { emit, off, on } from '../core/event-bus';
+import { createTabDocument, SaveLoadController } from './saveload';
+
+import { CacheService, CacheSaveResult, type CachedTabJson } from '../services/cache-service';
+import { runWhenIdle } from '../core/idle';
 import { globalSaveStatusIndicator } from './save-status';
 import { globalNotificationManager } from './notification';
 import { GraphCommandService } from '../services/graph-command-service';
-import { DrawingController } from './drawing';
-import { ConnectionHandler } from './connections';
+
 import { TextEditorController } from './text-editor';
-import { EdgePropertiesController } from './edge-properties';
-import { LayersController } from './layers';
+
+import { HoverArrowsController } from './hover-arrows';
 import { ImageUploadController } from './image-upload';
 import { PasteImageController } from './paste-image';
-import { ZoomController } from './zoom';
 import { AlignmentController } from './alignment';
 import { GroupingController } from './grouping';
 import { TransformController } from './transform';
 import { GridSnapController } from './grid-snap';
-import { ColorPickerController } from './color-picker';
-import { ColorPaletteController } from './color-palette';
 import { DuplicateOffsetController } from './duplicate-offset';
 import { ExportImageController } from './export-image';
-import { PlantUmlEditorController } from './plantuml-editor';
+import { logger } from '../drawio/logger';
 
-export interface TabData {
+export interface TabData extends DiagramSession {
   id: string;
   name: string;
   graph: Graph;
   graphCommandService: GraphCommandService;
-  propertiesPanel: PropertiesPanel;
-  toolbarController: ToolbarController;
-  statusBarController: StatusBarController;
+  /** The tab's document (model, project, pages, sections, remote binding, autosave state). */
+  document: DiagramDocument;
   clipboardController: ClipboardController;
   deleteController: DeleteController;
-  undoRedoController: UndoRedoController;
   panController: PanController;
   gridController: GridController;
   saveLoadController: SaveLoadController;
-  canvasProperties: CanvasProperties;
-  contextMenuController: ContextMenuController;
-  menuController: MenuController;
-  interactiveUIController: InteractiveUIController;
-  drawingController: DrawingController;
-  layersController: LayersController;
   imageUploadController: ImageUploadController;
   pasteImageController: PasteImageController;
-  zoomController: ZoomController;
   alignmentController: AlignmentController;
   groupingController: GroupingController;
   transformController: TransformController;
   gridSnapController: GridSnapController;
-  colorPickerController: ColorPickerController;
-  colorPaletteController: ColorPaletteController;
   duplicateOffsetController: DuplicateOffsetController;
   exportImageController: ExportImageController;
-  plantumlEditorController: PlantUmlEditorController;
   textEditorController: TextEditorController;
+  /** draw.io connection arrows around the hovered shape (hover-arrows.ts) */
+  hoverArrowsController: HoverArrowsController;
 }
 
-/**
- * A DOM listener that a tab's controllers registered outside the tab's own graph element
- * (on `document`, `window`, or shared UI such as the menu bar, toolbar and properties panel).
- */
-interface TabScopedListener {
-  target: EventTarget;
-  type: string;
-  listener: EventListenerOrEventListenerObject;
-  options?: boolean | AddEventListenerOptions;
-}
+/** TabData whose graph references are released (nulled) when the tab is destroyed. */
+type ReleasableTabData = Omit<TabData, 'graph' | 'graphCommandService'> & {
+  graph: Graph | null;
+  graphCommandService: GraphCommandService | null;
+};
+
+/** A tab controller that may expose an optional destroy() hook. */
+type MaybeDestroyable = { destroy?: unknown } | null | undefined;
 
 export class TabManager {
   private tabs: Map<string, TabData> = new Map();
@@ -91,26 +70,33 @@ export class TabManager {
   private tabBarContainer: HTMLElement;
   private graphContainer: HTMLElement;
   private autoSaveInterval: ReturnType<typeof setInterval> | null = null;
-  private saveLoadControllers: Map<string, SaveLoadController> = new Map();
-  /**
-   * Shared-DOM listeners per tab. Only the active tab's listeners are attached, so every global
-   * UI action (menu, toolbar, shortcuts, properties) runs once and against the active tab.
-   * They are removed for good when the tab is closed.
-   */
-  private tabListeners: Map<string, TabScopedListener[]> = new Map();
+  /** The shell's panels, created once and bound to the active tab's session (session-views.ts). */
+  readonly views: SessionViews;
   private cacheSaveFailed = false;
   /**
-   * Cached diagram XML of tabs that could not be restored, by tab id. Until the user edits such
-   * a tab, autosave writes this XML back unchanged instead of the tab's empty model, so the
-   * diagram is not destroyed and a later fix or version can still recover it.
+   * Supplies each tab's remote binding for the cache once the remote session exists (until then the
+   * binding restored from the cache, kept by the tab's document, is written back).
    */
-  private unrestoredTabXml: Map<string, string> = new Map();
+  private remoteCacheWriter: ((tabId: string) => unknown) | null = null;
+  /** Asked before the user closes a tab with its × button; false keeps the tab. */
+  private closeGuard: ((tabId: string) => boolean | Promise<boolean>) | null = null;
+  /** Decorates each rendered tab element (unsaved-changes dot of remote-bound tabs). */
+  private tabDecorator: ((tabId: string, element: HTMLElement) => void) | null = null;
+  /** Cancels the autosave scheduled for the next idle period. */
+  private cancelIdleSave: (() => void) | null = null;
 
   constructor(tabBarContainerId: string, graphContainerId: string) {
     this.tabBarContainer = document.getElementById(tabBarContainerId)!;
     this.graphContainer = document.getElementById(graphContainerId)!;
+    this.views = createSessionViews();
     this.startAutoSave();
+    on(GRID_SETTINGS_EVENT, this.onGridSettings);
   }
+
+  /** A load applied a file's grid to a tab: the shared controls follow when it is the active one. */
+  private readonly onGridSettings = ({ graph }: { graph?: Graph }): void => {
+    if (graph && graph === this.getActiveTab()?.graph) syncGridUi(graph);
+  };
 
   /** Unique tab id; crypto.randomUUID is unavailable outside secure contexts (plain-http deploys). */
   private generateTabId(): string {
@@ -125,60 +111,28 @@ export class TabManager {
     return tabId;
   }
 
+  /** "Diagram <n>" with the lowest n that no open tab uses (the default name of new tabs). */
+  nextDefaultTabName(): string {
+    const used = new Set(Array.from(this.tabs.values(), (tab) => tab.name));
+    let n = 1;
+    while (used.has(`Diagram ${n}`)) n++;
+    return `Diagram ${n}`;
+  }
+
   /**
-   * Runs `build` (the construction of one tab's controllers) and records every listener it adds
-   * to a target outside `tabElement`. The controllers bind to shared DOM and `document` directly;
-   * recording those bindings lets the TabManager attach them only while the tab is active and
-   * remove them when the tab closes, without each controller having to track that itself.
-   * `once` listeners are not recorded, since re-attaching them would re-arm them.
-   *
-   * Only listeners added while `build` runs are seen. A controller that binds to shared DOM or
-   * `document` later (when a dialog opens, an edit starts, ...) must scope that listener itself:
-   * remove it when the dialog/edit ends and in its destroy() (see DuplicateOffsetController and
-   * TextEditorController), or bind it to an element it creates and removes.
+   * New empty diagram in its own tab, shown at once (tab bar "+", File > New): named "Diagram <n>",
+   * its project too, so the top-bar title, the tab label and the file name agree.
    */
-  private captureSharedListeners<T>(tabElement: HTMLElement, sink: TabScopedListener[], build: () => T): T {
-    const proto = EventTarget.prototype;
-    const nativeAddEventListener = proto.addEventListener;
-    proto.addEventListener = function (
-      this: EventTarget,
-      type: string,
-      listener: EventListenerOrEventListenerObject | null,
-      options?: boolean | AddEventListenerOptions
-    ): void {
-      nativeAddEventListener.call(this, type, listener, options);
-      if (!listener) return;
-      if (this instanceof Node && tabElement.contains(this)) return;
-      if (typeof options === 'object' && options.once) return;
-      sink.push({ target: this, type, listener, options });
-    };
-    try {
-      return build();
-    } finally {
-      proto.addEventListener = nativeAddEventListener;
-    }
+  openNewTab(): TabData {
+    const tab = this.createTab();
+    tab.document.setProjectName(tab.name);
+    this.switchTab(tab.id);
+    // The title follows the shown tab (setProjectName ran while the tab was still hidden)
+    this.showProjectName(tab);
+    return tab;
   }
 
-  private attachTabListeners(tabId: string): void {
-    const listeners = this.tabListeners.get(tabId);
-    if (!listeners) return;
-    // Drop listeners whose AbortSignal already fired (their controller disposed them)
-    const live = listeners.filter(
-      ({ options }) => !(typeof options === 'object' && options.signal?.aborted)
-    );
-    this.tabListeners.set(tabId, live);
-    live.forEach(({ target, type, listener, options }) => {
-      target.addEventListener(type, listener, options);
-    });
-  }
-
-  private detachTabListeners(tabId: string): void {
-    this.tabListeners.get(tabId)?.forEach(({ target, type, listener, options }) => {
-      target.removeEventListener(type, listener, options);
-    });
-  }
-
-  createTab(name: string = 'Untitled'): TabData {
+  createTab(name: string = this.nextDefaultTabName()): TabData {
     const tabId = this.generateTabId();
 
     // Create new graph container
@@ -186,150 +140,103 @@ export class TabManager {
     graphDiv.id = `graph-${tabId}`;
     graphDiv.style.width = '100%';
     graphDiv.style.height = '100%';
+    // Positioned: overlays (hover arrows, previews) are absolute children of the graph div, which
+    // is also the scroll container (.rd-graph-canvas, canvas-scroll.ts), so they scroll with it
+    graphDiv.style.position = 'relative';
+    graphDiv.classList.add('rd-graph-canvas');
     graphDiv.style.display = this.activeTabId ? 'none' : 'block';
     this.graphContainer.appendChild(graphDiv);
 
-    // Initialize graph with defaults
+    // Defaults, rendering compat, editing behaviour, connections, panning: the ordered installer
+    // list of setup-graph.ts (shared with the scenario view and the palette thumbnails)
     const graph = new Graph(graphDiv);
-    graph.cellsMovable = true;
-    graph.cellsResizable = true;
-    graph.cellsEditable = true;
-    graph.cellsSelectable = true;
-    graph.setConnectable(true);
-    graph.dropEnabled = true;
-    graph.setMultigraph(false);
+    setupGraph(graph, 'editor');
+    // Initialize centralized command service, and the tab's document (load / save / autosave state)
+    const graphCommandService = new GraphCommandService(graph);
+    const diagramDocument = createTabDocument(graph, graphCommandService);
 
-    // Enable rubber band selection - drag to select multiple objects
-    new RubberBandHandler(graph);
+    // The tab's own controllers: they hold per-tab state and bind to the graph (and its div) only.
+    // The shared panels, menus and keys are the session views and the commands, bound once.
+    // Configure double-click text editing
+    const textEditorController = new TextEditorController(graph);
 
-    // Enable text editing on double-click
-    const cellEditorHandler = new CellEditorHandler(graph);
-    // Store on graph for access by TextEditorController
-    (graph as any).cellEditorHandler = cellEditorHandler;
-
-    // Configure scrolling behavior
-    graph.ignoreScrollbars = false; // Use native scrollbars
-    graph.translateToScrollPosition = false; // Don't convert scroll to translate
-
-    // Styles and rendering compat shared with the scenario view graph (diagram-graph-setup.ts)
-    configureDiagramRendering(graph);
-    installDrawioBehaviour(graph);
-    installDrawioHandles(graph);
-    // Named stencils (mxgraph.basic.*, ...) are fetched when cells using them arrive (load, paste, insert)
-    installStencilAutoload(graph);
-
-    // Controllers bind to shared DOM and `document`; record those listeners so they are only
-    // attached while this tab is active (see captureSharedListeners).
-    const sharedListeners: TabScopedListener[] = [];
-    this.tabListeners.set(tabId, sharedListeners);
-    const controllers = this.captureSharedListeners(graphDiv, sharedListeners, () => {
-      // Configure connection points on shapes
-      new ConnectionHandler(graph);
-
-      // Configure double-click text editing
-      const textEditorController = new TextEditorController(graph);
-
-      // Configure edge/connector properties
-      new EdgePropertiesController(graph);
-
-      // Initialize centralized command service
-      const graphCommandService = new GraphCommandService(graph);
-
-      // Initialize UI controllers
-      const propertiesPanel = new PropertiesPanel(graph);
-      const toolbarController = new ToolbarController();
-      const statusBarController = new StatusBarController(graph);
-      const clipboardController = new ClipboardController(graph);
-      const deleteController = new DeleteController(graph);
-      const undoRedoController = new UndoRedoController(graph, graphCommandService);
-      const panController = new PanController(graph);
-      const gridController = new GridController(graph, 10);
-      const saveLoadController = new SaveLoadController(graph, graphCommandService);
-      const canvasProperties = new CanvasProperties(graph);
-      const contextMenuController = new ContextMenuController(graph);
-      const menuController = new MenuController(graph, graphCommandService, saveLoadController);
-      const interactiveUIController = new InteractiveUIController(graph, graphCommandService);
-      const drawingController = new DrawingController(graph);
-      const layersController = new LayersController(graph);
-      const imageUploadController = new ImageUploadController(graph);
-      const pasteImageController = new PasteImageController(graph);
-      const zoomController = new ZoomController(graph);
-      const alignmentController = new AlignmentController(graph);
-      const groupingController = new GroupingController(graph);
-      const plantumlEditorController = new PlantUmlEditorController(graph);
-      contextMenuController.setGroupingController(groupingController);
-      contextMenuController.setCommandService(graphCommandService);
-      menuController.setAlignmentController(alignmentController);
-      const transformController = new TransformController(graph);
-      const gridSnapController = new GridSnapController(graph);
-      const colorPickerController = new ColorPickerController(graph);
-      const colorPaletteController = new ColorPaletteController(graph);
-      const duplicateOffsetController = new DuplicateOffsetController(graph);
-      const exportImageController = new ExportImageController(graph);
-
-      return {
-        graphCommandService,
-        propertiesPanel,
-        toolbarController,
-        statusBarController,
-        clipboardController,
-        deleteController,
-        undoRedoController,
-        panController,
-        gridController,
-        saveLoadController,
-        canvasProperties,
-        contextMenuController,
-        menuController,
-        interactiveUIController,
-        drawingController,
-        layersController,
-        imageUploadController,
-        pasteImageController,
-        zoomController,
-        alignmentController,
-        groupingController,
-        transformController,
-        gridSnapController,
-        colorPickerController,
-        colorPaletteController,
-        duplicateOffsetController,
-        exportImageController,
-        plantumlEditorController,
-        textEditorController,
-      };
+    const clipboardController = new ClipboardController(graph);
+    const deleteController = new DeleteController(graph);
+    const panController = new PanController(graph);
+    const gridController = new GridController(graph, 10);
+    const saveLoadController = new SaveLoadController(diagramDocument);
+    const imageUploadController = new ImageUploadController(graph);
+    const pasteImageController = new PasteImageController(graph);
+    const alignmentController = new AlignmentController(graph);
+    const groupingController = new GroupingController(graph);
+    const transformController = new TransformController(graph);
+    const gridSnapController = new GridSnapController(graph);
+    const duplicateOffsetController = new DuplicateOffsetController(graph);
+    // File > Export as PNG/SVG: the tab's model, file named after the tab
+    const exportImageController = new ExportImageController({
+      getModelXml: () => diagramDocument.serializeToXml(),
+      getName: () => this.tabs.get(tabId)?.name ?? name,
     });
-    const { saveLoadController } = controllers;
+
+    const controllers = {
+      clipboardController,
+      deleteController,
+      panController,
+      gridController,
+      saveLoadController,
+      imageUploadController,
+      pasteImageController,
+      alignmentController,
+      groupingController,
+      transformController,
+      gridSnapController,
+      duplicateOffsetController,
+      exportImageController,
+      textEditorController,
+    };
+    // draw.io hover arrows (hover-arrows.ts): after ConnectionHandler, whose plugin it wraps; its
+    // listeners are on the graph div and its own arrow elements.
+    const hoverArrowsController = new HoverArrowsController(graph);
 
     const tabData: TabData = {
       id: tabId,
       name,
       graph,
+      graphCommandService,
+      document: diagramDocument,
       ...controllers,
+      hoverArrowsController,
     };
 
     this.tabs.set(tabId, tabData);
-    this.saveLoadControllers.set(tabId, saveLoadController);
 
     if (!this.activeTabId) {
       this.activeTabId = tabId;
-    } else {
-      // Created in the background: its shared-DOM listeners stay detached until it is shown
-      this.detachTabListeners(tabId);
-      tabData.undoRedoController.setActive(false);
-      // Its constructors rendered into the shared panels; point them back at the active tab
-      const activeTab = this.getActiveTab();
-      if (activeTab) this.refreshSharedPanels(activeTab);
+      // the first tab is the shown one: the session views bind to it
+      setActiveSession(tabData);
     }
+    // (a tab created in the background: the session views stay on the shown tab)
 
     this.renderTabBar();
     return tabData;
   }
 
   private startAutoSave(): void {
-    this.autoSaveInterval = setInterval(() => {
+    // Every 5 seconds, in the next idle period (only the tabs that changed are serialised)
+    this.autoSaveInterval = setInterval(() => this.scheduleIdleSave(), 5000);
+  }
+
+  private scheduleIdleSave(): void {
+    if (this.cancelIdleSave) return;
+    this.cancelIdleSave = runWhenIdle(() => {
+      this.cancelIdleSave = null;
       this.saveToCache();
-    }, 5000); // Auto-save every 5 seconds
+    });
+  }
+
+  /** The tab's cache entry (CacheData['tabs'][number]) as JSON (only what changed is serialised again). */
+  private tabCacheJson(tab: TabData, now: number): string {
+    return tab.document.cacheEntryJson({ id: tab.id, name: tab.name, now, active: tab.id === this.activeTabId }, this.remoteCacheValue(tab));
   }
 
   /**
@@ -342,30 +249,44 @@ export class TabManager {
   }
 
   private saveToCache(): boolean {
+    this.cancelIdleSave?.();
+    this.cancelIdleSave = null;
     if (this.tabs.size === 0 || !this.activeTabId) return true;
 
-    const cacheData: CacheData = {
-      projectName: this.getProjectName(),
-      tabs: Array.from(this.tabs.values()).map((tab) => {
-        const { extraPages, pageId } = tab.saveLoadController.getPreservedPages();
-        const scenarios = tab.saveLoadController.getScenarios().toJSON();
-        return {
-          id: tab.id,
-          name: tab.name,
-          graphXml: this.unrestoredTabXml.get(tab.id) ?? tab.saveLoadController.serializeToXml(),
-          // Only written when there is something to keep, so single-page caches stay as they were
-          ...(extraPages.length > 0 ? { extraPages } : {}),
-          ...(pageId ? { pageId } : {}),
-          ...(scenarios.length > 0 ? { scenarios } : {}),
-        };
-      }),
-      activeTabId: this.activeTabId,
-      timestamp: Date.now(),
-    };
-
-    const result = CacheService.save(cacheData);
+    const now = Date.now();
+    const tabs: CachedTabJson[] = Array.from(this.tabs.values()).map((tab) => ({ id: tab.id, json: this.tabCacheJson(tab, now) }));
+    const result = CacheService.saveSession({ projectName: this.getProjectName(), activeTabId: this.activeTabId, timestamp: now }, tabs);
     this.reportCacheSaveResult(result);
     return result === 'saved';
+  }
+
+  /** The remote binding of a tab for the cache (undefined / null: not bound). */
+  private remoteCacheValue(tab: TabData): unknown {
+    try {
+      return this.remoteCacheWriter ? this.remoteCacheWriter(tab.id) : tab.document.peekRestoredRemote();
+    } catch (error) {
+      console.error('[TabManager] Remote binding not cached:', error);
+      return undefined;
+    }
+  }
+
+  /** Supplies each tab's remote binding for the cache (replaces the restored entries). */
+  setRemoteCacheWriter(writer: ((tabId: string) => unknown) | null): void {
+    this.remoteCacheWriter = writer;
+  }
+
+  /** The cached remote binding of a restored tab, once (undefined when it had none). */
+  takeCachedRemote(tabId: string): unknown {
+    return this.tabs.get(tabId)?.document.takeRestoredRemote();
+  }
+
+  setCloseGuard(guard: ((tabId: string) => boolean | Promise<boolean>) | null): void {
+    this.closeGuard = guard;
+  }
+
+  setTabDecorator(decorator: ((tabId: string, element: HTMLElement) => void) | null): void {
+    this.tabDecorator = decorator;
+    this.renderTabBar();
   }
 
   /**
@@ -398,30 +319,32 @@ export class TabManager {
     const cacheData = CacheService.load();
     if (!cacheData) return false;
 
-    this.restoreProjectName(cacheData.projectName);
-
     let activeTabId: string | null = null;
     let failedTabs = 0;
     let migratedTabs = 0;
+    let layerMigratedTabs = 0;
 
     for (const tabCache of cacheData.tabs) {
       const tabData = this.createTab(tabCache.name);
-      // Pages 2..n of the opened file are kept even when page 1 cannot be restored
-      const extraPages = Array.isArray(tabCache.extraPages)
-        ? tabCache.extraPages.filter((page): page is string => typeof page === 'string')
-        : [];
-      const pageId = typeof tabCache.pageId === 'string' && tabCache.pageId ? tabCache.pageId : null;
-      tabData.saveLoadController.setPreservedPages(extraPages, pageId);
-      // Scenarios are kept even when the drawing itself cannot be restored
-      tabData.saveLoadController.getScenarios().replaceAll(sanitizeScenarios(tabCache.scenarios));
+      // Pages 2..n, scenarios, Railway Script and the tab's own project name (caches of earlier
+      // versions: only the active tab's, set below) are kept even when the drawing cannot be restored
+      tabData.document.restoreCacheEntry(tabCache);
       try {
-        tabData.saveLoadController.load(tabCache.graphXml);
+        tabData.document.load(tabCache.graphXml);
         if (CacheService.isLegacyGraphXml(tabCache.graphXml)) migratedTabs++;
+        // Old app layers (rdLayerId) became draw.io layers: unsaved, and cached right away
+        if (tabData.document.hasUnsavedLoadChanges()) {
+          migratedTabs++;
+          layerMigratedTabs++;
+        }
       } catch (error) {
         failedTabs++;
         console.error('[TabManager] Failed to restore tab from cache:', tabCache.name, error);
-        this.keepUnrestoredXml(tabData, tabCache.graphXml);
+        // autosave writes the cached XML back unchanged until the tab is edited
+        tabData.document.keepUnrestoredXml(tabCache.graphXml);
       }
+      // Claimed by the remote session (install-sharing.ts) once it exists
+      if (tabCache.remote !== undefined && tabCache.remote !== null) tabData.document.setRestoredRemote(tabCache.remote);
 
       // Track the first tab as active, or the tab matching the cached active tab
       if (activeTabId === null || tabCache.id === cacheData.activeTabId) {
@@ -433,12 +356,26 @@ export class TabManager {
     if (activeTabId) {
       this.switchTab(activeTabId);
     }
+    // Caches of earlier versions kept one project name (the top-bar title): the active tab's
+    const active = this.getActiveTab();
+    const activeCache = cacheData.tabs.find((t) => t.id === cacheData.activeTabId) ?? cacheData.tabs[0];
+    if (active && typeof activeCache?.projectName !== 'string' && cacheData.projectName) {
+      active.document.setProjectName(cacheData.projectName);
+    }
+    if (active) this.showProjectName(active);
 
     // Diagrams cached by earlier versions (<GraphDataModel>) are rewritten in the draw.io
     // format right away instead of at the next autosave. Tabs that failed keep their XML.
     if (migratedTabs > 0) {
-      console.log('[TabManager] Migrating', migratedTabs, 'cached diagram(s) to the draw.io format');
+      logger.debug('TabManager', 'Migrating', [migratedTabs, 'cached diagram(s) to the draw.io format']);
       this.saveToCache();
+    }
+    if (layerMigratedTabs > 0) {
+      globalSaveStatusIndicator.setUnsaved();
+      globalNotificationManager.info(
+        `The layers of ${layerMigratedTabs} diagram(s) from an earlier version were converted to draw.io layers ` +
+          '(see the Layers panel). Save to keep the change in your files.'
+      );
     }
 
     if (failedTabs > 0) {
@@ -448,38 +385,46 @@ export class TabManager {
       );
     }
 
-    console.log('[TabManager] Restored from cache');
+    logger.debug('TabManager', 'Restored from cache');
     return this.tabs.size > 0;
-  }
-
-  /**
-   * Keeps the cached XML of a tab that failed to restore, so autosave does not overwrite it with
-   * the empty model. The first edit of the tab (any model change) makes it a normal tab again.
-   */
-  private keepUnrestoredXml(tab: TabData, graphXml: string): void {
-    this.unrestoredTabXml.set(tab.id, graphXml);
-    const model = tab.graph.getDataModel();
-    const onFirstEdit = () => {
-      this.unrestoredTabXml.delete(tab.id);
-      model.removeListener(onFirstEdit);
-    };
-    model.addListener(InternalEvent.CHANGE, onFirstEdit);
   }
 
   clearCache(): void {
     CacheService.clear();
   }
 
+  /** The active tab's project name (the cache's top-level `projectName`, for older readers). */
   private getProjectName(): string {
-    const titleElement = document.querySelector('.document-title');
-    return titleElement?.textContent || 'Untitled Diagram';
+    return this.getActiveTab()?.document.getProjectName() || 'Untitled Diagram';
   }
 
-  private restoreProjectName(name: string): void {
-    const titleElement = document.querySelector('.document-title') as HTMLElement;
-    if (titleElement) {
-      titleElement.textContent = name;
+  /** Puts `tab`'s project name on the top-bar title (each tab has its own project). */
+  private showProjectName(tab: TabData): void {
+    const titleElement = document.querySelector('.document-title') as HTMLElement | null;
+    // Not while the title is being edited (its input lives inside the element)
+    if (titleElement && !titleElement.querySelector('input')) {
+      titleElement.textContent = tab.document.getProjectName();
     }
+  }
+
+  /**
+   * Renames the active tab's project (top-bar title, also File > Save As…): file name of Save/Export
+   * and `<diagram name>`. A tab labelled with the old project name (tabs opened from a file or link
+   * are named after it) is relabelled too; other labels are the user's own and stay. Cached at once.
+   * The mirror rule: renaming a tab label (double-click) that equals its project's name renames the
+   * project too (editTabName).
+   */
+  renameActiveProject(newName: string): void {
+    const tab = this.getActiveTab();
+    if (!tab) return;
+    const oldName = tab.document.getProjectName();
+    if (newName === oldName) return;
+    tab.document.setProjectName(newName);
+    if (tab.name === oldName) {
+      tab.name = newName;
+      this.renderTabBar();
+    }
+    this.saveToCache();
   }
 
   switchTab(tabId: string): void {
@@ -489,26 +434,28 @@ export class TabManager {
     // the two clicks of a double-click, so the rename (dblclick) handler never ran on a live label.
     if (this.activeTabId === tabId) return;
 
-    // Hide previous tab and unbind its shared-DOM listeners
+    // Hide previous tab
     if (this.activeTabId) {
       const prevGraphDiv = document.getElementById(`graph-${this.activeTabId}`);
       if (prevGraphDiv) prevGraphDiv.style.display = 'none';
-      this.detachTabListeners(this.activeTabId);
     }
 
-    // Show new tab and bind its shared-DOM listeners
+    // Show new tab
     const newGraphDiv = document.getElementById(`graph-${tabId}`);
     if (newGraphDiv) newGraphDiv.style.display = 'block';
-    this.attachTabListeners(tabId);
 
     this.activeTabId = tabId;
     const newTab = this.tabs.get(tabId);
-    if (newTab) this.refreshSharedPanels(newTab);
+    if (newTab) {
+      // the session views (panels, menu state) rebind to the shown tab (session.ts)
+      setActiveSession(newTab);
+      this.showProjectName(newTab);
+    }
     // Only the highlight changes: keep the tab elements, so a double-click that started on an
     // inactive tab still reaches the same label and opens the rename editor
     this.updateActiveTabHighlight();
     // Global listeners (custom shapes toolbar, remote-file status) follow the active tab
-    window.dispatchEvent(new CustomEvent('tab-changed', { detail: { tabId } }));
+    emit('tab-changed', { tabId });
   }
 
   private updateActiveTabHighlight(): void {
@@ -519,26 +466,16 @@ export class TabManager {
     });
   }
 
-  /**
-   * Shows `tab`'s state in the shared panels whose content is per tab. Hidden tabs ignore
-   * selection/history events and a background tab's constructors render into these panels,
-   * so they are refreshed whenever the active tab changes.
-   */
-  private refreshSharedPanels(tab: TabData): void {
-    this.tabs.forEach((other) => other.undoRedoController.setActive(other === tab));
-    tab.layersController.refresh();
-    tab.propertiesPanel.update();
-  }
-
   closeTab(tabId: string): void {
     if (!this.tabs.has(tabId)) return;
     if (this.tabs.size === 1) return; // Keep at least one tab
 
+    // The views let go of the shown tab before its graph is destroyed (switchTab below binds the next)
+    if (this.activeTabId === tabId) setActiveSession(null);
     // Destroy the tab and clean up resources
     this.destroyTab(tabId);
     this.tabs.delete(tabId);
-    this.saveLoadControllers.delete(tabId);
-    window.dispatchEvent(new CustomEvent('tab-closed', { detail: { tabId } }));
+    emit('tab-closed', { tabId });
 
     // Switch to another tab if the closed tab was active
     if (this.activeTabId === tabId) {
@@ -565,20 +502,22 @@ export class TabManager {
     const tab = this.tabs.get(tabId);
     if (tab) {
       tab.name = newName;
-      const saveLoadController = this.saveLoadControllers.get(tabId);
-      if (saveLoadController) {
-        saveLoadController.setProjectName(newName);
-      }
+      tab.document.setProjectName(newName);
       this.renderTabBar();
     }
   }
 
   destroy(): void {
+    // the views let go of the shown tab before the graphs are destroyed
+    setActiveSession(null);
+    off(GRID_SETTINGS_EVENT, this.onGridSettings);
     // Clear auto-save interval
     if (this.autoSaveInterval) {
       clearInterval(this.autoSaveInterval);
       this.autoSaveInterval = null;
     }
+    this.cancelIdleSave?.();
+    this.cancelIdleSave = null;
 
     // Clean up all tabs
     Array.from(this.tabs.keys()).forEach((tabId) => {
@@ -586,65 +525,52 @@ export class TabManager {
     });
 
     this.tabs.clear();
-    this.saveLoadControllers.clear();
     this.activeTabId = null;
+    this.views.destroy();
   }
 
   private destroyTab(tabId: string): void {
     const tab = this.tabs.get(tabId);
     if (!tab) return;
 
-    // Unbind the tab's shared-DOM listeners (menu, toolbar, document shortcuts, ...) for good
-    this.detachTabListeners(tabId);
-    this.tabListeners.delete(tabId);
-    this.unrestoredTabXml.delete(tabId);
-
     try {
       // Clean up controller destroy methods if they exist (before the graph they use is destroyed)
       const controllers = [
         tab.graphCommandService,
-        tab.propertiesPanel,
-        tab.toolbarController,
-        tab.statusBarController,
         tab.clipboardController,
         tab.deleteController,
-        tab.undoRedoController,
         tab.panController,
         tab.gridController,
         tab.saveLoadController,
-        tab.canvasProperties,
-        tab.contextMenuController,
-        tab.menuController,
-        tab.interactiveUIController,
-        tab.drawingController,
-        tab.layersController,
         tab.imageUploadController,
         tab.pasteImageController,
-        tab.zoomController,
         tab.alignmentController,
         tab.groupingController,
         tab.transformController,
         tab.gridSnapController,
-        tab.colorPickerController,
-        tab.colorPaletteController,
         tab.duplicateOffsetController,
         tab.exportImageController,
-        tab.plantumlEditorController,
         tab.textEditorController,
+        tab.hoverArrowsController,
       ];
 
-      controllers.forEach((controller) => {
-        if (controller && typeof (controller as any).destroy === 'function') {
+      controllers.forEach((item) => {
+        const controller = item as MaybeDestroyable;
+        if (controller && typeof controller.destroy === 'function') {
           try {
-            (controller as any).destroy();
+            (controller as { destroy: () => void }).destroy();
           } catch (e) {
             console.warn('[TabManager] Error destroying controller:', e);
           }
         }
       });
 
+      // The document's model / section listeners (autosave state)
+      tab.document.dispose();
+
       // Dispose graph (removes event listeners, clears model, disposes view)
       if (tab.graph) {
+        teardownGraph(tab.graph);
         tab.graph.destroy();
       }
 
@@ -655,8 +581,9 @@ export class TabManager {
       }
 
       // Nullify references for garbage collection
-      (tab as any).graph = null;
-      (tab as any).graphCommandService = null;
+      const released: ReleasableTabData = tab;
+      released.graph = null;
+      released.graphCommandService = null;
     } catch (e) {
       console.error('[TabManager] Error destroying tab:', tabId, e);
     }
@@ -699,12 +626,16 @@ export class TabManager {
 
         closeBtn.addEventListener('click', (e) => {
           e.stopPropagation();
-          this.closeTab(tab.id);
+          const allowed = this.closeGuard ? this.closeGuard(tab.id) : true;
+          // a themed confirmation answers later; a plain answer closes at once
+          if (allowed === true) this.closeTab(tab.id);
+          else if (allowed !== false) void allowed.then((ok) => ok && this.tabs.has(tab.id) && this.closeTab(tab.id));
         });
 
         tabButton.appendChild(closeBtn);
       }
 
+      this.tabDecorator?.(tab.id, tabButton);
       tabButton.addEventListener('click', () => this.switchTab(tab.id));
       tabButton.addEventListener('keydown', (e) => {
         // Keyboard activation like a button; keys typed in the rename input are not for the tab
@@ -723,23 +654,25 @@ export class TabManager {
     const newTabBtn = document.createElement('button');
     newTabBtn.className = 'tab-new-btn';
     newTabBtn.textContent = '+';
+    newTabBtn.title = 'New diagram';
+    newTabBtn.setAttribute('aria-label', 'New diagram');
 
     newTabBtn.addEventListener('click', () => {
-      this.createTab();
+      this.openNewTab();
     });
 
     this.tabBarContainer.appendChild(newTabBtn);
   }
 
   private editTabName(tab: TabData, labelElement: HTMLSpanElement): void {
-    console.log('[TabManager] Editing tab name:', tab.name);
+    logger.debug('TabManager', 'Editing tab name:', tab.name);
 
     // Create input element
     const input = document.createElement('input');
     input.type = 'text';
     input.value = tab.name;
     input.style.padding = '2px 4px';
-    input.style.border = '1px solid #2196F3';
+    input.style.border = '1px solid var(--rd-focus)';
     input.style.borderRadius = '3px';
     input.style.fontSize = '12px';
     input.style.fontWeight = '500';
@@ -770,8 +703,14 @@ export class TabManager {
       finished = true;
       const newName = input.value.trim();
       if (save && newName && newName !== tab.name && this.tabs.get(tab.id) === tab) {
+        // Mirror of renameActiveProject: a label that is the project's name renames the project too
+        // (top-bar title, Save/Export file name, <diagram name>); other projects keep their name
+        if (tab.document.getProjectName() === tab.name) {
+          tab.document.setProjectName(newName);
+          if (tab.id === this.activeTabId) this.showProjectName(tab);
+        }
         tab.name = newName;
-        console.log('[TabManager] Tab name changed to:', newName);
+        logger.debug('TabManager', 'Tab name changed to:', newName);
         // Save the current session (re-saving the stored copy with only the name patched would
         // mark an out-of-date cache as current after a failed autosave)
         this.saveToCache();

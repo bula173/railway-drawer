@@ -1,4 +1,5 @@
 import { Graph } from '@maxgraph/core';
+import { logger } from '../drawio/logger';
 
 export class GridSnapController {
   private graph: Graph;
@@ -8,21 +9,13 @@ export class GridSnapController {
   constructor(graph: Graph) {
     this.graph = graph;
     this.setupGridSnap();
-    this.setupToggleButton();
   }
 
   private setupGridSnap(): void {
     // Enable grid snap by default
     this.graph.gridSize = this.gridSize;
-    (this.graph as any).snapLarge = true;
-  }
-
-  private setupToggleButton(): void {
-    const toggleBtn = document.getElementById('btn-grid-snap');
-    if (toggleBtn) {
-      toggleBtn.addEventListener('click', () => this.toggleSnap());
-      this.updateButtonState(toggleBtn);
-    }
+    // snapLarge is not declared by maxGraph's Graph typings; set as an ad-hoc flag as before
+    (this.graph as Graph & { snapLarge?: boolean }).snapLarge = true;
   }
 
   toggleSnap(): void {
@@ -30,25 +23,10 @@ export class GridSnapController {
 
     if (this.snapEnabled) {
       this.graph.gridSize = this.gridSize;
-      console.log('[GridSnap] Grid snap enabled');
+      logger.debug('GridSnap', 'Grid snap enabled');
     } else {
       this.graph.gridSize = 1; // Set to 1 to effectively disable snapping
-      console.log('[GridSnap] Grid snap disabled');
-    }
-
-    const toggleBtn = document.getElementById('btn-grid-snap');
-    if (toggleBtn) {
-      this.updateButtonState(toggleBtn);
-    }
-  }
-
-  private updateButtonState(btn: HTMLElement): void {
-    if (this.snapEnabled) {
-      btn.classList.add('active');
-      btn.title = 'Grid Snap: ON (Click to disable)';
-    } else {
-      btn.classList.remove('active');
-      btn.title = 'Grid Snap: OFF (Click to enable)';
+      logger.debug('GridSnap', 'Grid snap disabled');
     }
   }
 
@@ -61,7 +39,7 @@ export class GridSnapController {
     if (this.snapEnabled) {
       this.graph.gridSize = size;
     }
-    console.log(`[GridSnap] Grid size set to ${size}px`);
+    logger.debug('GridSnap', `Grid size set to ${size}px`);
   }
 
   destroy(): void {

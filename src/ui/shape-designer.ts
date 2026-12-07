@@ -12,7 +12,12 @@
  */
 
 import { Graph } from '@maxgraph/core';
+import { confirmDialog } from './app-dialogs';
+import { openModal, type ModalHandle } from '../core/modal';
+import { globalNotificationManager } from './notification';
+import { applyInlineIcons } from './toolbar';
 import { customShapeRegistry, CustomShape } from '../services/custom-shape-registry';
+import { logger } from '../drawio/logger';
 
 interface ShapeElement {
   type: 'rect' | 'circle' | 'triangle' | 'line' | 'diamond' | 'star' | 'pentagon' | 'hexagon' | 'ellipse' |
@@ -41,19 +46,8 @@ export class ShapeDesignerController {
   private drawMode = true; // true = draw, false = edit path
 
 
-  constructor(_graph: Graph) {
-    this.setupUI();
-  }
-
-  /**
-   * @brief Initialize shape designer UI
-   */
-  private setupUI(): void {
-    const designerBtn = document.getElementById('btn-shape-designer');
-    if (designerBtn) {
-      designerBtn.addEventListener('click', () => this.openDesigner());
-    }
-  }
+  /** Loaded on first use by main-editor.ts (Extras > Design Custom Shapes…, event open-shape-designer). */
+  constructor(_graph: Graph) {}
 
   /**
    * @brief Open shape designer modal
@@ -67,10 +61,26 @@ export class ShapeDesignerController {
     const editingShape = shapeId ? customShapeRegistry.getById(shapeId) : undefined;
 
     this.modal = this.createModalHTML(editingShape);
+    applyInlineIcons(this.modal);
     document.body.appendChild(this.modal);
 
     this.setupModalHandlers(editingShape);
+    // Esc closes the designer (not while a confirm dialog sits on top of it: only the topmost modal
+    // takes keys); focus trap / return: the app's modal primitive (core/modal.ts). Its own backdrop
+    // (.shape-designer-overlay) closes it on a click.
+    this.handle?.close();
+    this.handle = openModal({
+      overlay: this.modal,
+      dialog: this.modal,
+      label: 'Shape designer',
+      closeOnBackdrop: false,
+      container: null,
+      onCancel: () => this.closeDesigner(),
+    });
   }
+
+  /** The open designer's modal behaviour. */
+  private handle: ModalHandle | null = null;
 
   /**
    * @brief Create modal HTML structure
@@ -106,12 +116,12 @@ export class ShapeDesignerController {
 
               <div class="palette-label">Generic Shapes:</div>
               <div class="palette-grid">
-                <button class="palette-shape" data-shape="actor" title="Actor">🧑</button>
+                <button class="palette-shape" data-shape="actor" title="Actor" data-rd-icon="user"></button>
                 <button class="palette-shape" data-shape="arrow" title="Arrow">➤</button>
                 <button class="palette-shape" data-shape="cloud" title="Cloud">☁</button>
                 <button class="palette-shape" data-shape="cylinder" title="Cylinder">⌗</button>
                 <button class="palette-shape" data-shape="double-ellipse" title="Double Ellipse">⧗</button>
-                <button class="palette-shape" data-shape="image" title="Image">🖼</button>
+                <button class="palette-shape" data-shape="image" title="Image" data-rd-icon="image"></button>
                 <button class="palette-shape" data-shape="label" title="Label">▢</button>
                 <button class="palette-shape" data-shape="rhombus" title="Rhombus">◇</button>
                 <button class="palette-shape" data-shape="swimlane" title="Swimlane">⊞</button>
@@ -125,16 +135,16 @@ export class ShapeDesignerController {
 
             <div class="canvas-controls">
               <button class="btn-undo" title="Undo last vertex">↶ Undo</button>
-              <button class="btn-delete-shape" title="Delete selected shape">🗑️ Delete</button>
-              <button class="btn-clear" title="Clear all">🗑️ Clear All</button>
-              <button class="btn-close-path" title="Close path">🔒 Close</button>
+              <button class="btn-delete-shape" title="Delete selected shape" data-rd-icon="trash" data-rd-icon-size="14">Delete</button>
+              <button class="btn-clear" title="Clear all" data-rd-icon="trash" data-rd-icon-size="14">Clear All</button>
+              <button class="btn-close-path" title="Close path" data-rd-icon="closePath" data-rd-icon-size="14">Close</button>
             </div>
 
             <div class="canvas-controls">
-              <button class="btn-bring-forward" title="Bring forward">⬆ Forward</button>
-              <button class="btn-send-backward" title="Send backward">⬇ Backward</button>
-              <button class="btn-to-front" title="Bring to front">⬆⬆ Front</button>
-              <button class="btn-to-back" title="Send to back">⬇⬇ Back</button>
+              <button class="btn-bring-forward" title="Bring forward" data-rd-icon="arrowUp" data-rd-icon-size="14">Forward</button>
+              <button class="btn-send-backward" title="Send backward" data-rd-icon="arrowDown" data-rd-icon-size="14">Backward</button>
+              <button class="btn-to-front" title="Bring to front" data-rd-icon="toFront" data-rd-icon-size="14">Front</button>
+              <button class="btn-to-back" title="Send to back" data-rd-icon="toBack" data-rd-icon-size="14">Back</button>
             </div>
           </div>
 
@@ -213,7 +223,7 @@ export class ShapeDesignerController {
             <div class="vertex-code-section">
               <label>Vertex Code:</label>
               <textarea id="vertex-code" class="vertex-code-output" readonly spellcheck="false"></textarea>
-              <button id="copy-vertex-code" class="btn btn-small" title="Copy to clipboard">📋 Copy Code</button>
+              <button id="copy-vertex-code" class="btn btn-small" title="Copy to clipboard" data-rd-icon="copy" data-rd-icon-size="14">Copy Code</button>
             </div>
           </div>
         </div>
@@ -265,8 +275,9 @@ export class ShapeDesignerController {
 
     // Delete handler
     if (deleteBtn && editingShape) {
-      deleteBtn.addEventListener('click', () => {
-        if (confirm(`Delete shape "${editingShape.name}"?`)) {
+      deleteBtn.addEventListener('click', async () => {
+        const ok = await confirmDialog({ title: 'Delete shape', message: `Delete the custom shape "${editingShape.name}"?`, confirmLabel: 'Delete', danger: true });
+        if (ok) {
           customShapeRegistry.delete(editingShape.id);
           this.closeDesigner();
         }
@@ -368,10 +379,11 @@ export class ShapeDesignerController {
       if (vertexCodeArea && vertexCodeArea.value) {
         navigator.clipboard.writeText(vertexCodeArea.value).then(() => {
           const btn = copyCodeBtn as HTMLElement;
-          const originalText = btn.textContent;
-          btn.textContent = '✅ Copied!';
+          const label = btn.lastChild;
+          const originalText = label?.textContent ?? 'Copy Code';
+          if (label) label.textContent = 'Copied';
           setTimeout(() => {
-            btn.textContent = originalText;
+            if (label) label.textContent = originalText;
           }, 2000);
         });
       }
@@ -404,16 +416,16 @@ export class ShapeDesignerController {
    * @brief Redraw canvas with shape elements only
    */
   private redrawCanvas(): void {
-    console.log('[DEBUG] redrawCanvas called, shapes:', this.shapeElements.length, 'selected:', this.selectedElement ? this.selectedElement.type : 'none');
+    logger.debug('ShapeDesigner', 'redrawCanvas called, shapes:', [this.shapeElements.length, 'selected:', this.selectedElement ? this.selectedElement.type : 'none']);
 
     if (!this.previewCanvas) {
-      console.log('[DEBUG] No previewCanvas!');
+      logger.debug('ShapeDesigner', 'No previewCanvas!');
       return;
     }
 
     const ctx = this.previewCanvas.getContext('2d');
     if (!ctx) {
-      console.log('[DEBUG] No canvas context!');
+      logger.debug('ShapeDesigner', 'No canvas context!');
       return;
     }
 
@@ -890,7 +902,7 @@ CellRenderer.registerShape('custom${className}', ${className} as any);
     paletteShapes?.forEach((btn) => {
       (btn as HTMLElement).draggable = true;
       btn.addEventListener('dragstart', (e) => {
-        const shapeType = (e.target as HTMLElement).dataset.shape;
+        const shapeType = (btn as HTMLElement).dataset.shape;
         (e as DragEvent).dataTransfer!.effectAllowed = 'copy';
         (e as DragEvent).dataTransfer!.setData('shapeType', shapeType || '');
       });
@@ -912,10 +924,10 @@ CellRenderer.registerShape('custom${className}', ${className} as any);
       canvas.style.opacity = '1';
 
       const shapeType = (e as DragEvent).dataTransfer!.getData('shapeType');
-      console.log('[DEBUG] drop event - shapeType:', shapeType);
+      logger.debug('ShapeDesigner', 'drop event - shapeType:', shapeType);
 
       if (!shapeType) {
-        console.log('[DEBUG] No shapeType found!');
+        logger.debug('ShapeDesigner', 'No shapeType found!');
         return;
       }
 
@@ -925,9 +937,9 @@ CellRenderer.registerShape('custom${className}', ${className} as any);
       const x = (e.clientX - rect.left) * scaleX;
       const y = (e.clientY - rect.top) * scaleY;
 
-      console.log('[DEBUG] drop at:', { x, y, displaySize: { width: rect.width, height: rect.height }, logicalSize: { width: canvas.width, height: canvas.height }, scale: { x: scaleX, y: scaleY } });
+      logger.debug('ShapeDesigner', 'drop at:', { x, y, displaySize: { width: rect.width, height: rect.height }, logicalSize: { width: canvas.width, height: canvas.height }, scale: { x: scaleX, y: scaleY } });
 
-      this.addShapeElement(shapeType as any, x, y);
+      this.addShapeElement(shapeType as ShapeElement['type'], x, y);
     });
 
 
@@ -941,15 +953,15 @@ CellRenderer.registerShape('custom${className}', ${className} as any);
       const padding = 4;
       const handleSize = 6;
 
-      console.log('[DEBUG] mousedown:', { x, y, totalShapes: this.shapeElements.length });
+      logger.debug('ShapeDesigner', 'mousedown:', { x, y, totalShapes: this.shapeElements.length });
 
       // First, check if we clicked on a shape
       let clickedElement = null;
 
-      console.log('[DEBUG] Checking', this.shapeElements.length, 'shapes');
+      logger.debug('ShapeDesigner', 'Checking', [this.shapeElements.length, 'shapes']);
       for (let i = 0; i < this.shapeElements.length; i++) {
         const el = this.shapeElements[i];
-        console.log(`[DEBUG] Shape ${i}:`, {
+        logger.debug('ShapeDesigner', `Shape ${i}:`, {
           type: el.type,
           x: el.x,
           y: el.y,
@@ -960,24 +972,24 @@ CellRenderer.registerShape('custom${className}', ${className} as any);
 
         if (x >= el.x - padding && x <= el.x + el.width + padding &&
             y >= el.y - padding && y <= el.y + el.height + padding) {
-          console.log(`[DEBUG] Shape ${i} HIT!`);
+          logger.debug('ShapeDesigner', `Shape ${i} HIT!`);
           clickedElement = el;
           break;
         }
       }
 
-      console.log('[DEBUG] Clicked element:', clickedElement ? clickedElement.type : 'none');
+      logger.debug('ShapeDesigner', 'Clicked element:', clickedElement ? clickedElement.type : 'none');
 
       // If we clicked on a shape, select it first
       if (clickedElement) {
-        console.log('[DEBUG] Selecting shape');
+        logger.debug('ShapeDesigner', 'Selecting shape');
         this.selectedElement = clickedElement;
         this.redrawCanvas();
         this.displaySelectedElementProperties();
         this.renderVertexPreview();
       } else {
         // Clicking empty area deselects
-        console.log('[DEBUG] Deselecting');
+        logger.debug('ShapeDesigner', 'Deselecting');
         this.selectedElement = null;
         this.redrawCanvas();
         this.displaySelectedElementProperties();
@@ -1132,7 +1144,7 @@ CellRenderer.registerShape('custom${className}', ${className} as any);
    * @brief Add a shape element to the composition
    */
   private addShapeElement(type: ShapeElement['type'], x: number, y: number): void {
-    console.log('[DEBUG] addShapeElement:', { type, x, y });
+    logger.debug('ShapeDesigner', 'addShapeElement:', { type, x, y });
 
     const element: ShapeElement = {
       type,
@@ -1147,10 +1159,10 @@ CellRenderer.registerShape('custom${className}', ${className} as any);
       id: `shape-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
     };
 
-    console.log('[DEBUG] Shape created:', element);
+    logger.debug('ShapeDesigner', 'Shape created:', element);
 
     this.shapeElements.push(element);
-    console.log('[DEBUG] Total shapes now:', this.shapeElements.length);
+    logger.debug('ShapeDesigner', 'Total shapes now:', this.shapeElements.length);
 
     this.selectedElement = element;
     this.redrawCanvas();
@@ -1162,21 +1174,21 @@ CellRenderer.registerShape('custom${className}', ${className} as any);
    * @brief Render shape elements to canvas
    */
   private renderShapeElements(): void {
-    console.log('[DEBUG] renderShapeElements:', this.shapeElements.length, 'shapes');
+    logger.debug('ShapeDesigner', 'renderShapeElements:', [this.shapeElements.length, 'shapes']);
 
     if (!this.previewCanvas) {
-      console.log('[DEBUG] No previewCanvas in renderShapeElements!');
+      logger.debug('ShapeDesigner', 'No previewCanvas in renderShapeElements!');
       return;
     }
 
     const ctx = this.previewCanvas.getContext('2d');
     if (!ctx) {
-      console.log('[DEBUG] No ctx in renderShapeElements!');
+      logger.debug('ShapeDesigner', 'No ctx in renderShapeElements!');
       return;
     }
 
     this.shapeElements.forEach((el, index) => {
-      console.log(`[DEBUG] Rendering shape ${index}:`, el.type, 'at', el.x, el.y);
+      logger.debug('ShapeDesigner', `Rendering shape ${index}:`, [el.type, 'at', el.x, el.y]);
 
       ctx.save();
       ctx.fillStyle = el.fill;
@@ -1742,12 +1754,12 @@ CellRenderer.registerShape('custom${className}', ${className} as any);
     const heightInput = this.modal?.querySelector('#shape-height') as HTMLInputElement;
 
     if (!nameInput?.value) {
-      alert('Please enter a shape name');
+      globalNotificationManager.warning('Please enter a shape name.');
       return;
     }
 
     if (!pathInput?.value) {
-      alert('Please draw a shape or enter an SVG path');
+      globalNotificationManager.warning('Please draw a shape or enter an SVG path.');
       return;
     }
 
@@ -1764,10 +1776,10 @@ CellRenderer.registerShape('custom${className}', ${className} as any);
 
     if (this.editingShapeId) {
       customShapeRegistry.update(this.editingShapeId, shapeData);
-      alert('Shape updated!');
+      globalNotificationManager.success(`Shape "${shapeData.name}" updated.`);
     } else {
       customShapeRegistry.create(shapeData);
-      alert('Shape saved!');
+      globalNotificationManager.success(`Shape "${shapeData.name}" saved.`);
     }
 
     this.closeDesigner();
@@ -1777,6 +1789,8 @@ CellRenderer.registerShape('custom${className}', ${className} as any);
    * @brief Close designer modal
    */
   private closeDesigner(): void {
+    this.handle?.close();
+    this.handle = null;
     if (this.modal) {
       this.modal.remove();
       this.modal = null;

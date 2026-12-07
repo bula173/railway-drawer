@@ -1,3 +1,5 @@
+import { logger } from '../drawio/logger';
+
 /**
  * @file plantuml-parser.ts
  * @brief PlantUML text syntax parser for converting to maxGraph shapes
@@ -20,7 +22,7 @@ export interface DiagramElement {
 }
 
 export interface DiagramData {
-  type: 'sequence' | 'class' | 'state' | 'activity' | 'component' | 'unknown';
+  type: 'sequence' | 'class' | 'state' | 'activity' | 'component';
   title?: string;
   elements: DiagramElement[];
   connections: Array<{
@@ -32,8 +34,11 @@ export interface DiagramData {
 }
 
 /**
- * PlantUML text parser
- * Uses the plantuml-parser library for comprehensive syntax support
+ * PlantUML text parser of the left-panel PlantUML editor (ui/plantuml-editor.ts): the diagram type
+ * (sequence when nothing else is named), its elements and connections, parsed with regular
+ * expressions; the canvas renderers (services/*-diagram-renderer.ts) draw them as editable cells.
+ * The scenario step UML has its own, fuller sequence parser and SVG renderer
+ * (services/plantuml-sequence-svg.ts): see docs/architecture/plantuml.md.
  */
 export class PlantUmlParser {
   /**
@@ -41,11 +46,11 @@ export class PlantUmlParser {
    */
   static parse(text: string): DiagramData {
     try {
-      console.log('[PlantUmlParser] Parsing PlantUML text');
+      logger.debug('PlantUmlParser', 'Parsing PlantUML text');
       const lines = text.split('\n').filter((line) => line.trim() && !line.trim().startsWith("'"));
 
       const diagramType = this.detectDiagramType(lines);
-      console.log('[PlantUmlParser] Detected type:', diagramType);
+      logger.debug('PlantUmlParser', 'Detected type:', diagramType);
 
       const data: DiagramData = {
         type: diagramType,
@@ -64,7 +69,7 @@ export class PlantUmlParser {
 
 
   /**
-   * Fallback regex-based parsing when library parsing fails
+   * Parses the lines of the detected diagram type
    */
   private static parseWithRegex(lines: string[], data: DiagramData): void {
     switch (data.type) {
@@ -83,8 +88,6 @@ export class PlantUmlParser {
       case 'component':
         this.parseComponentDiagram(lines, data);
         break;
-      default:
-        this.parseSequenceDiagram(lines, data);
     }
   }
 
@@ -111,12 +114,12 @@ export class PlantUmlParser {
     const messageRegex = /^(\w+)\s*(->|-->|<--|<-)\s*(\w+)\s*:\s*(.+)$/;
     const noteRegex = /^note\s+(left|right|over)\s+(\w+)\s*:\s*(.+)$/i;
 
-    console.log('[parseSequenceDiagram] Starting parse, lines:', lines.length);
+    logger.debug('parseSequenceDiagram', 'Starting parse, lines:', lines.length);
 
     const seenParticipants = new Set<string>();
 
     for (const line of lines) {
-      console.log('[parseSequenceDiagram] Processing line:', line);
+      logger.debug('parseSequenceDiagram', 'Processing line:', line);
       // Parse participants
       const participantMatch = line.match(participantRegex);
       if (participantMatch) {
@@ -127,7 +130,7 @@ export class PlantUmlParser {
           type: 'participant',
           id: participantId,
           label: label || id,
-          stereotype: type.toLowerCase() as any,
+          stereotype: type.toLowerCase(),
         });
         continue;
       }
@@ -369,30 +372,6 @@ export class PlantUmlParser {
           type: 'dependency',
         });
       }
-    }
-  }
-
-  /**
-   * Get default width/height for different element types
-   */
-  static getDefaultDimensions(type: DiagramElement['type']): { width: number; height: number } {
-    switch (type) {
-      case 'actor':
-        return { width: 80, height: 100 };
-      case 'participant':
-        return { width: 100, height: 40 };
-      case 'class':
-        return { width: 180, height: 120 };
-      case 'state':
-        return { width: 120, height: 60 };
-      case 'activity':
-        return { width: 140, height: 50 };
-      case 'component':
-        return { width: 160, height: 80 };
-      case 'note':
-        return { width: 150, height: 60 };
-      default:
-        return { width: 100, height: 60 };
     }
   }
 }

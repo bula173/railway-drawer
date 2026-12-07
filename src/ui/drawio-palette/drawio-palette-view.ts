@@ -4,12 +4,16 @@
  *        order, search over titles and tags, "More shapes…" visibility menu, real-rendered
  *        thumbnails, hover preview, click/drag insertion and user library import.
  */
-import type { Graph } from '@maxgraph/core';
+import { reportLoadFailure } from '../../core/load-failure';
+import { openModal } from '../../core/modal';
+import type { ModalHandle } from '../../core/modal';
+import type { Cell, Graph } from '@maxgraph/core';
 import './drawio-palette.css';
 import { logger } from '../../drawio/logger';
+import { onDrawioColorModeChange } from '../../drawio-shapes/engine/graph-compat';
 import { fallbackEngine } from './contracts';
 import type { PaletteDef, PaletteEngine, PaletteEntry, PaletteMeta } from './contracts';
-import { insertEntry } from './entry-cells';
+import { entrySignature, insertEntry } from './entry-cells';
 import {
   libraryToPaletteDef,
   readStoredLibraries,
@@ -19,9 +23,13 @@ import {
 } from './library-adapter';
 import type { StoredLibrary } from './library-adapter';
 import { THUMB_SIZE, ThumbnailRenderer } from './thumbnail-renderer';
+import { loadPalette, loadPaletteCatalogue } from '../../drawio-shapes/palettes';
+import type { PaletteCatalogue } from '../../drawio-shapes/palettes';
+import type { PaletteViewInternals } from './view-internals';
+import { STORAGE_KEYS } from '../../core/storage-keys';
 
-export const VISIBLE_STORAGE_KEY = 'rd.drawioPalettes.visible';
-export const EXPANDED_STORAGE_KEY = 'rd.drawioPalettes.expanded';
+export const VISIBLE_STORAGE_KEY = STORAGE_KEYS.drawioPalettesVisible;
+export const EXPANDED_STORAGE_KEY = STORAGE_KEYS.drawioPalettesExpanded;
 /** dataTransfer type of a palette drag: `<paletteId>\n<entryId>`. */
 export const PALETTE_DRAG_TYPE = 'application/x-rd-drawio-entry';
 
@@ -31,6 +39,18 @@ export interface LazyPaletteSource extends PaletteMeta {
 }
 
 export type PaletteSource = PaletteDef | LazyPaletteSource;
+
+/** Modifier keys of a palette click / Enter (click-insert.ts maps them to draw.io's directions). */
+export interface PaletteClickModifiers {
+  alt: boolean;
+  shift: boolean;
+  /** Ctrl or Cmd */
+  mod: boolean;
+}
+
+function clickModifiers(evt: MouseEvent | KeyboardEvent): PaletteClickModifiers {
+  return { alt: evt.altKey, shift: evt.shiftKey, mod: evt.ctrlKey || evt.metaKey };
+}
 
 export interface DrawioPaletteViewOptions {
   container: HTMLElement;
@@ -46,8 +66,24 @@ export interface DrawioPaletteViewOptions {
   dropTarget?: HTMLElement;
   /** Palettes expanded on first use (default: the first palette, and 'ertms'). */
   defaultExpanded?: string[];
+  /** Palettes whose tiles show their title under the thumbnail (e.g. ['ertms']). */
+  captionPalettes?: string[];
+  /**
+   * Placement of a click insert (no drop point): centre point and an optional cell to connect the
+   * new vertex to (one undoable edit with the insert). Default: the view centre.
+   */
+  clickPlacement?: (
+    graph: Graph,
+    entry: PaletteEntry,
+    modifiers: PaletteClickModifiers
+  ) => { at: { x: number; y: number }; connectFrom?: Cell } | null;
   /** Called after an insertion (e.g. to focus the graph). */
   onInsert?: (entry: PaletteEntry) => void;
+  /**
+   * Changes the new top-level cells of an entry before they are added (same undoable edit),
+   * e.g. pre-assigns railway object kinds to ERTMS library entries.
+   */
+  prepareInsert?: (graph: Graph, cells: Cell[], entry: PaletteEntry) => void;
   /** User-visible error reporting (default: logger + alert-free status line). */
   onError?: (message: string) => void;
   /**
@@ -64,6 +100,13 @@ export interface DrawioPaletteViewOptions {
    * ERTMS-only tab) keeps its own state. Default: the shared keys.
    */
   storageKeySuffix?: string;
+  /**
+   * Adds every other draw.io library (the generated catalogue, loaded lazily) as hidden sections
+   * that "More shapes…" turns on, and searches them all. Default: when the More shapes menu is shown.
+   */
+  catalogue?: boolean;
+  /** Catalogue palettes another section already shows (e.g. 'basic', merged into General). */
+  skipCataloguePalettes?: string[];
 }
 
 export interface PaletteMenuItem {
@@ -84,6 +127,29 @@ export interface DrawioPaletteView {
   /** Adds a user library from `<mxlibrary>` text, persists it and returns its palette id. */
   importLibraryText(text: string, title: string): string;
   removeLibrary(id: string): void;
+  /** Resolves once the draw.io catalogue sections exist (immediately without a catalogue). */
+  readonly catalogueReady: Promise<void>;
+  /** Resolves when the latest search over all draw.io libraries has rendered. */
+  readonly globalSearchDone: Promise<void>;
+  /** Shows or hides every palette of a draw.io library ("More shapes" entry), e.g. 'aws4'. */
+  setLibraryVisible(libraryId: string, visible: boolean): void;
+  isLibraryVisible(libraryId: string): boolean;
+  /** Opens the More shapes dialog. */
+  openMoreShapes(): void;
+  /** Creates an empty user library and returns its palette id. */
+  createLibrary(title: string): string;
+  /** Renames a user library. */
+  renameLibrary(id: string, title: string): void;
+  /** Adds the graph's selection to a user library; false when nothing is selected. */
+  addSelectionToLibrary(id: string): Promise<boolean>;
+  /** Adds a palette entry (e.g. dragged from another section) to a user library. */
+  addEntryToLibrary(id: string, entry: PaletteEntry): Promise<void>;
+  /** The `<mxlibrary>` text of a user library (what Export saves). */
+  getLibraryText(id: string): string | null;
+  /** Downloads a user library as a draw.io library file. */
+  exportLibrary(id: string): void;
+  /** Fetches a draw.io library from a URL and adds it; resolves its palette id (null on error). */
+  openLibraryUrl(url: string): Promise<string | null>;
   /** Inserts an entry into the current graph (default: at the view centre). */
   insert(entry: PaletteEntry, at?: { x: number; y: number }): void;
   /** Drop handler for `dropTarget`-like elements; returns true when it inserted an entry. */
@@ -119,15 +185,16 @@ export function getDrawioThumbnailRenderer(): ThumbnailRenderer {
   return getRenderer();
 }
 
-/** Visual parity harness: renders an entry at a fixed scale with the palette's hidden graph. */
+/** Image exports: renders an entry at a fixed scale with the palette's hidden graph. */
 export function renderEntryForParity(
   entry: PaletteEntry,
   scale: number,
-  opts: { exportLayout?: boolean; border?: number } = {},
+  opts: { exportLayout?: boolean; border?: number; light?: boolean } = {},
 ): Promise<SVGSVGElement> {
+  const light = opts.light ? { light: true } : {};
   return getRenderer().render(
     entry,
-    opts.exportLayout ? { exportScale: scale, border: opts.border ?? 0 } : { scale, border: opts.border ?? 0 },
+    opts.exportLayout ? { exportScale: scale, border: opts.border ?? 0, ...light } : { scale, border: opts.border ?? 0, ...light },
   );
 }
 
@@ -194,6 +261,9 @@ interface Category {
   header: HTMLButtonElement;
   body: HTMLElement;
   items: Array<{ entry: PaletteEntry; node: HTMLElement; text: string }>;
+  /** draw.io library of a catalogue section. */
+  library?: string;
+  catalogue?: boolean;
 }
 
 export function createDrawioPaletteView(options: DrawioPaletteViewOptions): DrawioPaletteView {
@@ -211,10 +281,12 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
   const visibleKey = VISIBLE_STORAGE_KEY + (options.storageKeySuffix ?? '');
   const expandedKey = EXPANDED_STORAGE_KEY + (options.storageKeySuffix ?? '');
   const userLibraries = options.userLibraries ?? true;
+  const useCatalogue = options.catalogue ?? options.showMoreMenu !== false;
   const visibleFlags = readFlags(visibleKey);
   const expandedFlags = readFlags(expandedKey);
   const firstId = options.palettes[0]?.id;
   const defaultExpanded = new Set(options.defaultExpanded ?? [firstId, 'ertms'].filter((x): x is string => !!x));
+  const captioned = new Set(options.captionPalettes ?? []);
 
   const root = el('div', 'rd-drawio-palette');
   const toolbar = el('div', 'rd-dp-toolbar');
@@ -229,7 +301,8 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
   const footer = el('div', 'rd-dp-footer');
   const moreBtn = el('button', 'rd-dp-more', 'More shapes…');
   moreBtn.type = 'button';
-  const importBtn = el('button', 'rd-dp-import', 'Import library…');
+  const importBtn = el('button', 'rd-dp-import', '＋ Add library');
+  importBtn.title = 'Add a draw.io library: import a .xml file, open one from a URL or start an empty one';
   importBtn.type = 'button';
   const fileInput = el('input');
   fileInput.type = 'file';
@@ -239,12 +312,15 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
   moreBtn.hidden = options.showMoreMenu === false;
   importBtn.hidden = !userLibraries;
   footer.hidden = moreBtn.hidden && importBtn.hidden;
+  // "More shapes…": a modal (core/modal.ts) on its own backdrop, placed in the palette root while open
+  const menuBackdrop = el('div', 'rd-dp-menu-backdrop');
   const menu = el('div', 'rd-dp-menu');
   menu.hidden = true;
-  menu.setAttribute('role', 'menu');
+  menu.tabIndex = -1;
+  menuBackdrop.appendChild(menu);
   const preview = el('div', 'rd-dp-preview');
   preview.hidden = true;
-  root.append(toolbar, status, list, footer, menu);
+  root.append(toolbar, status, list, footer);
   document.body.appendChild(preview);
   options.container.appendChild(root);
 
@@ -268,6 +344,17 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
         )
       : null;
   const pendingThumbs = new WeakMap<HTMLElement, PaletteEntry>();
+  // Rendered thumbnails, re-rendered when the colour mode (app theme) changes
+  const renderedThumbs = new Map<HTMLElement, PaletteEntry>();
+  const stopColorModeWatch = onDrawioColorModeChange(() => {
+    if (destroyed) return;
+    for (const [host, entry] of [...renderedThumbs]) {
+      renderedThumbs.delete(host);
+      if (!host.isConnected) continue;
+      pendingThumbs.set(host, entry);
+      renderThumb(host);
+    }
+  });
 
   function renderThumb(host: HTMLElement): void {
     const entry = pendingThumbs.get(host);
@@ -279,6 +366,7 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
         if (destroyed) return;
         host.replaceChildren(svg);
         host.classList.add('rd-dp-thumb-ready');
+        renderedThumbs.set(host, entry);
       })
       .catch((err: unknown) => {
         host.classList.add('rd-dp-thumb-error');
@@ -299,12 +387,29 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
 
   // ------------------------------------------------------------------ insertion
 
-  function doInsert(entry: PaletteEntry, at?: { x: number; y: number }): void {
+  function doInsert(entry: PaletteEntry, at?: { x: number; y: number }, mods?: PaletteClickModifiers): void {
     const graph = options.getGraph();
     if (!graph) return;
     try {
-      const inserted = insertEntry(graph, entry, at);
+      const prepare = options.prepareInsert;
+      const prep = prepare ? (cells: Cell[]) => prepare(graph, cells, entry) : undefined;
+      // A click (no drop point): placement next to the selection / on a track / free spot
+      const placed = !at && mods !== undefined ? options.clickPlacement?.(graph, entry, mods) ?? null : null;
+      let inserted: Cell[] = [];
+      const model = graph.getDataModel();
+      model.beginUpdate();
+      try {
+        inserted = insertEntry(graph, entry, placed?.at ?? at, prep, !placed);
+        const source = placed?.connectFrom;
+        const target = inserted[0];
+        if (source && target && inserted.length === 1 && target.isVertex()) {
+          graph.insertEdge(graph.getDefaultParent(), null, '', source, target);
+        }
+      } finally {
+        model.endUpdate();
+      }
       if (inserted.length === 0) return;
+      graph.setSelectionCells(inserted);
       // Stencils the thumbnails have not loaded yet: repaint once they arrive
       engine()
         .ensureStencilsForXml(entry.xml ?? [entry.style ?? ''])
@@ -401,18 +506,19 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
     thumb.style.width = `${THUMB_SIZE}px`;
     thumb.style.height = `${THUMB_SIZE}px`;
     item.appendChild(thumb);
+    if (captioned.has(cat.id) && entry.title) item.appendChild(el('span', 'rd-dp-caption', entry.caption ?? entry.title));
     pendingThumbs.set(thumb, entry);
     if (observer) observer.observe(thumb);
     else renderThumb(thumb);
 
-    item.addEventListener('click', () => {
+    item.addEventListener('click', (evt) => {
       hidePreview();
-      doInsert(entry);
+      doInsert(entry, undefined, clickModifiers(evt));
     });
     item.addEventListener('keydown', (evt) => {
       if (evt.key === 'Enter' || evt.key === ' ') {
         evt.preventDefault();
-        doInsert(entry);
+        doInsert(entry, undefined, clickModifiers(evt));
       }
     });
     item.addEventListener('dragstart', (evt) => {
@@ -455,16 +561,15 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
       .catch((err: unknown) => {
         cat.loading = null;
         cat.body.replaceChildren(el('div', 'rd-dp-empty', 'Could not load this palette'));
-        logger.error('drawio-palette', `Palette ${cat.id} failed to load`, {
-          error: err instanceof Error ? err.message : String(err),
-        });
+        reportLoadFailure('error', 'drawio-palette', `Palette ${cat.id} failed to load`, err);
       });
     return cat.loading;
   }
 
-  function addCategory(source: PaletteSource, removable: boolean, before?: HTMLElement): Category {
+  function addCategory(source: PaletteSource, removable: boolean, before?: Node): Category {
     const meta = source as Partial<PaletteMeta> & { id: string; title: string };
     const catRoot = el('section', 'rd-dp-category');
+    if (captioned.has(meta.id)) catRoot.classList.add('rd-dp-captioned');
     catRoot.dataset.paletteId = meta.id;
     const header = el('button', 'rd-dp-header');
     header.type = 'button';
@@ -486,6 +591,23 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
       items: [],
     };
     if (removable) {
+      const tools: Array<[string, string, string, () => void]> = [
+        ['rd-dp-lib-add', '＋', `Add the selected shapes to "${meta.title}"`, () => void addSelectionToLibrary(cat.id)],
+        ['rd-dp-lib-rename', '✎', `Rename library "${meta.title}"`, () => renameLibraryInteractive(cat.id)],
+        ['rd-dp-lib-export', '⤓', `Export library "${meta.title}" (draw.io .xml)`, () => exportLibrary(cat.id)],
+      ];
+      for (const [cls, glyph, tip, run] of tools) {
+        const b = el('span', `rd-dp-lib-tool ${cls}`, glyph);
+        b.setAttribute('role', 'button');
+        b.title = tip;
+        b.setAttribute('aria-label', tip);
+        b.addEventListener('click', (evt) => {
+          evt.stopPropagation();
+          run();
+        });
+        header.appendChild(b);
+      }
+      installLibraryDropTarget(catRoot, meta.id);
       const remove = el('span', 'rd-dp-remove', '×');
       remove.setAttribute('role', 'button');
       remove.title = `Remove library "${meta.title}"`;
@@ -521,6 +643,8 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
   function applyFilter(): void {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
     root.classList.toggle('rd-dp-searching', terms.length > 0);
+    // Search lists a shape once: an entry with the same cells as an earlier match is hidden
+    const matched = new Set<string>();
     for (const cat of categories) {
       const visible = isVisible(cat);
       if (!visible) {
@@ -534,7 +658,12 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
       }
       let matches = 0;
       for (const item of cat.items) {
-        const hit = terms.every((t) => item.text.includes(t));
+        let hit = terms.every((t) => item.text.includes(t));
+        if (hit) {
+          const sig = entrySignature(item.entry);
+          if (matched.has(sig)) hit = false;
+          else matched.add(sig);
+        }
         item.node.hidden = !hit;
         if (hit) matches++;
       }
@@ -550,6 +679,36 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
       for (const cat of categories) if (isVisible(cat)) void loadCategory(cat);
     }
     applyFilter();
+    scheduleGlobalSearch();
+  }
+
+  // ------------------------------------------------------------------ search over all draw.io libraries
+
+  const searchResults = el('div', 'rd-dp-search-results');
+  searchResults.hidden = true;
+  let globalSearchTimer: ReturnType<typeof setTimeout> | null = null;
+  let globalSearchToken = 0;
+  /** Resolves when the latest global search finished rendering (tests). */
+  let globalSearchDone: Promise<void> = Promise.resolve();
+
+  function scheduleGlobalSearch(): void {
+    if (globalSearchTimer) clearTimeout(globalSearchTimer);
+    const token = ++globalSearchToken;
+    if (!useCatalogue || !query.trim()) {
+      searchResults.hidden = true;
+      searchResults.replaceChildren();
+      globalSearchDone = Promise.resolve();
+      return;
+    }
+    globalSearchDone = new Promise<void>((resolve) => {
+      globalSearchTimer = setTimeout(() => {
+        globalSearchTimer = null;
+        Promise.all([import('./global-search'), ensureCatalogue()])
+          .then(([m]) => (token === globalSearchToken && !destroyed ? m.renderGlobalSearch(searchResults, query, internals(), () => token === globalSearchToken) : undefined))
+          .catch((err: unknown) => reportLoadFailure('warn', 'drawio-palette', 'Library search failed', err))
+          .finally(resolve);
+      }, 150);
+    });
   }
 
   search.addEventListener('input', () => setSearch(search.value));
@@ -566,7 +725,18 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
 
   function syncMenu(): void {
     menu.replaceChildren();
+    const head = el('div', 'rd-dp-menu-head');
+    head.appendChild(el('span', 'rd-dp-menu-title', 'More shapes'));
+    const close = el('button', 'rd-dp-menu-close', '×');
+    close.type = 'button';
+    close.title = 'Close';
+    close.setAttribute('aria-label', 'Close');
+    close.addEventListener('click', () => closeMoreShapes());
+    head.appendChild(close);
+    menu.appendChild(head);
+    menu.appendChild(el('div', 'rd-dp-menu-section', 'In the Shapes tab'));
     for (const cat of categories) {
+      if (cat.catalogue) continue;
       const row = el('label', 'rd-dp-menu-row');
       const box = el('input');
       box.type = 'checkbox';
@@ -588,17 +758,48 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
       row.append(box, document.createTextNode(` ${item.title}`));
       menu.appendChild(row);
     }
+    if (useCatalogue) {
+      const host = el('div', 'rd-dp-libraries');
+      host.textContent = 'Loading the draw.io libraries…';
+      menu.appendChild(host);
+      Promise.all([import('./more-shapes-dialog'), ensureCatalogue()])
+        .then(([m]) => {
+          if (!destroyed && host.isConnected) m.renderLibraryChooser(host, internals());
+        })
+        .catch((err: unknown) => {
+          host.textContent = 'The draw.io libraries could not be loaded.';
+          logger.warn('drawio-palette', 'More shapes failed', { error: err instanceof Error ? err.message : String(err) });
+        });
+    }
+  }
+
+  // The modal primitive gives it role=dialog + aria-modal, the focus trap, Esc (before the shortcut
+  // dispatcher, so the canvas selection stays), a press on the backdrop = close, and the focus
+  // back to where it was (the More shapes button)
+  let menuModal: ModalHandle | null = null;
+  function openMoreShapes(): void {
+    syncMenu();
+    if (menuModal && !menuModal.closed) return;
+    menu.hidden = false;
+    const modal = openModal({ overlay: menuBackdrop, dialog: menu, label: 'More shapes', testId: 'more-shapes-dialog', container: root });
+    menuModal = modal;
+    modal.onClose(() => {
+      menu.hidden = true;
+      if (menuModal === modal) menuModal = null;
+      if (document.activeElement === document.body && moreBtn.isConnected) moreBtn.focus();
+    });
+    menu.focus({ preventScroll: true });
+  }
+
+  function closeMoreShapes(): void {
+    menuModal?.close();
   }
 
   moreBtn.addEventListener('click', (evt) => {
     evt.stopPropagation();
-    syncMenu();
-    menu.hidden = !menu.hidden;
+    if (menuModal && !menuModal.closed) closeMoreShapes();
+    else openMoreShapes();
   });
-  const closeMenu = (evt: MouseEvent): void => {
-    if (!menu.hidden && !menu.contains(evt.target as Node) && evt.target !== moreBtn) menu.hidden = true;
-  };
-  document.addEventListener('mousedown', closeMenu);
 
   // ------------------------------------------------------------------ user libraries
 
@@ -648,7 +849,148 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
     syncMenu();
   }
 
-  importBtn.addEventListener('click', () => fileInput.click());
+  type LibraryActions = typeof import('./user-library-actions');
+  function withLibraryActions<T>(run: (m: LibraryActions) => T | Promise<T>): Promise<T | undefined> {
+    return import('./user-library-actions')
+      .then(run)
+      .catch((err: unknown) => {
+        reportError(`Library action failed: ${err instanceof Error ? err.message : String(err)}`);
+        return undefined;
+      });
+  }
+
+  /** Replaces a user library's title and/or text, re-renders its section and persists it. */
+  function updateLibrary(id: string, patch: { title?: string; text?: string }): void {
+    const lib = stored.find((l) => l.id === id);
+    const cat = byId.get(id);
+    if (!lib || !cat) return;
+    const next: StoredLibrary = { ...lib, ...patch };
+    if (patch.text !== undefined) {
+      cat.def = libraryToPaletteDef(engine().parseMxLibrary(next.text), { id, title: next.title, source: next.title });
+      fillCategory(cat);
+    }
+    if (patch.title !== undefined) {
+      cat.title = next.title;
+      const label = cat.header.querySelector('.rd-dp-header-title');
+      if (label) label.textContent = next.title;
+    }
+    stored = stored.map((l) => (l.id === id ? next : l));
+    if (!writeStoredLibraries(stored)) {
+      reportError(`Library "${next.title}" was changed but could not be saved (browser storage full or blocked)`);
+    }
+    applyFilter();
+  }
+
+  function createLibrary(title: string): string {
+    return importLibraryText('<mxlibrary>[]</mxlibrary>', title);
+  }
+
+  function renameLibrary(id: string, title: string): void {
+    const clean = title.trim();
+    if (clean) updateLibrary(id, { title: clean });
+  }
+
+  function renameLibraryInteractive(id: string): void {
+    const lib = stored.find((l) => l.id === id);
+    if (!lib) return;
+    void withLibraryActions((m) => m.promptText('Rename library', 'Library name', lib.title)).then((title) => {
+      if (title) renameLibrary(id, title);
+    });
+  }
+
+  function getLibraryText(id: string): string | null {
+    return stored.find((l) => l.id === id)?.text ?? null;
+  }
+
+  function exportLibrary(id: string): void {
+    const lib = stored.find((l) => l.id === id);
+    if (!lib) return;
+    void withLibraryActions((m) => m.downloadLibrary(lib.title, lib.text));
+  }
+
+  async function addSelectionToLibrary(id: string): Promise<boolean> {
+    const graph = options.getGraph();
+    const lib = stored.find((l) => l.id === id);
+    if (!graph || !lib) return false;
+    if (graph.getSelectionCount() === 0) {
+      reportError('Select the shapes to add to the library first (or drag them onto it).');
+      return false;
+    }
+    const added = await withLibraryActions((m) => {
+      const item = m.selectionToLibraryItem(graph);
+      if (!item) return false;
+      updateLibrary(id, { text: m.appendToLibrary(lib.text, [item]) });
+      return true;
+    });
+    if (added) setExpanded(id, true);
+    return added === true;
+  }
+
+  async function addEntryToLibrary(id: string, entry: PaletteEntry): Promise<void> {
+    const lib = stored.find((l) => l.id === id);
+    if (!lib) return;
+    await withLibraryActions((m) => updateLibrary(id, { text: m.appendToLibrary(lib.text, [m.paletteEntryToLibraryItem(entry)]) }));
+    setExpanded(id, true);
+  }
+
+  function openLibraryUrl(url: string): Promise<string | null> {
+    return withLibraryActions((m) => m.openLibraryFromUrl(url, { getGraph: options.getGraph, importLibraryText, reportError })).then((r) => r ?? null);
+  }
+
+  /**
+   * A user library section accepts: palette tiles dragged from other sections (HTML drag and drop)
+   * and shapes dragged from the canvas (a maxGraph move gesture released over the section).
+   */
+  function installLibraryDropTarget(section: HTMLElement, id: string): void {
+    section.addEventListener('dragover', (evt) => {
+      if (evt.dataTransfer?.types && Array.from(evt.dataTransfer.types).includes(PALETTE_DRAG_TYPE)) {
+        evt.preventDefault();
+        evt.dataTransfer.dropEffect = 'copy';
+        section.classList.add('rd-dp-drop-hover');
+      }
+    });
+    section.addEventListener('dragleave', () => section.classList.remove('rd-dp-drop-hover'));
+    section.addEventListener('drop', (evt) => {
+      section.classList.remove('rd-dp-drop-hover');
+      const data = evt.dataTransfer?.getData(PALETTE_DRAG_TYPE);
+      if (!data) return;
+      evt.preventDefault();
+      evt.stopPropagation();
+      const [paletteId, entryId] = data.split('\n');
+      if (paletteId === id) return;
+      const entry = getEntry(paletteId, entryId ?? '');
+      if (entry) void addEntryToLibrary(id, entry);
+    });
+    const onRelease = (): void => {
+      const graph = options.getGraph();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const handler = graph ? (graph.getPlugin('SelectionHandler') as any) : null;
+      if (!graph || !handler || handler.first == null || graph.getSelectionCount() === 0) return;
+      // cancel the move on the canvas: the cells are copied into the library instead
+      handler.reset();
+      void addSelectionToLibrary(id);
+    };
+    section.addEventListener('pointerup', onRelease);
+    section.addEventListener('mouseup', onRelease);
+  }
+
+  importBtn.addEventListener('click', () => {
+    void withLibraryActions((m) => {
+      m.showAddLibraryMenu(importBtn, {
+        importFile: () => fileInput.click(),
+        openUrl: () => {
+          void m.promptText('Open library from URL', 'Library URL (draw.io .xml)', '', 'https://…/library.xml').then((url) => {
+            if (url) void openLibraryUrl(url);
+          });
+        },
+        create: () => {
+          void m.promptText('New library', 'Library name', 'My shapes').then((title) => {
+            if (title) createLibrary(title);
+          });
+        },
+      });
+    });
+  });
   fileInput.addEventListener('change', () => {
     const file = fileInput.files?.[0];
     fileInput.value = '';
@@ -665,6 +1007,9 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
 
   for (const source of options.palettes) addCategory(source, false);
   for (const source of options.extraLibraries ?? []) addCategory(source, false);
+  // draw.io's other libraries go here (after the built-in sections, before the user libraries)
+  const catalogueAnchor = document.createComment('draw.io libraries');
+  list.appendChild(catalogueAnchor);
   for (const lib of stored) {
     try {
       addLibraryCategory(lib);
@@ -674,18 +1019,133 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
       });
     }
   }
-  applyFilter();
-  syncMenu();
+  list.appendChild(searchResults);
 
   const ready = Promise.all(
     categories.filter((cat) => isVisible(cat)).map((cat) => loadCategory(cat))
   ).then(() => undefined);
 
+  // ------------------------------------------------------------------ draw.io catalogue (lazy)
+
+  let catalogue: PaletteCatalogue | null = null;
+  const skipCatalogue = new Set(options.skipCataloguePalettes ?? []);
+
+  function addCataloguePalettes(c: PaletteCatalogue): void {
+    if (destroyed) return;
+    catalogue = c;
+    const libs = new Map(c.libraries.map((l) => [l.id, l]));
+    for (const p of c.palettes) {
+      if (byId.has(p.id) || skipCatalogue.has(p.id)) continue;
+      const cat = addCategory({ id: p.id, title: p.title, defaultVisible: false, load: () => loadPalette(p.id) }, false, catalogueAnchor);
+      cat.catalogue = true;
+      cat.library = p.library;
+      cat.root.classList.add('rd-dp-catalogue');
+      cat.root.dataset.library = p.library;
+      const info = libs.get(p.library)?.attribution;
+      if (info) {
+        const badge = el('span', 'rd-dp-info', 'ⓘ');
+        badge.title = info;
+        badge.setAttribute('aria-label', info);
+        cat.header.appendChild(badge);
+      }
+      if (isVisible(cat) && (isExpanded(cat) || query.trim())) void loadCategory(cat);
+    }
+    applyFilter();
+  }
+
+  // The catalogue (~120 kB) is fetched only when needed: More shapes, a search, or a stored choice
+  // that shows a draw.io library; first paint never waits for it.
+  let cataloguePromise: Promise<void> | null = null;
+  function ensureCatalogue(): Promise<void> {
+    if (!useCatalogue) return Promise.resolve();
+    if (!cataloguePromise) {
+      cataloguePromise = loadPaletteCatalogue()
+        .then(addCataloguePalettes)
+        .catch((err: unknown) => {
+          cataloguePromise = null;
+          reportLoadFailure('warn', 'drawio-palette', 'draw.io library catalogue failed to load', err);
+        });
+    }
+    return cataloguePromise;
+  }
+  if (Object.entries(visibleFlags).some(([id, shown]) => shown && !byId.has(id))) void ensureCatalogue();
+
+  applyFilter();
+  syncMenu();
+
+  function libraryCategories(libraryId: string): Category[] {
+    return categories.filter((cat) => cat.catalogue && cat.library === libraryId);
+  }
+
+  function setLibraryVisible(libraryId: string, visible: boolean): void {
+    if (useCatalogue && !catalogue) {
+      void ensureCatalogue().then(() => {
+        if (catalogue) setLibraryVisible(libraryId, visible);
+      });
+      return;
+    }
+    const cats = libraryCategories(libraryId);
+    for (const cat of cats) {
+      visibleFlags[cat.id] = visible;
+      if (visible && (isExpanded(cat) || query.trim())) void loadCategory(cat);
+    }
+    // a newly shown library opens its first palette
+    if (visible && cats.length > 0 && !cats.some((c) => isExpanded(c))) setExpanded(cats[0].id, true);
+    writeFlags(visibleKey, visibleFlags);
+    applyFilter();
+    scheduleGlobalSearch();
+  }
+
+  function isLibraryVisible(libraryId: string): boolean {
+    return libraryCategories(libraryId).some((cat) => isVisible(cat));
+  }
+
+  function internals(): PaletteViewInternals {
+    return {
+      catalogue,
+      isLibraryVisible,
+      setLibraryVisible,
+      libraryPalettes: (libraryId) => libraryCategories(libraryId).map((c) => c.id),
+      isPaletteVisible: (id) => {
+        const cat = byId.get(id);
+        return cat ? isVisible(cat) : false;
+      },
+      loadEntries: async (paletteId) => {
+        const cat = byId.get(paletteId);
+        if (!cat) return [];
+        await loadCategory(cat);
+        return cat.def?.entries ?? [];
+      },
+      createTile: (paletteId, entry) => {
+        const cat = byId.get(paletteId);
+        return cat ? createItem(cat, entry) : null;
+      },
+      thumbnail: (entry, size) => renderer.thumbnail(entry, size),
+      shownSignatures: () => {
+        const out = new Set<string>();
+        for (const cat of categories) {
+          if (!isVisible(cat)) continue;
+          for (const item of cat.items) if (!item.node.hidden) out.add(entrySignature(item.entry));
+        }
+        return out;
+      },
+      revealPalette: (paletteId) => {
+        const cat = byId.get(paletteId);
+        if (!cat) return;
+        if (cat.library) setLibraryVisible(cat.library, true);
+        setExpanded(paletteId, true);
+        cat.root.scrollIntoView?.({ block: 'start' });
+      },
+    };
+  }
+
   function destroy(): void {
     destroyed = true;
+    stopColorModeWatch();
+    renderedThumbs.clear();
     hidePreview();
     observer?.disconnect();
-    document.removeEventListener('mousedown', closeMenu);
+    closeMoreShapes();
     if (options.dropTarget) {
       options.dropTarget.removeEventListener('dragover', onDragOver);
       options.dropTarget.removeEventListener('drop', onDrop, true);
@@ -697,6 +1157,22 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
   return {
     element: root,
     ready,
+    get catalogueReady() {
+      return ensureCatalogue();
+    },
+    get globalSearchDone() {
+      return globalSearchDone;
+    },
+    setLibraryVisible,
+    isLibraryVisible,
+    openMoreShapes,
+    createLibrary,
+    renameLibrary,
+    addSelectionToLibrary,
+    addEntryToLibrary,
+    getLibraryText,
+    exportLibrary,
+    openLibraryUrl,
     setSearch,
     isPaletteVisible: (id) => {
       const cat = byId.get(id);

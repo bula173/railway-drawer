@@ -7,7 +7,9 @@
  * be dragged onto the canvas just like built-in shapes.
  */
 
+import { emit, on } from '../core/event-bus';
 import { customShapeRegistry, CustomShape } from '../services/custom-shape-registry';
+import { confirmDialog } from './app-dialogs';
 
 export class CustomShapeToolbar {
   private shapesContainer: HTMLElement | null = null;
@@ -44,7 +46,7 @@ export class CustomShapeToolbar {
       // Wire up the + button
       customGroup.querySelector('.shape-group-action')?.addEventListener('click', (e) => {
         e.stopPropagation();
-        window.dispatchEvent(new CustomEvent('open-shape-designer'));
+        emit('open-shape-designer');
       });
     }
 
@@ -132,18 +134,18 @@ export class CustomShapeToolbar {
       menu.style.position = 'fixed';
       menu.style.top = `${(e as MouseEvent).clientY}px`;
       menu.style.left = `${(e as MouseEvent).clientX}px`;
-      menu.style.background = 'white';
-      menu.style.border = '1px solid #ccc';
+      menu.style.background = 'var(--rd-surface)';
+      menu.style.border = '1px solid var(--rd-border-strong)';
       menu.style.borderRadius = '4px';
-      menu.style.boxShadow = '0 2px 8px rgba(0,0,0,0.15)';
+      menu.style.boxShadow = '0 2px 8px var(--rd-shadow)';
       menu.style.zIndex = '10000';
       menu.innerHTML = `
         <div style="padding: 4px 0;">
           <div class="menu-item" data-action="edit" style="padding: 6px 16px; cursor: pointer; font-size: 12px;">
-            ✏️ Edit
+            Edit
           </div>
-          <div class="menu-item" data-action="delete" style="padding: 6px 16px; cursor: pointer; font-size: 12px; color: #f44336;">
-            🗑️ Delete
+          <div class="menu-item" data-action="delete" style="padding: 6px 16px; cursor: pointer; font-size: 12px; color: var(--rd-danger);">
+            Delete
           </div>
         </div>
       `;
@@ -155,17 +157,21 @@ export class CustomShapeToolbar {
 
       editBtn?.addEventListener('click', () => {
         document.body.removeChild(menu);
-        window.dispatchEvent(
-          new CustomEvent('edit-custom-shape', { detail: { shapeId: shape.id } })
-        );
+        emit('edit-custom-shape', { shapeId: shape.id });
       });
 
       deleteBtn?.addEventListener('click', () => {
         document.body.removeChild(menu);
-        if (confirm(`Delete shape "${shape.name}"?`)) {
+        void confirmDialog({
+          title: 'Delete custom shape',
+          message: `Delete shape "${shape.name}"? It is removed from this browser's custom shapes.`,
+          confirmLabel: 'Delete',
+          danger: true,
+        }).then((ok) => {
+          if (!ok) return;
           customShapeRegistry.delete(shape.id);
           this.render();
-        }
+        });
       });
 
       // Close menu on click elsewhere
@@ -185,7 +191,7 @@ export class CustomShapeToolbar {
    * @brief Setup auto-refresh when custom shapes change
    */
   private setupAutoRefresh(): void {
-    window.addEventListener('custom-shapes-updated', () => {
+    on('custom-shapes-updated', () => {
       this.render();
     });
   }

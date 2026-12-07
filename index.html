@@ -5,23 +5,8 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Railway Drawer</title>
-    <!-- draw.io mode never shows the maxGraph shell; hide it before any script runs (no flash) -->
-    <style>
-      body[data-editor="drawio"] #app-container { display: none; }
-    </style>
-    <!-- Theme before first paint (src/drawio-shapes/theme/dark-mode.ts owns it afterwards) -->
-    <script>
-      (function () {
-        var dark = false;
-        try {
-          var pref = localStorage.getItem('rd.theme');
-          dark = pref === 'dark' || (pref !== 'light' && !!window.matchMedia &&
-            window.matchMedia('(prefers-color-scheme: dark)').matches);
-        } catch (e) { /* storage blocked: light */ }
-        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-      })();
-    </script>
+    <!-- Theme before first paint (public/theme-init.js; no inline scripts: CSP in public/_headers) -->
+    <script src="theme-init.js"></script>
   </head>
   <body>
     <div id="app-container">
@@ -29,26 +14,83 @@
       <div class="top-bar">
         <!-- Logo & Title -->
         <div class="top-bar-left">
-          <div class="logo">🚂</div>
+          <div class="logo" role="img" aria-label="Railway Drawer" data-rd-icon="train" data-rd-icon-size="24"></div>
           <h1 class="document-title">Untitled Diagram</h1>
         </div>
 
-        <!-- Menu Bar with Dropdowns -->
+        <!-- Menu Bar with Dropdowns (src/ui/menu.ts: WAI-ARIA menubar; submenus = .menu-submenu[data-submenu]) -->
         <div id="menu-bar" class="menu-bar">
           <div class="menu-item-container">
             <button class="menu-item" data-menu="file">File</button>
             <div class="menu-dropdown" data-menu="file" style="display: none;">
               <div class="menu-dropdown-item" data-action="new">New</div>
-              <div class="menu-dropdown-item" data-action="open">Open</div>
+              <div class="menu-dropdown-item" data-action="open" title="Open a .drawio file in this tab (railML files open in a new tab)">Open…</div>
               <!-- "Open from <provider>…" / "Save to <provider>…" items of the cloud storage providers (src/share/providers) -->
               <div id="file-menu-remote-items"></div>
+              <div class="rd-sep"></div>
               <div class="menu-dropdown-item" data-action="save">Save</div>
-              <div class="menu-dropdown-item" data-action="saveAs">Save As...</div>
+              <div class="menu-dropdown-item" data-action="saveAs">Save As…</div>
               <div class="menu-dropdown-item" data-action="saveAsTemplate" title="Save the selection (or the whole diagram) as a template">Save as Template…</div>
-              <div style="height: 1px; background: #e0e0e0; margin: 4px 0;"></div>
-              <div class="menu-dropdown-item" data-action="export">Export As...</div>
+              <div class="rd-sep"></div>
+              <div class="menu-submenu" data-submenu="import">
+                <div class="menu-submenu-title">Import</div>
+                <div class="menu-submenu-list">
+                  <div class="menu-dropdown-item" data-action="importDrawio" title="Open a .drawio / .xml file in a new tab">draw.io File (New Tab)…</div>
+                  <!-- src/railml (lazy chunk railml-ui.ts): new tab from a railML 3.2 file -->
+                  <div class="menu-dropdown-item" data-action="importRailml" title="Open a railML 3.2 file (.railml, .xml) in a new tab">railML 3.2…</div>
+                  <!-- src/railway-script (lazy chunk script-ui.ts): new tab drawn from a Railway Script (.rdl.yaml, .rdl.json) -->
+                  <div class="menu-dropdown-item" data-action="importRailwayScript" title="Open a Railway Script (.rdl.yaml, .rdl.json) in a new tab and draw it">Railway Script…</div>
+                  <!-- src/ui/image-upload.ts (Upload Custom Shape Image dialog) -->
+                  <div class="menu-dropdown-item" data-action="importImage" title="Add an image as a custom shape">Image as Custom Shape…</div>
+                </div>
+              </div>
+              <div class="menu-submenu" data-submenu="export">
+                <div class="menu-submenu-title">Export</div>
+                <div class="menu-submenu-list">
+                  <div class="menu-dropdown-item" data-action="export" title="Download the diagram as a .drawio file">Download .drawio</div>
+                  <!-- src/ui/export-image.ts (diagram-image-export.ts, the same images as Share > Export PNG/SVG) -->
+                  <div class="menu-dropdown-item" data-action="exportPng" title="PNG image of the current diagram (2x, on its background)">PNG Image…</div>
+                  <div class="menu-dropdown-item" data-action="exportSvg" title="SVG image of the current diagram">SVG Image…</div>
+                  <!-- src/print/ui/sheet-export.ts: one sheet per page with frame, title block, revisions, legend -->
+                  <div class="menu-dropdown-item" data-action="exportSheets" title="Drawing sheets with frame, title block, revision table and legend: PDF, SVG or PNG">Sheets (PDF / SVG / PNG)…</div>
+                  <div class="rd-sep"></div>
+                  <div class="menu-dropdown-item" data-action="exportRailml" title="railML 3.2 file of the current diagram: topology, infrastructure, routes, layout">railML 3.2…</div>
+                  <div class="menu-dropdown-item" data-action="exportRailwayScript" title="The diagram's Railway Script as .rdl.yaml or .rdl.json (generated from the drawing when it has none)">Railway Script…</div>
+                  <!-- Railway object lists (src/railway/report.ts); handled by main-editor via MenuController -->
+                  <div class="menu-submenu" data-submenu="export-railway-data">
+                    <div class="menu-submenu-title">Railway Data</div>
+                    <div class="menu-submenu-list">
+                      <div class="menu-dropdown-item" data-action="exportRailway:signals">Signals (CSV)</div>
+                      <div class="menu-dropdown-item" data-action="exportRailway:balises">Balises &amp; balise groups (CSV)</div>
+                      <div class="menu-dropdown-item" data-action="exportRailway:trackSections">Tracks &amp; track sections (CSV)</div>
+                      <div class="menu-dropdown-item" data-action="exportRailway:points">Points (CSV)</div>
+                      <div class="menu-dropdown-item" data-action="exportRailway:all">All railway objects (CSV)</div>
+                      <div class="menu-dropdown-item" data-action="exportRailway:xlsx">Workbook, all lists (.xlsx)</div>
+                      <div class="menu-dropdown-item" data-action="exportRailway:etcsCsv" title="One row per balise group / packet / variable">Balise ETCS data (CSV)</div>
+                      <div class="menu-dropdown-item" data-action="exportRailway:etcsXlsx" title="Summary per balise group and one row per packet variable">Balise ETCS data (.xlsx)</div>
+                      <div class="menu-dropdown-item" data-action="exportRailway:etcsJson">Balise ETCS data (JSON)</div>
+                      <div class="menu-dropdown-item" data-action="exportRailway:etcsReport" title="Printable telegram report (HTML; print it to PDF)">Balise telegram report (HTML)</div>
+                    </div>
+                  </div>
+                  <!-- src/scenarios: scenario-export-request event (HTML; PDF / slides with detail.format) -->
+                  <div class="menu-submenu" data-submenu="export-scenario">
+                    <div class="menu-submenu-title">Scenario</div>
+                    <div class="menu-submenu-list">
+                      <div class="menu-dropdown-item" data-action="exportScenarioPdf" title="PDF file: title page, then each step's drawing, UML diagram and text">PDF…</div>
+                      <div class="menu-dropdown-item" data-action="exportScenarioSlides" title="HTML slideshow: one step per slide, keyboard navigation, fullscreen">Slides (HTML)…</div>
+                      <div class="menu-dropdown-item" data-action="exportScenarioHtml" title="One HTML file with each step's drawing, UML diagram and text">HTML Document…</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="rd-sep"></div>
               <div class="menu-dropdown-item" data-action="share" title="Link with the diagram, downloads, cloud storage">Share…</div>
-              <div class="menu-dropdown-item" data-action="print">Print</div>
+              <div class="rd-sep"></div>
+              <!-- src/print: sheet setup of the shown page, the document's title block and revision table -->
+              <div class="menu-dropdown-item" data-action="pageSetup" title="Paper format, orientation, scale, margins and frame of the shown page's sheet">Page Setup…</div>
+              <div class="menu-dropdown-item" data-action="titleBlock" title="Title block (tabliczka rysunkowa) printed on every sheet">Title Block…</div>
+              <div class="menu-dropdown-item" data-action="revisions" title="Revision table (tabela zmian) printed above the title block">Revisions…</div>
+              <div class="menu-dropdown-item" data-action="print" title="Print the sheets (one per page, in their paper size)">Print…</div>
             </div>
           </div>
 
@@ -57,13 +99,18 @@
             <div class="menu-dropdown" data-menu="edit" style="display: none;">
               <div class="menu-dropdown-item" data-action="undo">Undo</div>
               <div class="menu-dropdown-item" data-action="redo">Redo</div>
-              <div style="height: 1px; background: #e0e0e0; margin: 4px 0;"></div>
+              <div class="rd-sep"></div>
               <div class="menu-dropdown-item" data-action="cut">Cut</div>
               <div class="menu-dropdown-item" data-action="copy">Copy</div>
               <div class="menu-dropdown-item" data-action="paste">Paste</div>
+              <div class="menu-dropdown-item" data-action="duplicate" title="Copy the selection next to it">Duplicate</div>
               <div class="menu-dropdown-item" data-action="delete">Delete</div>
-              <div style="height: 1px; background: #e0e0e0; margin: 4px 0;"></div>
+              <div class="rd-sep"></div>
               <div class="menu-dropdown-item" data-action="selectAll">Select All</div>
+              <!-- src/ui/arrange-commands.ts (draw.io Edit > Select Vertices / Edges / None) -->
+              <div class="menu-dropdown-item" data-action="selectVertices">Select Vertices</div>
+              <div class="menu-dropdown-item" data-action="selectEdges">Select Edges</div>
+              <div class="menu-dropdown-item" data-action="selectNone">Select None</div>
             </div>
           </div>
 
@@ -74,12 +121,24 @@
               <div class="menu-dropdown-item" data-action="zoomOut">Zoom Out</div>
               <div class="menu-dropdown-item" data-action="zoomActual">Reset Zoom</div>
               <div class="menu-dropdown-item" data-action="fitWindow">Fit to Window</div>
-              <div style="height: 1px; background: #e0e0e0; margin: 4px 0;"></div>
-              <div class="menu-dropdown-item" data-action="showGrid">Show Grid</div>
+              <div class="rd-sep"></div>
+              <!-- src/ui/side-panels.ts (also the toolbar's panel buttons; draw.io: Ctrl+Shift+K / Ctrl+Shift+P) -->
+              <div class="menu-dropdown-item" data-action="toggleLeftPanel" role="menuitemcheckbox" aria-checked="true">Shapes Panel</div>
+              <div class="menu-dropdown-item" data-action="toggleRightPanel" role="menuitemcheckbox" aria-checked="true">Format Panel</div>
+              <div class="rd-sep"></div>
+              <div class="menu-dropdown-item" data-action="showGrid" role="menuitemcheckbox" aria-checked="true" title="Show the grid and snap to it (also the toolbar grid button)">Grid</div>
               <div class="menu-dropdown-item" data-action="toggleDarkMode" role="menuitemcheckbox" aria-checked="false">Dark Mode</div>
+              <!-- src/print/ui/sheet-overlay.ts: draw.io's page view (page="1") with the frame and title block -->
+              <div class="menu-dropdown-item" data-action="toggleSheetBorder" role="menuitemcheckbox" aria-checked="false" title="The sheet (paper, frame, title block) of the shown page on the canvas; File > Page Setup… sets it up">Show Sheet Border</div>
               <div class="menu-dropdown-item" data-action="toggleErtmsTab" role="menuitemcheckbox" aria-checked="false">ERTMS Tab</div>
-              <div style="height: 1px; background: #e0e0e0; margin: 4px 0;"></div>
-              <div class="menu-dropdown-item" data-action="switchEditorDrawio">Switch to draw.io editor</div>
+              <!-- src/ui/hover-arrows.ts (draw.io View > Connection Arrows, Alt+Shift+A) -->
+              <div class="menu-dropdown-item" data-action="toggleConnectionArrows" role="menuitemcheckbox" aria-checked="true" title="Arrows around the shape under the pointer: click to add a connected copy, drag to connect (Alt+Shift+A)">Connection Arrows</div>
+              <div class="rd-sep"></div>
+              <!-- src/print: the drawing pages (sheets) of the file -->
+              <div class="menu-dropdown-item" data-action="pages" title="Go to, add, rename or delete the pages of the file">Pages…</div>
+              <div class="menu-dropdown-item" data-action="nextPage">Next Page</div>
+              <div class="menu-dropdown-item" data-action="previousPage">Previous Page</div>
+              <div class="menu-dropdown-item" data-action="insertSheetRef" title="A &quot;continued on sheet n&quot; marker that links to another page">Insert Sheet Reference…</div>
             </div>
           </div>
 
@@ -90,23 +149,114 @@
               <div class="menu-dropdown-item" data-action="toBack">To Back</div>
               <div class="menu-dropdown-item" data-action="bringForward">Bring Forward</div>
               <div class="menu-dropdown-item" data-action="sendBackward">Send Backward</div>
-              <div style="height: 1px; background: #e0e0e0; margin: 4px 0;"></div>
-              <div class="menu-dropdown-item" data-action="alignLeft">Align Left</div>
-              <div class="menu-dropdown-item" data-action="alignCenter">Align Center</div>
-              <div class="menu-dropdown-item" data-action="alignRight">Align Right</div>
+              <div class="rd-sep"></div>
+              <!-- like draw.io's Arrange menu; src/ui/arrange-commands.ts, AlignmentController (one undo step each) -->
+              <div class="menu-submenu" data-submenu="align">
+                <div class="menu-submenu-title">Align</div>
+                <div class="menu-submenu-list">
+                  <div class="menu-dropdown-item" data-action="alignLeft">Left</div>
+                  <div class="menu-dropdown-item" data-action="alignCenter">Center</div>
+                  <div class="menu-dropdown-item" data-action="alignRight">Right</div>
+                  <div class="rd-sep"></div>
+                  <div class="menu-dropdown-item" data-action="alignTop">Top</div>
+                  <div class="menu-dropdown-item" data-action="alignMiddle">Middle</div>
+                  <div class="menu-dropdown-item" data-action="alignBottom">Bottom</div>
+                </div>
+              </div>
+              <div class="menu-submenu" data-submenu="distribute">
+                <div class="menu-submenu-title">Distribute</div>
+                <div class="menu-submenu-list">
+                  <div class="menu-dropdown-item" data-action="distributeHorizontally">Horizontally</div>
+                  <div class="menu-dropdown-item" data-action="distributeVertically">Vertically</div>
+                </div>
+              </div>
+              <div class="rd-sep"></div>
+              <div class="menu-dropdown-item" data-action="group">Group</div>
+              <div class="menu-dropdown-item" data-action="ungroup">Ungroup</div>
+              <div class="rd-sep"></div>
+              <div class="menu-dropdown-item" data-action="rotate90">Rotate 90°</div>
+              <div class="menu-dropdown-item" data-action="flipHorizontal">Flip Horizontal</div>
+              <div class="menu-dropdown-item" data-action="flipVertical">Flip Vertical</div>
+              <div class="menu-dropdown-item" data-action="normalizeSymbolSizes" title="Give the selected railway symbols their standard default size (all signals one box, all balises one size, ...)">Normalize Symbol Sizes</div>
+              <div class="rd-sep"></div>
+              <div class="menu-dropdown-item" data-action="toggleLock" title="Lock the selection against moving, resizing and editing (or unlock it)">Lock/Unlock</div>
+            </div>
+          </div>
+
+          <!-- Railway engineering (src/railway: install-railway-routes.ts, the Data / Checks panels; src/railway-script) -->
+          <div class="menu-item-container">
+            <button class="menu-item" data-menu="railway">Railway</button>
+            <div class="menu-dropdown" data-menu="railway" style="display: none;">
+              <div class="menu-dropdown-item" data-action="railwayRoute:tool" role="menuitemcheckbox" aria-checked="false" title="Click a start signal, then an end signal">Route Tool</div>
+              <div class="menu-dropdown-item" data-action="railwayRoute:routeTable">Route Table…</div>
+              <div class="menu-dropdown-item" data-action="railwayRoute:conflictTable">Interlocking Table…</div>
+              <div class="menu-dropdown-item" data-action="railwayRoute:conflictMatrix" title="Routes × routes: S shared section, O overlap, P points, F flank, D opposing direction">Conflict Matrix…</div>
+              <div class="menu-dropdown-item" data-action="railwayRoute:updateRoutes">Update Route Paths</div>
+              <div class="menu-dropdown-item" data-action="railwayRoute:recalcKm">Recalculate km</div>
+              <div class="menu-dropdown-item" data-action="railwayRoute:trainRun" title="Animate a train over the selected route (or a chain of routes): sections occupied and released, timeline, scenario">Train Run…</div>
+              <div class="rd-sep"></div>
+              <div class="menu-dropdown-item" data-action="editData" title="Data panel of the selected railway object">Edit Data…</div>
+              <div class="menu-dropdown-item" data-action="etcsData" title="ETCS telegram header and packets of the selected balise group (linking, MA, gradient, speed profile, …)">ETCS Data…</div>
+              <div class="menu-dropdown-item" data-action="railwayChecks" title="Checks panel: duplicate IDs, missing data, topology">Run Checks</div>
+              <div class="menu-dropdown-item" data-action="railwayRoute:ruleSettings" title="Engineering rule checks of this diagram: on/off, severity, thresholds">Rule Settings…</div>
+              <div class="menu-dropdown-item" data-action="railwayScriptEditor" title="Left-panel tab Railway Script (import/export: File menu)">Railway Script Editor</div>
+              <!-- src/railway/install-railway-states.ts: runtime states of the selected objects (also in the context menu) -->
+              <div class="menu-submenu" data-submenu="railwayState">
+                <div class="menu-submenu-title" title="Occupancy, route set, signal aspect, points position of the selected objects">Object State</div>
+                <div class="menu-submenu-list">
+                  <div class="menu-submenu" data-submenu="railwayStateState">
+                    <div class="menu-submenu-title">State</div>
+                    <div class="menu-submenu-list">
+                      <div class="menu-dropdown-item" data-action="railwayState:state:free">Free</div>
+                      <div class="menu-dropdown-item" data-action="railwayState:state:occupied">Occupied</div>
+                      <div class="menu-dropdown-item" data-action="railwayState:state:reserved">Reserved (route set)</div>
+                      <div class="menu-dropdown-item" data-action="railwayState:state:overlap">Overlap</div>
+                      <div class="menu-dropdown-item" data-action="railwayState:state:locked">Locked</div>
+                      <div class="menu-dropdown-item" data-action="railwayState:state:disturbed">Disturbed</div>
+                    </div>
+                  </div>
+                  <div class="menu-submenu" data-submenu="railwayStateAspect">
+                    <div class="menu-submenu-title">Signal Aspect</div>
+                    <div class="menu-submenu-list">
+                      <div class="menu-dropdown-item" data-action="railwayState:aspect:stop">Stop</div>
+                      <div class="menu-dropdown-item" data-action="railwayState:aspect:proceed">Proceed</div>
+                      <div class="menu-dropdown-item" data-action="railwayState:aspect:caution">Caution</div>
+                      <div class="menu-dropdown-item" data-action="railwayState:aspect:shunt">Shunt (lunar white)</div>
+                      <div class="menu-dropdown-item" data-action="railwayState:aspect:dark">Dark (no light)</div>
+                    </div>
+                  </div>
+                  <div class="menu-submenu" data-submenu="railwayStatePosition">
+                    <div class="menu-submenu-title">Points Position</div>
+                    <div class="menu-submenu-list">
+                      <div class="menu-dropdown-item" data-action="railwayState:position:normal">Normal</div>
+                      <div class="menu-dropdown-item" data-action="railwayState:position:reverse">Reverse</div>
+                      <div class="menu-dropdown-item" data-action="railwayState:position:moving">Moving</div>
+                      <div class="menu-dropdown-item" data-action="railwayState:position:outOfControl">Out of control</div>
+                    </div>
+                  </div>
+                  <div class="rd-sep"></div>
+                  <div class="menu-dropdown-item" data-action="railwayState:setRoute" title="Selected route: sections reserved, points in position, entry signal proceed">Set Route</div>
+                  <div class="menu-dropdown-item" data-action="railwayState:occupyRoute" title="Selected route: sections occupied, entry signal stop">Occupy Route</div>
+                  <div class="menu-dropdown-item" data-action="railwayState:releaseRoute" title="Selected route: sections free, entry signal stop, points back">Release Route</div>
+                  <div class="menu-dropdown-item" data-action="railwayState:occupyUnderTrain" title="Track sections under the selected train become occupied">Occupy Sections Under Train</div>
+                  <div class="rd-sep"></div>
+                  <div class="menu-dropdown-item" data-action="railwayState:reset" title="Selected objects back to their drawn colours">Reset State</div>
+                  <div class="menu-dropdown-item" data-action="railwayState:resetAll" title="Every object of the diagram back to its drawn colours">Reset All States</div>
+                  <div class="menu-dropdown-item" data-action="railwayState:toggleLegend" role="menuitemcheckbox" aria-checked="false" title="Legend of the state colours over the canvas">State Legend</div>
+                </div>
+              </div>
+              <div class="rd-sep"></div>
+              <div class="menu-dropdown-item" data-action="railwayRoute:toggleSnap" role="menuitemcheckbox" aria-checked="true" title="Put signals, balises, axle counters and LEUs onto the nearest track and set their track">Snap to Track</div>
+              <div class="menu-dropdown-item" data-action="railwayRoute:toggleRoutes" role="menuitemcheckbox" aria-checked="true" title="Show or hide the Routes layer">Show Routes</div>
+              <div class="menu-dropdown-item" data-action="railwayRoute:toggleKmRuler" role="menuitemcheckbox" aria-checked="false" title="km ruler along the selected track (km start/end)">km Ruler</div>
             </div>
           </div>
 
           <div class="menu-item-container">
             <button class="menu-item" data-menu="extras">Extras</button>
             <div class="menu-dropdown" data-menu="extras" style="display: none;">
-              <div class="menu-dropdown-item" data-action="plantumlEditor">🌿 PlantUML Editor</div>
-              <div class="menu-dropdown-item" data-action="designShapes">✏️📐 Design Custom Shapes</div>
-              <div style="height: 1px; background: #e0e0e0; margin: 4px 0;"></div>
-              <div class="menu-dropdown-item" data-action="editData">Edit Data</div>
-              <div class="menu-dropdown-item" data-action="editStyle">Edit Style</div>
-              <div style="height: 1px; background: #e0e0e0; margin: 4px 0;"></div>
-              <div class="menu-dropdown-item" data-action="preferences">Preferences</div>
+              <div class="menu-dropdown-item" data-action="plantumlEditor" title="Left-panel tab PlantUML">PlantUML Editor</div>
+              <div class="menu-dropdown-item" data-action="designShapes">Design Custom Shapes…</div>
             </div>
           </div>
 
@@ -121,71 +271,76 @@
 
         <!-- Save Status & Share -->
         <div class="top-bar-right">
-          <div class="editor-toggle" role="group" aria-label="Editor">
-            <span class="editor-toggle-label">Editor:</span>
-            <button type="button" class="editor-toggle-btn active" data-editor-mode="legacy" aria-pressed="true" title="maxGraph editor (current)">maxGraph</button>
-            <button type="button" class="editor-toggle-btn" data-editor-mode="drawio" aria-pressed="false" title="Switch to the draw.io editor (saves, then reloads the page)">draw.io</button>
-          </div>
           <div class="save-status">Unsaved changes. Click here to save.</div>
-          <button type="button" class="share-btn" id="share-btn" aria-haspopup="dialog" title="Share: link with the diagram, downloads, cloud storage">👤 Share</button>
+          <button type="button" class="share-btn" id="share-btn" aria-haspopup="dialog" title="Share: link with the diagram, downloads, cloud storage" data-rd-icon="share">Share</button>
         </div>
       </div>
 
-      <!-- Toolbar -->
-      <div id="toolbar-container" class="toolbar">
-        <!-- Left Section: View & Navigation -->
+      <!-- Toolbar (src/ui/toolbar.ts: data-icon SVGs, data-label = aria-label, data-shortcut tooltip; data-command = the command it runs) -->
+      <div id="toolbar-container" class="toolbar" role="toolbar" aria-label="Editor tools">
         <div class="toolbar-section">
-          <div class="zoom-control">
-            <button class="toolbar-btn" id="btn-zoom-out" title="Zoom out">−</button>
-            <select class="zoom-select" id="zoom-level">
+          <div class="zoom-control toolbar-group" role="group" aria-label="Zoom">
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-zoom-out" data-command="zoomOut" data-icon="zoomOut" data-label="Zoom out" data-shortcut="zoomOut"></button>
+            <select class="zoom-select" id="zoom-level" aria-label="Zoom" title="Zoom">
               <option value="50">50%</option>
               <option value="75">75%</option>
-              <option value="100">100%</option>
+              <option value="100" selected>100%</option>
               <option value="150">150%</option>
               <option value="200">200%</option>
             </select>
-            <button class="toolbar-btn" id="btn-zoom-in" title="Zoom in">+</button>
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-zoom-in" data-command="zoomIn" data-icon="zoomIn" data-label="Zoom in" data-shortcut="zoomIn"></button>
           </div>
-          <div class="toolbar-separator"></div>
-          <button class="toolbar-btn" id="btn-pan-left" title="Pan left">‹</button>
-          <button class="toolbar-btn" id="btn-pan-right" title="Pan right">›</button>
         </div>
 
-        <!-- Center Section: Edit Tools -->
         <div class="toolbar-section">
-          <button class="toolbar-btn" id="btn-undo" title="Undo">↺</button>
-          <button class="toolbar-btn" id="btn-redo" title="Redo">↻</button>
-          <div class="toolbar-separator"></div>
-          <button class="toolbar-btn" id="btn-delete" title="Delete">🗑</button>
-          <div class="toolbar-separator"></div>
-          <button class="toolbar-btn" id="btn-draw-rect" title="Draw rectangle">▭</button>
-          <button class="toolbar-btn" id="btn-draw-ellipse" title="Draw ellipse">●</button>
-          <button class="toolbar-btn" id="btn-draw-diamond" title="Draw diamond">◆</button>
-          <button class="toolbar-btn" id="btn-draw-line" title="Draw line">—</button>
-          <button class="toolbar-btn" id="btn-draw-connector" title="Draw connector">↗</button>
-          <div class="toolbar-separator"></div>
-          <button class="toolbar-btn" id="btn-add-element" title="Add element">+</button>
-          <div class="toolbar-separator"></div>
-          <button class="toolbar-btn" id="btn-grid" title="Grid">⊞</button>
-          <button class="toolbar-btn" id="btn-format-painter" title="Format painter">🎨</button>
-          <button class="toolbar-btn" id="btn-align" title="Align">⊞⊡</button>
-          <button class="toolbar-btn" id="btn-distribute" title="Distribute">≣</button>
-          <div class="toolbar-separator"></div>
-          <button class="toolbar-btn" id="btn-select" title="Select (Escape drawing mode)" data-tool="select">🔘</button>
-          <button class="toolbar-btn" id="btn-pencil" title="Pencil - Draw thin lines" data-tool="pencil">✏️</button>
-          <button class="toolbar-btn" id="btn-brush" title="Brush - Draw thick strokes" data-tool="brush">🖌</button>
-          <button class="toolbar-btn" id="btn-eraser" title="Eraser - Erase drawn content" data-tool="eraser">🧹</button>
-          <button class="toolbar-btn" id="btn-line-tool" title="Line - Draw straight lines" data-tool="line">📏</button>
-          <div class="toolbar-separator"></div>
-          <button class="toolbar-btn" id="btn-upload-image" title="Upload custom shape image">🖼</button>
+          <div class="toolbar-group" role="group" aria-label="Edit">
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-undo" data-command="undo" data-icon="undo" data-label="Undo" data-shortcut="undo" disabled></button>
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-redo" data-command="redo" data-icon="redo" data-label="Redo" data-shortcut="redo" disabled></button>
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-delete" data-command="delete" data-icon="trash" data-label="Delete"></button>
+          </div>
+          <div class="toolbar-separator" role="separator"></div>
+          <div class="toolbar-group" role="group" aria-label="Insert">
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-draw-rect" data-command="insertRectangle" data-icon="rect" data-label="Insert rectangle"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-draw-ellipse" data-command="insertEllipse" data-icon="ellipse" data-label="Insert ellipse"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-draw-diamond" data-command="insertDiamond" data-icon="diamond" data-label="Insert diamond"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-draw-line" data-command="insertLine" data-icon="line" data-label="Insert line"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-draw-connector" data-command="connectSelection" data-icon="connect" data-label="Connect the two selected shapes"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-upload-image" data-command="importImage" data-icon="image" data-label="Image as custom shape"></button>
+          </div>
+          <div class="toolbar-separator" role="separator"></div>
+          <div class="toolbar-group" role="group" aria-label="Arrange">
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-grid" data-command="showGrid" data-icon="grid" data-label="Grid (show and snap)" aria-pressed="true"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-format-painter" data-command="formatPainter" data-icon="painter" data-label="Copy style, then paste it on the selection"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn rd-has-caret" id="btn-align" data-icon="align" data-label="Align and distribute" aria-haspopup="menu" aria-expanded="false" aria-controls="align-menu"></button>
+          </div>
+          <div class="toolbar-separator" role="separator"></div>
+          <div class="toolbar-group" role="group" aria-label="Railway">
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-route-tool" data-command="railwayRoute:tool" data-icon="route" data-label="Route tool: click a start signal, then an end signal" aria-pressed="false"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-railway-checks" data-command="railwayChecks" data-icon="checks" data-label="Run checks"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-km-ruler" data-command="railwayRoute:toggleKmRuler" data-icon="ruler" data-label="km ruler" data-mirror-action="railwayRoute:toggleKmRuler" aria-pressed="false"></button>
+          </div>
         </div>
 
-        <!-- Right Section: View Options -->
         <div class="toolbar-section">
-          <button class="toolbar-btn" id="btn-fullscreen" title="Fullscreen">⛶</button>
-          <button class="toolbar-btn" id="btn-shape-designer" title="Design custom shapes">✏️📐</button>
-          <button class="toolbar-btn" id="btn-more-options" title="More options">⋮</button>
+          <div class="toolbar-group" role="group" aria-label="View">
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-toggle-left-panel" data-command="toggleLeftPanel" data-icon="panelLeft" data-label="Shapes panel" data-shortcut="toggleLeftPanel" aria-pressed="true" aria-controls="leftpanel-container"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-toggle-right-panel" data-command="toggleRightPanel" data-icon="panelRight" data-label="Format panel" data-shortcut="toggleRightPanel" aria-pressed="true" aria-controls="rightpanel-container"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-fullscreen" data-command="fullscreen" data-icon="fullscreen" data-label="Fullscreen"></button>
+          </div>
         </div>
+      </div>
+      <!-- Align / distribute dropdown of #btn-align (items run their data-command) -->
+      <div id="align-menu" class="rd-toolbar-menu" role="menu" aria-label="Align and distribute" hidden>
+        <button type="button" class="rd-toolbar-menu-item" role="menuitem" tabindex="-1" id="btn-align-top" data-command="alignTop" data-icon="alignTop" data-label="Align top">Align top</button>
+        <button type="button" class="rd-toolbar-menu-item" role="menuitem" tabindex="-1" id="btn-align-middle" data-command="alignMiddle" data-icon="alignMiddle" data-label="Align middle">Align middle</button>
+        <button type="button" class="rd-toolbar-menu-item" role="menuitem" tabindex="-1" id="btn-align-bottom" data-command="alignBottom" data-icon="alignBottom" data-label="Align bottom">Align bottom</button>
+        <div class="rd-sep" role="separator"></div>
+        <button type="button" class="rd-toolbar-menu-item" role="menuitem" tabindex="-1" id="btn-align-left" data-command="alignLeft" data-icon="alignLeft" data-label="Align left">Align left</button>
+        <button type="button" class="rd-toolbar-menu-item" role="menuitem" tabindex="-1" id="btn-align-center" data-command="alignCenter" data-icon="alignCenter" data-label="Align center">Align center</button>
+        <button type="button" class="rd-toolbar-menu-item" role="menuitem" tabindex="-1" id="btn-align-right" data-command="alignRight" data-icon="alignRight" data-label="Align right">Align right</button>
+        <div class="rd-sep" role="separator"></div>
+        <button type="button" class="rd-toolbar-menu-item" role="menuitem" tabindex="-1" id="btn-distribute-h" data-command="distributeHorizontally" data-icon="distributeH" data-label="Distribute horizontally">Distribute horizontally</button>
+        <button type="button" class="rd-toolbar-menu-item" role="menuitem" tabindex="-1" id="btn-distribute-v" data-command="distributeVertically" data-icon="distributeV" data-label="Distribute vertically">Distribute vertically</button>
       </div>
 
       <!-- Main Workspace -->
@@ -204,13 +359,15 @@
           <!-- Templates tab: built-in ERTMS templates and the user's templates (src/ui/templates) -->
           <div id="templates-panel" class="panel-content"></div>
           <div id="layers-panel" class="panel-content" style="display: none;">
-            <div style="padding: 8px; border-bottom: 1px solid #e0e0e0; display: flex; gap: 4px;">
-              <button id="btn-add-layer" style="flex: 1; padding: 6px; background: #1976d2; color: white; border: none; border-radius: 3px; cursor: pointer; font-size: 11px;">+ Layer</button>
-              <button id="btn-delete-layer" style="flex: 1; padding: 6px; background: #f44336; color: white; border: none; border-radius: 3px; cursor: pointer; font-size: 11px;">Delete</button>
+            <div style="padding: 8px; border-bottom: 1px solid var(--rd-border); display: flex; gap: 4px;">
+              <button id="btn-add-layer" class="rd-btn-solid rd-btn-primary" style="flex: 1; padding: 6px; font-size: 11px;">+ Layer</button>
+              <button id="btn-delete-layer" class="rd-btn-solid rd-btn-danger" style="flex: 1; padding: 6px; font-size: 11px;">Delete</button>
             </div>
             <div id="layers-list" style="overflow-y: auto; max-height: calc(100% - 40px);"></div>
           </div>
           <div id="plantuml-panel" class="panel-content plantuml-panel-container"></div>
+          <!-- Railway Script tab (src/railway-script, panel built on first show) -->
+          <div id="railway-script-panel" class="panel-content"></div>
         </div>
 
         <!-- Graph Canvas -->
@@ -218,24 +375,34 @@
 
         <!-- Right Panel -->
         <div id="rightpanel-container" class="right-panel">
-          <!-- Properties | Scenarios switch (src/scenarios/scenarios-panel.ts installRightPanelSwitch) -->
+          <!-- Properties | Data | Checks | Scenarios switch (src/scenarios/scenarios-panel.ts installRightPanelSwitch) -->
           <div class="right-panel-switch" role="tablist" aria-label="Right panel">
-            <button type="button" class="right-panel-switch-btn active" role="tab" aria-selected="true" aria-controls="property-content" data-right-panel="properties">Properties</button>
-            <button type="button" class="right-panel-switch-btn" role="tab" aria-selected="false" aria-controls="scenarios-panel" data-right-panel="scenarios" tabindex="-1">Scenarios</button>
+            <button type="button" class="right-panel-switch-btn active" role="tab" aria-selected="true" aria-controls="property-content" data-right-panel="properties" title="Format and properties of the selection">Properties</button>
+            <button type="button" class="right-panel-switch-btn" role="tab" aria-selected="false" aria-controls="railway-data-panel" data-right-panel="data" tabindex="-1" title="Railway object data of the selection">Data</button>
+            <button type="button" class="right-panel-switch-btn" role="tab" aria-selected="false" aria-controls="railway-checks-panel" data-right-panel="checks" tabindex="-1" title="Railway data checks and reports">Checks<span class="rd-rw-badge" hidden></span></button>
+            <button type="button" class="right-panel-switch-btn" role="tab" aria-selected="false" aria-controls="scenarios-panel" data-right-panel="scenarios" tabindex="-1" title="Scenarios: step-by-step states of the drawing">Scenarios</button>
+            <button type="button" class="right-panel-switch-btn" role="tab" aria-selected="false" aria-controls="ai-panel" data-right-panel="ai" tabindex="-1" title="AI assistant: describe the drawing (your own Anthropic API key, or an MCP client)">AI</button>
           </div>
+          <!-- AI assistant (src/ai, lazy chunk) -->
+          <div id="ai-panel" class="panel-content" role="tabpanel" aria-label="AI assistant" hidden></div>
+          <!-- Railway object data of the selection and checks/reports (src/railway) -->
+          <div id="railway-data-panel" class="panel-content" role="tabpanel" aria-label="Railway data" hidden></div>
+          <div id="railway-checks-panel" class="panel-content" role="tabpanel" aria-label="Railway checks" hidden></div>
           <!-- Scenarios of the active tab (src/scenarios) -->
           <div id="scenarios-panel" class="panel-content" role="tabpanel" aria-label="Scenarios" hidden></div>
-          <div id="property-content" class="panel-content">
+          <div id="property-content" class="panel-content" data-state="none">
+            <!-- One state at a time (src/ui/properties-state.ts): none = hint, canvas = Canvas Properties, cell = header + editor -->
+            <h2 id="prop-selection-header" class="rd-prop-header" hidden></h2>
             <!-- Placeholder when no selection -->
-            <p id="prop-placeholder" style="color: #999; font-size: 12px; padding: 12px;">Click element to edit</p>
+            <p id="prop-placeholder" class="rd-prop-placeholder">Nothing selected. Select a shape to edit it, or click the empty canvas for the canvas settings.</p>
 
             <!-- Canvas Properties (shown when canvas clicked) -->
             <div id="canvas-props" style="display: none;">
               <div style="padding: 8px;">
-                <div style="font-size: 12px; font-weight: 600; color: #333; padding: 8px; border-bottom: 1px solid #e0e0e0; margin-bottom: 12px;">Canvas Properties</div>
+                <div style="font-size: 12px; font-weight: 600; color: var(--rd-text); padding: 8px; border-bottom: 1px solid var(--rd-border); margin-bottom: 12px;">Canvas Properties</div>
 
                 <div style="margin-bottom: 12px;">
-                  <label style="display: block; margin-bottom: 4px; font-weight: 600; color: #333;">Grid</label>
+                  <label style="display: block; margin-bottom: 4px; font-weight: 600; color: var(--rd-text);">Grid</label>
                   <div style="display: flex; align-items: center; gap: 6px;">
                     <input type="checkbox" id="canvas-gridEnabled" checked style="cursor: pointer;" />
                     <label for="canvas-gridEnabled" style="cursor: pointer;">Show Grid</label>
@@ -243,21 +410,21 @@
                 </div>
 
                 <div style="margin-bottom: 12px;">
-                  <label style="display: block; margin-bottom: 4px; font-weight: 600; color: #333;">Grid Size</label>
-                  <input type="number" id="canvas-gridSize" value="10" min="5" max="50" step="1" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px; box-sizing: border-box;" />
+                  <label style="display: block; margin-bottom: 4px; font-weight: 600; color: var(--rd-text);">Grid Size</label>
+                  <input class="rd-input" type="number" id="canvas-gridSize" value="10" min="5" max="50" step="1" style="width: 100%; padding: 6px; font-size: 12px; box-sizing: border-box;" />
                 </div>
 
                 <div style="margin-bottom: 12px;">
-                  <label style="display: block; margin-bottom: 4px; font-weight: 600; color: #333;">Background Color</label>
+                  <label style="display: block; margin-bottom: 4px; font-weight: 600; color: var(--rd-text);">Background Color</label>
                   <div style="display: flex; gap: 6px;">
-                    <input type="color" id="canvas-bgColor" value="#ffffff" style="width: 50px; height: 36px; cursor: pointer; border: 1px solid #ccc; border-radius: 3px;" />
-                    <input type="text" id="canvas-bgColorText" value="#ffffff" style="flex: 1; padding: 6px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px; box-sizing: border-box;" />
+                    <input class="rd-input" type="color" id="canvas-bgColor" value="#ffffff" style="width: 50px; height: 36px; cursor: pointer;" />
+                    <input class="rd-input" type="text" id="canvas-bgColorText" value="#ffffff" style="flex: 1; padding: 6px; font-size: 12px; box-sizing: border-box;" />
                   </div>
                 </div>
 
                 <div>
-                  <label style="display: block; margin-bottom: 4px; font-weight: 600; color: #333;">Canvas Size</label>
-                  <select id="canvas-size" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px; box-sizing: border-box;">
+                  <label style="display: block; margin-bottom: 4px; font-weight: 600; color: var(--rd-text);">Canvas Size</label>
+                  <select class="rd-input" id="canvas-size" style="width: 100%; padding: 6px; font-size: 12px; box-sizing: border-box;">
                     <option value="A4">A4</option>
                     <option value="A5">A5</option>
                     <option value="Letter">Letter</option>
@@ -268,28 +435,28 @@
             </div>
 
             <!-- Properties Editor (hidden by default) -->
-            <div id="prop-editor" style="display: none; height: 100%; display: flex; flex-direction: column;">
-              <!-- Tab Bar -->
-              <div class="property-tabs" style="display: flex; border-bottom: 1px solid #e0e0e0; background: #f5f5f5;">
-                <button class="prop-tab active" data-tab="text" style="flex: 1; padding: 8px; border: none; background: transparent; cursor: pointer; font-weight: 600; color: #333; border-bottom: 2px solid #2196F3;">Text</button>
-                <button class="prop-tab" data-tab="style" style="flex: 1; padding: 8px; border: none; background: transparent; cursor: pointer; font-weight: 600; color: #999; border-bottom: 2px solid transparent;">Style</button>
-                <button class="prop-tab" data-tab="arrange" style="flex: 1; padding: 8px; border: none; background: transparent; cursor: pointer; font-weight: 600; color: #999; border-bottom: 2px solid transparent;">Arrange</button>
+            <div id="prop-editor" style="display: none; height: 100%; flex-direction: column;">
+              <!-- Tab Bar (Style first shown, like draw.io's Format panel) -->
+              <div class="property-tabs">
+                <button class="prop-tab" data-tab="text">Text</button>
+                <button class="prop-tab active" data-tab="style">Style</button>
+                <button class="prop-tab" data-tab="arrange">Arrange</button>
               </div>
 
               <!-- Tab Content -->
               <div style="flex: 1; overflow-y: auto; padding: 8px;">
                 <!-- TEXT TAB -->
-                <div class="prop-tab-content" data-tab="text" style="display: block;">
+                <div class="prop-tab-content" data-tab="text" style="display: none;">
                   <!-- Text Editing Hint -->
-                  <div style="margin-bottom: 16px; padding: 8px; background: #f0f7ff; border-left: 3px solid #2196F3; border-radius: 3px;">
-                    <p style="margin: 0; font-size: 12px; color: #1565c0; font-weight: 600;">📝 Double-click shape to edit text</p>
-                    <p style="margin: 4px 0 0 0; font-size: 11px; color: #666;">Edit text directly on the canvas</p>
+                  <div class="rd-tip">
+                    <p class="rd-tip-title">Double-click shape to edit text</p>
+                    <p style="margin: 4px 0 0 0; font-size: 11px; color: var(--rd-text-muted);">Edit text directly on the canvas</p>
                   </div>
 
                   <!-- Font Section -->
-                  <div style="margin-bottom: 16px; border-top: 1px solid #e0e0e0; padding-top: 12px;">
-                    <label style="display: block; margin-bottom: 4px; font-weight: 600; color: #333; font-size: 13px;">Font</label>
-                    <select id="prop-fontFamily" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px; box-sizing: border-box; margin-bottom: 8px;">
+                  <div style="margin-bottom: 16px; border-top: 1px solid var(--rd-border); padding-top: 12px;">
+                    <label style="display: block; margin-bottom: 4px; font-weight: 600; color: var(--rd-text); font-size: 13px;">Font</label>
+                    <select class="rd-input" id="prop-fontFamily" style="width: 100%; padding: 6px; font-size: 12px; box-sizing: border-box; margin-bottom: 8px;">
                       <option value="Helvetica">Helvetica</option>
                       <option value="Arial">Arial</option>
                       <option value="Verdana">Verdana</option>
@@ -300,18 +467,18 @@
 
                     <!-- Text Style Buttons -->
                     <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-bottom: 8px;">
-                      <button class="text-bold" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; font-weight: bold; font-size: 14px;">B</button>
-                      <button class="text-italic" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; font-style: italic; font-size: 14px;">I</button>
-                      <button class="text-underline" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; text-decoration: underline; font-size: 14px;">U</button>
-                      <input type="color" id="prop-fontColorBtn" style="width: 100%; height: 32px; border: 1px solid #ccc; border-radius: 3px; cursor: pointer;" />
-                      <input type="number" id="prop-fontSize" value="12" min="8" max="72" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px; box-sizing: border-box;" />
+                      <button class="text-bold rd-btn" style="padding: 6px; font-weight: bold; font-size: 14px;">B</button>
+                      <button class="text-italic rd-btn" style="padding: 6px; font-style: italic; font-size: 14px;">I</button>
+                      <button class="text-underline rd-btn" style="padding: 6px; text-decoration: underline; font-size: 14px;">U</button>
+                      <input class="rd-input" type="color" id="prop-fontColorBtn" style="width: 100%; height: 32px; cursor: pointer;" />
+                      <input class="rd-input" type="number" id="prop-fontSize" value="12" min="8" max="72" style="padding: 6px; font-size: 12px; box-sizing: border-box;" />
                     </div>
 
                     <!-- Font Weight & Style -->
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px;">
                       <div>
-                        <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Weight</label>
-                        <select id="prop-fontWeight" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;">
+                        <label class="rd-field-label">Weight</label>
+                        <select class="rd-input" id="prop-fontWeight" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;">
                           <option value="normal">Normal</option>
                           <option value="bold">Bold</option>
                           <option value="lighter">Lighter</option>
@@ -325,8 +492,8 @@
                         </select>
                       </div>
                       <div>
-                        <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Style</label>
-                        <select id="prop-fontStyle" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;">
+                        <label class="rd-field-label">Style</label>
+                        <select class="rd-input" id="prop-fontStyle" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;">
                           <option value="normal">Normal</option>
                           <option value="italic">Italic</option>
                           <option value="oblique">Oblique</option>
@@ -336,8 +503,8 @@
 
                     <!-- Text Decoration -->
                     <div style="margin-top: 8px;">
-                      <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Decoration</label>
-                      <select id="prop-textDecoration" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;">
+                      <label class="rd-field-label">Decoration</label>
+                      <select class="rd-input" id="prop-textDecoration" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;">
                         <option value="none">None</option>
                         <option value="underline">Underline</option>
                         <option value="overline">Overline</option>
@@ -347,8 +514,8 @@
 
                     <!-- Text Overflow -->
                     <div style="margin-top: 8px;">
-                      <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Overflow</label>
-                      <select id="prop-textOverflow" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;">
+                      <label class="rd-field-label">Overflow</label>
+                      <select class="rd-input" id="prop-textOverflow" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;">
                         <option value="visible">Visible</option>
                         <option value="hidden">Hidden</option>
                         <option value="ellipsis">Ellipsis</option>
@@ -358,16 +525,16 @@
                     <!-- Text Alignment -->
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px;">
                       <div>
-                        <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">H Align</label>
-                        <select id="prop-textAlign" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;">
+                        <label class="rd-field-label">H Align</label>
+                        <select class="rd-input" id="prop-textAlign" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;">
                           <option value="left">Left</option>
                           <option value="center">Center</option>
                           <option value="right">Right</option>
                         </select>
                       </div>
                       <div>
-                        <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">V Align</label>
-                        <select id="prop-verticalAlign" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;">
+                        <label class="rd-field-label">V Align</label>
+                        <select class="rd-input" id="prop-verticalAlign" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;">
                           <option value="top">Top</option>
                           <option value="middle">Middle</option>
                           <option value="bottom">Bottom</option>
@@ -377,27 +544,27 @@
 
                     <!-- Alignment Buttons -->
                     <div style="display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px;">
-                      <button class="align-left" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer;">⬅</button>
-                      <button class="align-center" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer;">⬅➡</button>
-                      <button class="align-right" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer;">➡</button>
-                      <button class="valign-top" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer;">⬆</button>
-                      <button class="valign-middle" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer;">⬆⬇</button>
-                      <button class="valign-bottom" style="padding: 6px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer;">⬇</button>
+                      <button type="button" class="align-left rd-btn" style="padding: 6px;" title="Align text left" data-rd-icon="textLeft"></button>
+                      <button type="button" class="align-center rd-btn" style="padding: 6px;" title="Center text" data-rd-icon="textCenter"></button>
+                      <button type="button" class="align-right rd-btn" style="padding: 6px;" title="Align text right" data-rd-icon="textRight"></button>
+                      <button type="button" class="valign-top rd-btn" style="padding: 6px;" title="Text at top" data-rd-icon="valignTop"></button>
+                      <button type="button" class="valign-middle rd-btn" style="padding: 6px;" title="Text in the middle" data-rd-icon="valignMiddle"></button>
+                      <button type="button" class="valign-bottom rd-btn" style="padding: 6px;" title="Text at bottom" data-rd-icon="valignBottom"></button>
                     </div>
 
                     <!-- Position & Direction -->
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px;">
                       <div>
-                        <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Position</label>
-                        <select id="prop-position" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;">
+                        <label class="rd-field-label">Position</label>
+                        <select class="rd-input" id="prop-position" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;">
                           <option value="top">Top</option>
                           <option value="center" selected>Center</option>
                           <option value="bottom">Bottom</option>
                         </select>
                       </div>
                       <div>
-                        <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Writing Direction</label>
-                        <select id="prop-writingDirection" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;">
+                        <label class="rd-field-label">Writing Direction</label>
+                        <select class="rd-input" id="prop-writingDirection" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;">
                           <option value="automatic" selected>Automatic</option>
                           <option value="ltr">LTR</option>
                           <option value="rtl">RTL</option>
@@ -411,50 +578,50 @@
                     <div style="margin-bottom: 8px;">
                       <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
                         <input type="checkbox" id="prop-useFontColor" style="cursor: pointer;" />
-                        <span style="font-weight: 600; color: #333;">Font Color</span>
+                        <span class="rd-strong">Font Color</span>
                       </label>
                     </div>
                     <div style="margin-bottom: 8px;">
                       <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
                         <input type="checkbox" id="prop-useBackgroundColor" style="cursor: pointer;" />
-                        <span style="font-weight: 600; color: #333;">Background Color</span>
+                        <span class="rd-strong">Background Color</span>
                       </label>
                     </div>
                     <div style="margin-bottom: 8px;">
                       <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
                         <input type="checkbox" id="prop-useBorderColor" style="cursor: pointer;" />
-                        <span style="font-weight: 600; color: #333;">Border Color</span>
+                        <span class="rd-strong">Border Color</span>
                       </label>
                     </div>
                     <div>
                       <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
                         <input type="checkbox" id="prop-useShadow" style="cursor: pointer;" />
-                        <span style="font-weight: 600; color: #333;">Shadow</span>
+                        <span class="rd-strong">Shadow</span>
                       </label>
                     </div>
                   </div>
                 </div>
 
                 <!-- STYLE TAB -->
-                <div class="prop-tab-content" data-tab="style" style="display: none;">
+                <div class="prop-tab-content" data-tab="style" style="display: block;">
                   <!-- Fill Section -->
-                  <div style="margin-bottom: 16px; border: 1px solid #e0e0e0; border-radius: 3px; overflow: hidden;">
-                    <div class="collapsible-header" data-section="style-fill" style="padding: 8px; background: #f9f9f9; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
-                      <span style="display: inline-block; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid #333;"></span>
+                  <div class="rd-section">
+                    <div class="collapsible-header" data-section="style-fill">
+                      <span class="rd-caret"></span>
                       Fill
                     </div>
                     <div class="collapsible-content" data-section="style-fill" style="padding: 8px;">
                       <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; margin-bottom: 8px;">
                         <input type="checkbox" id="prop-useFill" checked style="cursor: pointer;" />
-                        <span style="font-weight: 600; color: #333;">Fill</span>
+                        <span class="rd-strong">Fill</span>
                       </label>
                       <div style="display: flex; gap: 6px; margin-bottom: 8px;">
-                        <input type="color" id="prop-fillColor" value="#ffffff" style="width: 50px; height: 36px; cursor: pointer; border: 1px solid #ccc; border-radius: 3px;" />
-                        <input type="text" id="prop-fillColorText" value="#ffffff" style="flex: 1; padding: 6px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px; box-sizing: border-box;" />
+                        <input class="rd-input" type="color" id="prop-fillColor" value="#ffffff" style="width: 50px; height: 36px; cursor: pointer;" />
+                        <input class="rd-input" type="text" id="prop-fillColorText" value="#ffffff" style="flex: 1; padding: 6px; font-size: 12px; box-sizing: border-box;" />
                       </div>
                       <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                        <span style="font-weight: 600; color: #333; font-size: 12px;">Type:</span>
-                        <select id="prop-fillType" style="flex: 1; padding: 4px 8px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
+                        <span style="font-weight: 600; color: var(--rd-text); font-size: 12px;">Type:</span>
+                        <select class="rd-input" id="prop-fillType" style="flex: 1; padding: 4px 8px; font-size: 11px;">
                           <option value="solid">Solid</option>
                           <option value="linear">Linear Gradient</option>
                           <option value="radial">Radial Gradient</option>
@@ -462,19 +629,19 @@
                       </label>
 
                       <!-- Gradient Controls -->
-                      <div id="gradient-controls" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid #e0e0e0; display: none;">
+                      <div id="gradient-controls" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rd-border); display: none;">
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px;">
                           <div>
-                            <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Gradient Color 1</label>
-                            <input type="color" id="prop-gradientColor1" value="#1976d2" style="width: 100%; height: 32px; border: 1px solid #ccc; border-radius: 3px; cursor: pointer;" />
+                            <label class="rd-field-label">Gradient Color 1</label>
+                            <input class="rd-input" type="color" id="prop-gradientColor1" value="#1976d2" style="width: 100%; height: 32px; cursor: pointer;" />
                           </div>
                           <div>
-                            <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Gradient Color 2</label>
-                            <input type="color" id="prop-gradientColor2" value="#64b5f6" style="width: 100%; height: 32px; border: 1px solid #ccc; border-radius: 3px; cursor: pointer;" />
+                            <label class="rd-field-label">Gradient Color 2</label>
+                            <input class="rd-input" type="color" id="prop-gradientColor2" value="#64b5f6" style="width: 100%; height: 32px; cursor: pointer;" />
                           </div>
                         </div>
                         <div>
-                          <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Gradient Opacity</label>
+                          <label class="rd-field-label">Gradient Opacity</label>
                           <div style="display: flex; align-items: center; gap: 6px;">
                             <input type="range" id="prop-gradientOpacity" value="100" min="0" max="100" style="flex: 1; cursor: pointer;" />
                             <span id="prop-gradientOpacity-value" style="min-width: 35px; text-align: right; font-size: 11px;">100%</span>
@@ -483,9 +650,9 @@
                       </div>
 
                       <!-- Background Pattern -->
-                      <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid #e0e0e0;">
-                        <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Pattern</label>
-                        <select id="prop-fillPattern" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
+                      <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rd-border);">
+                        <label class="rd-field-label">Pattern</label>
+                        <select class="rd-input" id="prop-fillPattern" style="width: 100%; padding: 4px; font-size: 11px;">
                           <option value="none">None (Solid)</option>
                           <option value="horizontal">Horizontal Stripes</option>
                           <option value="vertical">Vertical Stripes</option>
@@ -498,32 +665,32 @@
                   </div>
 
                   <!-- Line Section -->
-                  <div style="margin-bottom: 16px; border: 1px solid #e0e0e0; border-radius: 3px; overflow: hidden;">
-                    <div class="collapsible-header" data-section="style-line" style="padding: 8px; background: #f9f9f9; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
-                      <span style="display: inline-block; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid #333;"></span>
+                  <div class="rd-section">
+                    <div class="collapsible-header" data-section="style-line">
+                      <span class="rd-caret"></span>
                       Line
                     </div>
                     <div class="collapsible-content" data-section="style-line" style="padding: 8px;">
                       <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; margin-bottom: 8px;">
                         <input type="checkbox" id="prop-useLine" checked style="cursor: pointer;" />
-                        <span style="font-weight: 600; color: #333;">Line</span>
+                        <span class="rd-strong">Line</span>
                       </label>
                       <div style="display: flex; gap: 6px; margin-bottom: 8px;">
-                        <input type="color" id="prop-strokeColor" value="#000000" title="Line color" style="width: 50px; height: 36px; cursor: pointer; border: 1px solid #ccc; border-radius: 3px;" />
-                        <input type="text" id="prop-strokeColorText" value="#000000" title="Line color" style="flex: 1; padding: 6px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px; box-sizing: border-box;" />
+                        <input class="rd-input" type="color" id="prop-strokeColor" value="#000000" title="Line color" style="width: 50px; height: 36px; cursor: pointer;" />
+                        <input class="rd-input" type="text" id="prop-strokeColorText" value="#000000" title="Line color" style="flex: 1; padding: 6px; font-size: 12px; box-sizing: border-box;" />
                       </div>
                       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px;">
                         <div>
-                          <label style="display: block; margin-bottom: 3px; font-size: 11px; color: #666;">Style</label>
-                          <select id="prop-lineStyle" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
+                          <label style="display: block; margin-bottom: 3px; font-size: 11px; color: var(--rd-text-muted);">Style</label>
+                          <select class="rd-input" id="prop-lineStyle" style="width: 100%; padding: 4px; font-size: 11px;">
                             <option value="solid">Solid</option>
                             <option value="dashed">Dashed</option>
                             <option value="dotted">Dotted</option>
                           </select>
                         </div>
                         <div>
-                          <label style="display: block; margin-bottom: 3px; font-size: 11px; color: #666;">Dash Pattern</label>
-                          <select id="prop-dashPattern" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px;">
+                          <label style="display: block; margin-bottom: 3px; font-size: 11px; color: var(--rd-text-muted);">Dash Pattern</label>
+                          <select class="rd-input" id="prop-dashPattern" style="width: 100%; padding: 4px; font-size: 11px;">
                             <option value="none">None</option>
                             <option value="3 3">Dashed</option>
                             <option value="1 2">Dotted</option>
@@ -533,11 +700,11 @@
                           </select>
                         </div>
                         <div>
-                          <label style="display: block; margin-bottom: 3px; font-size: 11px; color: #666;">Width</label>
-                          <input type="number" id="prop-strokeWidth" value="1" min="0.5" max="10" step="0.5" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;" />
+                          <label style="display: block; margin-bottom: 3px; font-size: 11px; color: var(--rd-text-muted);">Width</label>
+                          <input class="rd-input" type="number" id="prop-strokeWidth" value="1" min="0.5" max="10" step="0.5" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;" />
                         </div>
                         <div>
-                          <label style="display: block; margin-bottom: 3px; font-size: 11px; color: #666;">Opacity</label>
+                          <label style="display: block; margin-bottom: 3px; font-size: 11px; color: var(--rd-text-muted);">Opacity</label>
                           <div style="display: flex; align-items: center; gap: 6px;">
                             <input type="range" id="prop-strokeOpacity" value="100" min="0" max="100" style="flex: 1; cursor: pointer;" />
                             <span id="prop-strokeOpacity-value" style="min-width: 30px; text-align: right; font-size: 11px;">100%</span>
@@ -549,7 +716,7 @@
 
                   <!-- Opacity -->
                   <div style="margin-bottom: 16px;">
-                    <label style="font-weight: 600; color: #333;">Opacity</label>
+                    <label class="rd-strong">Opacity</label>
                     <div style="display: flex; align-items: center; gap: 8px;">
                       <input type="range" id="prop-opacity" value="100" min="0" max="100" style="flex: 1; cursor: pointer;" />
                       <span id="prop-opacity-value" style="min-width: 40px; text-align: right;">100%</span>
@@ -558,8 +725,8 @@
 
                   <!-- Blend Mode -->
                   <div style="margin-bottom: 16px;">
-                    <label style="display: block; margin-bottom: 6px; font-weight: 600; font-size: 11px; color: #666;">Blend Mode</label>
-                    <select id="prop-blendMode" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;">
+                    <label style="display: block; margin-bottom: 6px; font-weight: 600; font-size: 11px; color: var(--rd-text-muted);">Blend Mode</label>
+                    <select class="rd-input" id="prop-blendMode" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;">
                       <option value="normal">Normal</option>
                       <option value="multiply">Multiply</option>
                       <option value="screen">Screen</option>
@@ -574,9 +741,9 @@
                   </div>
 
                   <!-- Effects -->
-                  <div style="margin-bottom: 16px; border: 1px solid #e0e0e0; border-radius: 3px; overflow: hidden;">
-                    <div class="collapsible-header" data-section="style-effects" style="padding: 8px; background: #f9f9f9; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
-                      <span style="display: inline-block; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid #333;"></span>
+                  <div class="rd-section">
+                    <div class="collapsible-header" data-section="style-effects">
+                      <span class="rd-caret"></span>
                       Effects
                     </div>
                     <div class="collapsible-content" data-section="style-effects" style="padding: 8px;">
@@ -591,8 +758,8 @@
                         </label>
                       </div>
                       <div style="margin-top: 6px;">
-                        <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Corner Radius</label>
-                        <input type="number" id="prop-cornerRadius" value="0" min="0" max="50" step="1" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;" />
+                        <label class="rd-field-label">Corner Radius</label>
+                        <input class="rd-input" type="number" id="prop-cornerRadius" value="0" min="0" max="50" step="1" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;" />
                       </div>
                       <div style="margin-top: 6px;">
                         <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
@@ -601,25 +768,25 @@
                         </label>
 
                         <!-- Shadow Details -->
-                        <div id="shadow-details" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid #e0e0e0; display: none;">
+                        <div id="shadow-details" style="margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rd-border); display: none;">
                           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px;">
                             <div>
-                              <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Color</label>
-                              <input type="color" id="prop-shadowColor" value="#000000" style="width: 100%; height: 32px; border: 1px solid #ccc; border-radius: 3px; cursor: pointer;" />
+                              <label class="rd-field-label">Color</label>
+                              <input class="rd-input" type="color" id="prop-shadowColor" value="#000000" style="width: 100%; height: 32px; cursor: pointer;" />
                             </div>
                             <div>
-                              <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Blur Radius</label>
-                              <input type="number" id="prop-shadowBlur" value="3" min="0" max="20" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;" />
+                              <label class="rd-field-label">Blur Radius</label>
+                              <input class="rd-input" type="number" id="prop-shadowBlur" value="3" min="0" max="20" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;" />
                             </div>
                           </div>
                           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
                             <div>
-                              <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Offset X</label>
-                              <input type="number" id="prop-shadowOffsetX" value="2" min="-20" max="20" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;" />
+                              <label class="rd-field-label">Offset X</label>
+                              <input class="rd-input" type="number" id="prop-shadowOffsetX" value="2" min="-20" max="20" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;" />
                             </div>
                             <div>
-                              <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Offset Y</label>
-                              <input type="number" id="prop-shadowOffsetY" value="2" min="-20" max="20" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;" />
+                              <label class="rd-field-label">Offset Y</label>
+                              <input class="rd-input" type="number" id="prop-shadowOffsetY" value="2" min="-20" max="20" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;" />
                             </div>
                           </div>
                         </div>
@@ -633,32 +800,32 @@
                   <!-- Z-Order Controls -->
                   <div style="margin-bottom: 16px;">
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
-                      <button id="btn-toFront" style="padding: 8px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; font-size: 12px; font-weight: 500;">To Front</button>
-                      <button id="btn-toBack" style="padding: 8px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; font-size: 12px; font-weight: 500;">To Back</button>
+                      <button class="rd-btn" id="btn-toFront" data-command="toFront" style="padding: 8px; font-size: 12px; font-weight: 500;">To Front</button>
+                      <button class="rd-btn" id="btn-toBack" data-command="toBack" style="padding: 8px; font-size: 12px; font-weight: 500;">To Back</button>
                     </div>
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px;">
-                      <button id="btn-bringForward" style="padding: 8px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; font-size: 12px; font-weight: 500;">Bring Forward</button>
-                      <button id="btn-sendBackward" style="padding: 8px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; font-size: 12px; font-weight: 500;">Send Backward</button>
+                      <button class="rd-btn" id="btn-bringForward" data-command="bringForward" style="padding: 8px; font-size: 12px; font-weight: 500;">Bring Forward</button>
+                      <button class="rd-btn" id="btn-sendBackward" data-command="sendBackward" style="padding: 8px; font-size: 12px; font-weight: 500;">Send Backward</button>
                     </div>
                   </div>
 
                   <!-- Size / Position Section -->
-                  <div style="margin-bottom: 16px; border: 1px solid #e0e0e0; border-radius: 3px; overflow: hidden;">
-                    <div class="collapsible-header" data-section="size-position" style="padding: 8px; background: #f9f9f9; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
-                      <span style="display: inline-block; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid #333;"></span>
+                  <div class="rd-section">
+                    <div class="collapsible-header" data-section="size-position">
+                      <span class="rd-caret"></span>
                       Size / Position
                     </div>
                     <div class="collapsible-content" data-section="size-position" style="padding: 8px;">
                       <div style="margin-bottom: 8px;">
-                        <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Size</label>
+                        <label class="rd-field-label">Size</label>
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
                           <div>
-                            <input type="number" id="prop-w" value="80" min="1" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;" />
-                            <div style="font-size: 10px; color: #999; text-align: center; margin-top: 2px;">Width</div>
+                            <input class="rd-input" type="number" id="prop-w" value="80" min="1" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;" />
+                            <div class="rd-field-caption">Width</div>
                           </div>
                           <div>
-                            <input type="number" id="prop-h" value="60" min="1" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;" />
-                            <div style="font-size: 10px; color: #999; text-align: center; margin-top: 2px;">Height</div>
+                            <input class="rd-input" type="number" id="prop-h" value="60" min="1" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;" />
+                            <div class="rd-field-caption">Height</div>
                           </div>
                         </div>
                       </div>
@@ -670,7 +837,7 @@
                       </div>
 
                       <!-- Lock Shape -->
-                      <div style="margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid #e0e0e0;">
+                      <div style="margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--rd-border);">
                         <label style="display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 11px;">
                           <input type="checkbox" id="prop-lockShape" style="cursor: pointer;" />
                           <span>Lock Shape</span>
@@ -678,39 +845,39 @@
                       </div>
 
                       <!-- Min/Max Dimensions -->
-                      <div style="margin-bottom: 8px; padding-top: 8px; border-top: 1px solid #e0e0e0;">
-                        <label style="display: block; margin-bottom: 6px; font-weight: 600; font-size: 11px; color: #666;">Min/Max Size</label>
+                      <div style="margin-bottom: 8px; padding-top: 8px; border-top: 1px solid var(--rd-border);">
+                        <label style="display: block; margin-bottom: 6px; font-weight: 600; font-size: 11px; color: var(--rd-text-muted);">Min/Max Size</label>
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px;">
                           <div>
-                            <input type="number" id="prop-minWidth" value="0" min="0" max="9999" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;" />
-                            <div style="font-size: 10px; color: #999; text-align: center; margin-top: 2px;">Min Width</div>
+                            <input class="rd-input" type="number" id="prop-minWidth" value="0" min="0" max="9999" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;" />
+                            <div class="rd-field-caption">Min Width</div>
                           </div>
                           <div>
-                            <input type="number" id="prop-maxWidth" value="9999" min="0" max="99999" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;" />
-                            <div style="font-size: 10px; color: #999; text-align: center; margin-top: 2px;">Max Width</div>
+                            <input class="rd-input" type="number" id="prop-maxWidth" value="9999" min="0" max="99999" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;" />
+                            <div class="rd-field-caption">Max Width</div>
                           </div>
                         </div>
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
                           <div>
-                            <input type="number" id="prop-minHeight" value="0" min="0" max="9999" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;" />
-                            <div style="font-size: 10px; color: #999; text-align: center; margin-top: 2px;">Min Height</div>
+                            <input class="rd-input" type="number" id="prop-minHeight" value="0" min="0" max="9999" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;" />
+                            <div class="rd-field-caption">Min Height</div>
                           </div>
                           <div>
-                            <input type="number" id="prop-maxHeight" value="9999" min="0" max="99999" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;" />
-                            <div style="font-size: 10px; color: #999; text-align: center; margin-top: 2px;">Max Height</div>
+                            <input class="rd-input" type="number" id="prop-maxHeight" value="9999" min="0" max="99999" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;" />
+                            <div class="rd-field-caption">Max Height</div>
                           </div>
                         </div>
                       </div>
                       <div>
-                        <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Position</label>
+                        <label class="rd-field-label">Position</label>
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
                           <div>
-                            <input type="number" id="prop-x" value="0" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;" />
-                            <div style="font-size: 10px; color: #999; text-align: center; margin-top: 2px;">Left</div>
+                            <input class="rd-input" type="number" id="prop-x" value="0" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;" />
+                            <div class="rd-field-caption">Left</div>
                           </div>
                           <div>
-                            <input type="number" id="prop-y" value="0" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;" />
-                            <div style="font-size: 10px; color: #999; text-align: center; margin-top: 2px;">Top</div>
+                            <input class="rd-input" type="number" id="prop-y" value="0" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;" />
+                            <div class="rd-field-caption">Top</div>
                           </div>
                         </div>
                       </div>
@@ -718,43 +885,43 @@
                   </div>
 
                   <!-- Rotation Section -->
-                  <div style="margin-bottom: 16px; border: 1px solid #e0e0e0; border-radius: 3px; overflow: hidden;">
-                    <div class="collapsible-header" data-section="rotation" style="padding: 8px; background: #f9f9f9; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
-                      <span style="display: inline-block; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid #333;"></span>
+                  <div class="rd-section">
+                    <div class="collapsible-header" data-section="rotation">
+                      <span class="rd-caret"></span>
                       Rotation
                     </div>
                     <div class="collapsible-content" data-section="rotation" style="padding: 8px;">
                       <div style="margin-bottom: 8px;">
-                        <label style="display: block; margin-bottom: 3px; font-weight: 600; font-size: 11px; color: #666;">Angle</label>
-                        <input type="number" id="prop-rotation" value="0" min="0" max="360" style="width: 100%; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-size: 11px; box-sizing: border-box;" />
+                        <label class="rd-field-label">Angle</label>
+                        <input class="rd-input" type="number" id="prop-rotation" value="0" min="0" max="360" style="width: 100%; padding: 4px; font-size: 11px; box-sizing: border-box;" />
                       </div>
-                      <button id="btn-rotate90" style="width: 100%; padding: 6px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; font-size: 11px; font-weight: 500;">Rotate Shape Only by 90°</button>
+                      <button class="rd-btn" id="btn-rotate90" data-command="rotate90" style="width: 100%; padding: 6px; font-size: 11px; font-weight: 500;">Rotate Shape Only by 90°</button>
                     </div>
                   </div>
 
                   <!-- Flip Section -->
-                  <div style="margin-bottom: 16px; border: 1px solid #e0e0e0; border-radius: 3px; overflow: hidden;">
-                    <div class="collapsible-header" data-section="flip" style="padding: 8px; background: #f9f9f9; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px;">
-                      <span style="display: inline-block; width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid #333;"></span>
+                  <div class="rd-section">
+                    <div class="collapsible-header" data-section="flip">
+                      <span class="rd-caret"></span>
                       Flip
                     </div>
                     <div class="collapsible-content" data-section="flip" style="padding: 8px;">
                       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
-                        <button id="btn-flipHorizontal" style="padding: 8px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; font-size: 12px; font-weight: 500;">Horizontal</button>
-                        <button id="btn-flipVertical" style="padding: 8px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; font-size: 12px; font-weight: 500;">Vertical</button>
+                        <button class="rd-btn" id="btn-flipHorizontal" data-command="flipHorizontal" style="padding: 8px; font-size: 12px; font-weight: 500;">Horizontal</button>
+                        <button class="rd-btn" id="btn-flipVertical" data-command="flipVertical" style="padding: 8px; font-size: 12px; font-weight: 500;">Vertical</button>
                       </div>
                     </div>
                   </div>
 
                   <!-- Misc Buttons -->
                   <div style="margin-bottom: 0;">
-                    <button id="btn-snap-to-grid" style="width: 100%; padding: 8px; margin-bottom: 6px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; font-size: 12px; font-weight: 500;">Snap to Grid</button>
+                    <button class="rd-btn" id="btn-snap-to-grid" data-command="snapToGrid" style="width: 100%; padding: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 500;">Snap to Grid</button>
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px;">
-                      <button id="btn-group" style="padding: 8px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; font-size: 12px; font-weight: 500;">Group</button>
-                      <button id="btn-ungroup" style="padding: 8px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; font-size: 12px; font-weight: 500;">Ungroup</button>
+                      <button class="rd-btn" id="btn-group" data-command="group" style="padding: 8px; font-size: 12px; font-weight: 500;">Group</button>
+                      <button class="rd-btn" id="btn-ungroup" data-command="ungroup" style="padding: 8px; font-size: 12px; font-weight: 500;">Ungroup</button>
                     </div>
-                    <button id="btn-copySize" style="width: 100%; padding: 8px; margin-bottom: 6px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; font-size: 12px; font-weight: 500;">Copy Size</button>
-                    <button id="btn-lock" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 3px; background: #f5f5f5; cursor: pointer; font-size: 12px; font-weight: 500;">Lock</button>
+                    <button class="rd-btn" id="btn-copySize" data-command="matchSize" style="width: 100%; padding: 8px; margin-bottom: 6px; font-size: 12px; font-weight: 500;">Copy Size</button>
+                    <button class="rd-btn" id="btn-lock" data-command="toggleLock" style="width: 100%; padding: 8px; font-size: 12px; font-weight: 500;">Lock</button>
                   </div>
                 </div>
               </div>
@@ -776,7 +943,7 @@
           </div>
           <div class="status-item">
             <span class="status-label">Version:</span>
-            <span class="status-value" id="status-version">0.6.0</span>
+            <span class="status-value" id="status-version">-</span>
           </div>
           <div class="status-item">
             <span class="status-label">Build:</span>
@@ -799,37 +966,31 @@
     </div>
 
     <!-- Context Menu -->
-    <div id="context-menu" class="context-menu" style="display: none; position: fixed; background: #ffffff; border: 1px solid #ddd; border-radius: 4px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); z-index: 10000; min-width: 200px;">
-      <div class="context-menu-item" data-action="delete" style="padding: 8px 12px; cursor: pointer; color: #d32f2f; font-weight: 600; border-bottom: 1px solid #e0e0e0;">Delete</div>
-      <div class="context-menu-item" data-action="cut" style="padding: 8px 12px; cursor: pointer;">Cut</div>
-      <div class="context-menu-item" data-action="copy" style="padding: 8px 12px; cursor: pointer;">Copy</div>
-      <div class="context-menu-item" data-action="paste" style="padding: 8px 12px; cursor: pointer;">Paste</div>
-      <div class="context-menu-item" data-action="duplicate" style="padding: 8px 12px; cursor: pointer;">Duplicate</div>
-      <div class="context-menu-item" data-action="saveAsTemplate" style="padding: 8px 12px; cursor: pointer;">Save as Template…</div>
-      <div style="height: 1px; background: #e0e0e0; margin: 4px 0;"></div>
-      <div class="context-menu-item" data-action="lock" style="padding: 8px 12px; cursor: pointer;">Lock/Unlock</div>
-      <div class="context-menu-item" data-action="setDefaultStyle" style="padding: 8px 12px; cursor: pointer;">Set as Default Style</div>
-      <div style="height: 1px; background: #e0e0e0; margin: 4px 0;"></div>
-      <div class="context-menu-item" data-action="toFront" style="padding: 8px 12px; cursor: pointer;">To Front</div>
-      <div class="context-menu-item" data-action="toBack" style="padding: 8px 12px; cursor: pointer;">To Back</div>
-      <div class="context-menu-item" data-action="bringForward" style="padding: 8px 12px; cursor: pointer;">Bring Forward</div>
-      <div class="context-menu-item" data-action="sendBackward" style="padding: 8px 12px; cursor: pointer;">Send Backward</div>
-      <div style="height: 1px; background: #e0e0e0; margin: 4px 0;"></div>
-      <div class="context-menu-item" data-action="group" style="padding: 8px 12px; cursor: pointer;">Group</div>
-      <div class="context-menu-item" data-action="ungroup" style="padding: 8px 12px; cursor: pointer;">Ungroup</div>
-      <div style="height: 1px; background: #e0e0e0; margin: 4px 0;"></div>
-      <div class="context-menu-item" data-action="editStyle" style="padding: 8px 12px; cursor: pointer;">Edit Style...</div>
-      <div class="context-menu-item" data-action="editData" style="padding: 8px 12px; cursor: pointer;">Edit Data...</div>
+    <div id="context-menu" class="context-menu" role="menu" aria-label="Context menu" style="display: none;">
+      <div class="context-menu-item" data-action="cut">Cut</div>
+      <div class="context-menu-item" data-action="copy">Copy</div>
+      <div class="context-menu-item" data-action="paste">Paste</div>
+      <div class="context-menu-item" data-action="duplicate">Duplicate</div>
+      <div class="context-menu-item" data-action="saveAsTemplate">Save as Template…</div>
+      <div class="rd-sep"></div>
+      <div class="context-menu-item" data-action="lock">Lock/Unlock</div>
+      <div class="context-menu-item" data-action="setDefaultStyle">Set as Default Style</div>
+      <div class="rd-sep"></div>
+      <div class="context-menu-item" data-action="toFront">To Front</div>
+      <div class="context-menu-item" data-action="toBack">To Back</div>
+      <div class="context-menu-item" data-action="bringForward">Bring Forward</div>
+      <div class="context-menu-item" data-action="sendBackward">Send Backward</div>
+      <div class="rd-sep"></div>
+      <div class="context-menu-item" data-action="group">Group</div>
+      <div class="context-menu-item" data-action="ungroup">Ungroup</div>
+      <div class="rd-sep"></div>
+      <div class="context-menu-item" data-action="editStyle">Edit Style...</div>
+      <div class="context-menu-item" data-action="editData">Edit Data...</div>
+      <div class="context-menu-item" data-action="etcsData">ETCS Data...</div>
+      <!-- Delete stays last (context-menu.ts moves it after the draw.io table/lane items) -->
+      <div class="rd-sep" data-sep="delete"></div>
+      <div class="context-menu-item context-menu-item-danger" data-action="delete">Delete</div>
     </div>
-
-    <style>
-      .context-menu-item:hover {
-        background: #f5f5f5;
-      }
-      .context-menu-item:active {
-        background: #e0e0e0;
-      }
-    </style>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

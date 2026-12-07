@@ -8,25 +8,17 @@
  */
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { autosavedXml } from './autosave-cache';
+import { openLeftTab } from './menu-helpers';
 
 function cachedXml(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    try {
-      const cache = JSON.parse(localStorage.getItem('railway-drawer-cache') ?? 'null') as {
-        data?: { tabs?: Array<{ graphXml?: string }> };
-      } | null;
-      return (cache?.data?.tabs ?? []).map((t) => t.graphXml ?? '').join('\n');
-    } catch {
-      return '';
-    }
-  });
+  return autosavedXml(page);
 }
 
 async function freshApp(page: Page): Promise<void> {
   await page.goto('/');
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await expect(page.locator('body')).toHaveAttribute('data-editor', 'legacy');
   await expect(page.locator('#tabs-container .tab-button.active')).toHaveCount(1);
 }
 
@@ -45,11 +37,11 @@ test.describe('share', () => {
 
     // Tab 1: a hexagon; tab 2: an ERTMS template opened as a new diagram
     await page.locator('#drawio-palette-container section[data-palette-id="general"] .rd-dp-item[title="Hexagon"]').click();
-    await page.locator('.left-panel-tab-btn', { hasText: 'Templates' }).click();
+    await openLeftTab(page, 'templates');
     await page.locator('#templates-panel [data-section="builtin"] .rd-tpl-tile').nth(1).click();
     await page.locator('.rd-tpl-popover [data-action="open"]').click();
     await expect(page.locator('#tabs-container .tab-button')).toHaveCount(2);
-    await expect(page.locator('#tabs-container .tab-button.active')).toContainText('ERTMS scenario 2');
+    await expect(page.locator('#tabs-container .tab-button.active')).toContainText('MA length and speed');
 
     // Share dialog from the top bar
     await page.locator('#share-btn').click();
@@ -57,7 +49,7 @@ test.describe('share', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog).toHaveAttribute('role', 'dialog');
     await expect(dialog.locator('[data-testid="share-provider-sharepoint-status"]')).toHaveText('Not configured');
-    await expect(dialog.locator('[data-testid="share-provider-sharepoint"] a')).toHaveText('How to enable');
+    await expect(dialog.locator('[data-testid="share-provider-sharepoint-howto"] summary')).toHaveText('How to enable');
     const linkInput = dialog.locator('[data-testid="share-link"]');
     await expect(linkInput).toHaveValue(/#R[A-Za-z0-9_-]+$/);
     await expect(dialog.locator('[data-testid="share-link-length"]')).toContainText('Link length:');
@@ -76,7 +68,7 @@ test.describe('share', () => {
     // The sender's diagram, for comparison
     await expect.poll(async () => (await cachedXml(page)).includes('shape=hexagon'), { timeout: 15_000 }).toBe(true);
 
-    // A fresh browser that remembers the draw.io editor still opens the link in the maxGraph editor
+    // A fresh browser that still remembers the removed draw.io editor mode opens the link in the editor
     const other = await browser.newContext();
     await other.addInitScript(() => {
       if (!sessionStorage.getItem('rd-e2e-init')) {
@@ -88,17 +80,18 @@ test.describe('share', () => {
     const receiverErrors: string[] = [];
     receiver.on('pageerror', (err) => receiverErrors.push(err.message));
     await receiver.goto(link);
-    await expect(receiver.locator('body')).toHaveAttribute('data-editor', 'legacy');
+    await expect(receiver.locator('#tabs-container .tab-button.active')).toHaveCount(1);
     await expect(receiver.locator('.notification', { hasText: 'Opened the shared diagram in 2 new tabs' })).toBeVisible();
     // the lone empty start tab was replaced by the two shared tabs
     await expect(receiver.locator('#tabs-container .tab-button')).toHaveCount(2);
     const names = await tabNames(receiver);
     expect(names.join('|')).toContain('Diagram 1');
-    expect(names.join('|')).toContain('ERTMS scenario 2');
+    expect(names.join('|')).toContain('MA length and speed');
     // the hash is gone (a reload does not open the diagram again)
     expect(receiver.url()).not.toContain('#R');
     await expect.poll(async () => (await cachedXml(receiver)).includes('shape=hexagon'), { timeout: 15_000 }).toBe(true);
-    expect(await receiver.evaluate(() => localStorage.getItem('railway-drawer-editor-mode'))).toBe('drawio');
+    // the remembered mode of the removed mode switch is dropped on boot
+    expect(await receiver.evaluate(() => localStorage.getItem('railway-drawer-editor-mode'))).toBeNull();
     expect(receiverErrors).toEqual([]);
     await other.close();
 
