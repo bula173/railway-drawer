@@ -52,6 +52,7 @@ test('Railway menu: route tools, data, checks and toggles; mouse and keyboard; g
     'railwayRoute:updateRoutes',
     'railwayRoute:recalcKm',
     'railwayRoute:trainRun',
+    'railwayRoute:speedProfile',
     'editData',
     'etcsData',
     'railwayChecks',

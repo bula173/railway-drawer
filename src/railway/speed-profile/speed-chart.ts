@@ -133,15 +133,20 @@ export function renderSpeedChart(a: SpeedAnalysis, opts: ChartOptions = {}): SVG
 
   // ---- markers
   const markers = s('g', { class: 'rd-sp-markers' });
-  const rows = [0, 0, 0];
+  const rowEnds = [-Infinity, -Infinity, -Infinity]; // right edge of the last label per row
   p.markers.forEach((mk) => {
     const mx = x(mk.m);
-    let row = rows.findIndex((last) => mx - last > 70);
-    if (row < 0) row = rows.indexOf(Math.min(...rows));
-    rows[row] = mx;
+    const text = mk.label.length > 28 ? `${mk.label.slice(0, 27)}…` : mk.label;
+    const tw = text.length * 6.5;
+    // near the right edge the label goes left of the line (else the SvL label is clipped)
+    const flip = mx + 3 + tw > W - 4;
+    const start = flip ? mx - 3 - tw : mx;
+    let row = rowEnds.findIndex((end) => start > end + 4);
+    if (row < 0) row = rowEnds.indexOf(Math.min(...rowEnds));
+    rowEnds[row] = flip ? mx : mx + 3 + tw;
     const g = s('g', { class: 'rd-sp-marker', 'data-kind': mk.kind, 'data-id': mk.id, 'data-m': Math.round(mk.m * 10) / 10 });
     g.append(s('line', { x1: mx, x2: mx, y1: 26 + row * 14 + 3, y2: gradBottom, class: 'rd-sp-marker-line' }));
-    g.append(s('text', { x: mx + 3, y: 32 + row * 14, class: 'rd-sp-marker-label' }, mk.label.length > 28 ? `${mk.label.slice(0, 27)}…` : mk.label));
+    g.append(s('text', { x: flip ? mx - 3 : mx + 3, y: 32 + row * 14, 'text-anchor': flip ? 'end' : 'start', class: 'rd-sp-marker-label' }, text));
     markers.append(g);
   });
   svg.append(markers);
