@@ -3,6 +3,7 @@
  * @brief Shared pieces of the AI tool executors (tools.ts, scenario-tools.ts, template-tools.ts):
  *        the outcome type, the error a tool throws for the model, and small helpers for object ids.
  */
+import { getKind } from '../railway/catalogue';
 import type { KindId } from '../railway/catalogue';
 import type { RailObject } from '../railway/validation';
 import type { AiTarget } from './target';
@@ -61,3 +62,16 @@ export function validIdsText(objects: RailObject[], kinds?: readonly KindId[], m
   );
   return parts.join('; ') || 'none';
 }
+
+/** "3 tracks, 2 points, 5 signals" */
+export function describeCounts(counts: Partial<Record<string, number | undefined>>): string {
+  const parts: string[] = [];
+  for (const [kind, n] of Object.entries(counts)) {
+    if (!n) continue;
+    const def = getKind(kind);
+    const label = def ? (n === 1 ? def.label : def.plural).toLowerCase() : kind;
+    parts.push(`${n} ${label}`);
+  }
+  return parts.join(', ') || 'no railway objects';
+}
+

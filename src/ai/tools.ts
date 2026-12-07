@@ -8,7 +8,6 @@
 import { onModelEvent } from '../core/graph-events';
 import { InternalEvent } from '@maxgraph/core';
 import type { Cell, EventObject, EventSource, Graph } from '@maxgraph/core';
-import { getKind } from '../railway/catalogue';
 import type { KindId } from '../railway/catalogue';
 import { ROUTES_LAYER_ID, addRoute } from '../railway/route-store';
 import { describePath, detectConflicts, findRoutePaths, routeRecords } from '../railway/routes';
@@ -20,7 +19,6 @@ import { collectObjects, validateModel } from '../railway/validation';
 import type { RailObject } from '../railway/validation';
 import { generateScript } from '../railway-script/generate';
 import { parseScript } from '../railway-script/parse';
-import type { Diagnostic } from '../railway-script/parse';
 import { exportRailml } from '../railml/export';
 import { cloneWithTerminals, createCellsForEntry } from '../ui/drawio-palette/entry-cells';
 import { checkInput, describeProblems } from './schema-check';
@@ -37,10 +35,12 @@ import {
   viewScenario,
 } from './scenario-tools';
 import { makeAddShapes, arrangeCells, connectCells, updateCells } from './cell-tools';
+import { applyRailwayScript, describeRailwayScript, getRailwayScript, validateRailwayScript } from './script-tools';
 import { listLibraries, listLibraryShapes, searchShapesTool } from './library-tools';
 import { describeTemplate, insertTemplateTool, listTemplates } from './template-tools';
 import type { AiTarget } from './target';
-import { ToolError, fail, findObject, ok, validIdsText } from './tool-kit';
+import { ToolError, describeCounts, fail, findObject, idsByKind, ok, validIdsText } from './tool-kit';
+import { makePlaceOnTrack, readAnchor } from './track-tools';
 import type { Executor, Input, ToolOutcome } from './tool-kit';
 import { getToolDef } from './tool-defs';
 import type { AiToolName } from './tool-defs';
@@ -80,29 +80,10 @@ function shapeOf(cell: Cell): string {
 
 const r1 = (n: number | undefined | null): number => Math.round((Number(n) || 0) * 10) / 10;
 
-/** "3 tracks, 2 points, 5 signals" */
-export function describeCounts(counts: Partial<Record<string, number | undefined>>): string {
-  const parts: string[] = [];
-  for (const [kind, n] of Object.entries(counts)) {
-    if (!n) continue;
-    const def = getKind(kind);
-    const label = def ? (n === 1 ? def.label : def.plural).toLowerCase() : kind;
-    parts.push(`${n} ${label}`);
-  }
-  return parts.join(', ') || 'no railway objects';
-}
-
 function objectCounts(objects: RailObject[]): Partial<Record<KindId, number>> {
   const out: Partial<Record<KindId, number>> = {};
   for (const o of objects) out[o.kind.id] = (out[o.kind.id] ?? 0) + 1;
   return out;
-}
-
-function diagnosticsOut(list: Diagnostic[], severity: 'error' | 'warning', max = 15): Array<{ line: number; col: number; message: string }> {
-  return list
-    .filter((d) => d.severity === severity)
-    .slice(0, max)
-    .map((d) => ({ line: d.line, col: d.col, message: d.message }));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -122,10 +103,16 @@ const getDrawing: Executor = async (target, input) => {
     for (let p: Cell | null = cell; p; p = p.getParent()) if (railwayCellIds.has(p)) return true;
     return false;
   };
+  const trackside: Array<Record<string, unknown>> = [];
   for (const layer of model.getRoot()?.children ?? []) {
     if (layer.getId() === ROUTES_LAYER_ID) continue;
     for (const cell of layer.children ?? []) {
       if (isInsideRailway(cell)) continue;
+      const anchor = readAnchor(cell);
+      if (anchor) {
+        trackside.push({ cell: cell.getId(), ...anchor });
+        continue;
+      }
       otherCount++;
       if (others.length >= maxCells) continue;
       const geo = cell.getGeometry();
@@ -142,54 +129,32 @@ const getDrawing: Executor = async (target, input) => {
       others.push(item);
     }
   }
-  const result: Record<string, unknown> = { tab: target.tabName(), railwayObjects: objectCounts(objects), otherCells: { count: otherCount, items: others } };
+  const result: Record<string, unknown> = {
+    tab: target.tabName(),
+    ...(target.pages ? { pages: target.pages.list().map((p) => ({ page: p.index + 1, name: p.name, ...(p.shown ? { shown: true } : {}) })) } : {}),
+    railwayObjects: objectCounts(objects),
+    ids: idsByKind(objects),
+    ...(trackside.length > 0 ? { trackside } : {}),
+    otherCells: { count: otherCount, items: others },
+  };
   if (input.includeScript !== false) {
     const stored = target.scriptStore.get();
+    const json = input.scriptFormat === 'json';
+    const body = (text: string): Record<string, unknown> => {
+      if (!json) return cut(text);
+      const parsed = parseScript(text);
+      return parsed.doc.errors.length > 0 ? { ...cut(text), note: 'YAML errors: returned as text' } : { data: parsed.doc.toJS() };
+    };
     if (stored.trim()) {
       const session = await target.scriptSession();
-      result.railwayScript = { source: 'stored', inSyncWithDrawing: !session.isDirty() && !session.status().conflict, ...cut(stored) };
+      result.railwayScript = { source: 'stored', inSyncWithDrawing: !session.isDirty() && !session.status().conflict, ...body(stored) };
     } else if (objects.length > 0) {
-      result.railwayScript = { source: 'generated from the drawing (the tab has no script yet)', ...cut(generateScript(model, target.tabName()).text) };
+      result.railwayScript = { source: 'generated from the drawing (the tab has no script yet)', ...body(generateScript(model, target.tabName()).text) };
     } else {
       result.railwayScript = { source: 'none', text: '' };
     }
   }
   return ok(`Read the drawing: ${describeCounts(objectCounts(objects))}${otherCount ? `, ${otherCount} other cells` : ''}`, result);
-};
-
-const applyRailwayScript: Executor = async (target, input) => {
-  const script = String(input.script);
-  const parsed = parseScript(script);
-  if (parsed.hasErrors) {
-    return {
-      ok: false,
-      summary: `Railway Script has ${parsed.diagnostics.filter((d) => d.severity === 'error').length} error(s): nothing changed`,
-      result: { ok: false, applied: false, errors: diagnosticsOut(parsed.diagnostics, 'error'), warnings: diagnosticsOut(parsed.diagnostics, 'warning', 5) },
-    };
-  }
-  const store = target.scriptStore;
-  const previous = store.get();
-  const session = await target.scriptSession();
-  store.set(script, 'api');
-  const out = await session.apply();
-  if (!out.ok) {
-    store.set(previous, 'api');
-    return {
-      ok: false,
-      summary: 'Railway Script could not be drawn: nothing changed',
-      result: { ok: false, applied: false, errors: diagnosticsOut(out.diagnostics, 'error'), warnings: diagnosticsOut(out.diagnostics, 'warning', 5) },
-    };
-  }
-  const objects = session.status().lastApply?.objects ?? {};
-  const counts = out.counts ?? { added: 0, updated: 0, replaced: 0, removed: 0 };
-  const changed = counts.added + counts.updated + counts.replaced + counts.removed;
-  return ok(changed ? `Applied Railway Script: ${describeCounts(objects)}` : 'Railway Script unchanged (the drawing already matches)', {
-    ok: true,
-    applied: true,
-    objects,
-    changes: counts,
-    warnings: diagnosticsOut(out.diagnostics, 'warning'),
-  });
 };
 
 const deleteCells: Executor = async (target, input) => {
@@ -430,6 +395,9 @@ const exportSheetsTool: Executor = async (target, input) => {
 const EXECUTORS: Record<AiToolName, Executor> = {
   get_drawing: getDrawing,
   apply_railway_script: applyRailwayScript,
+  get_railway_script: getRailwayScript,
+  validate_railway_script: validateRailwayScript,
+  describe_railway_script: describeRailwayScript,
   add_shapes: makeAddShapes({ createCellsForEntry, cloneWithTerminals }),
   search_shapes: searchShapesTool,
   list_libraries: listLibraries,
@@ -437,6 +405,7 @@ const EXECUTORS: Record<AiToolName, Executor> = {
   connect_cells: connectCells,
   update_cells: updateCells,
   arrange_cells: arrangeCells,
+  place_on_track: makePlaceOnTrack({ createCellsForEntry, cloneWithTerminals }),
   delete_cells: deleteCells,
   set_states: setStates,
   routes: routesTool,

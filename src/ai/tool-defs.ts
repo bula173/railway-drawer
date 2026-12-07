@@ -21,6 +21,9 @@ export interface AiToolDef {
 export type AiToolName =
   | 'get_drawing'
   | 'apply_railway_script'
+  | 'get_railway_script'
+  | 'validate_railway_script'
+  | 'describe_railway_script'
   | 'add_shapes'
   | 'search_shapes'
   | 'list_libraries'
@@ -28,6 +31,7 @@ export type AiToolName =
   | 'connect_cells'
   | 'update_cells'
   | 'arrange_cells'
+  | 'place_on_track'
   | 'delete_cells'
   | 'set_states'
   | 'routes'
@@ -105,6 +109,17 @@ const STEP_TEXT = str('Markdown text of the step (explanation for the reader). O
 const num = (description: string): ToolSchema => ({ type: 'number', description, minimum: -1_000_000, maximum: 1_000_000 });
 /** Connector presets of connect_cells (cell-tools.ts CONNECTOR_PRESETS; a test keeps them equal). */
 export const CONNECTOR_PRESET_IDS = ['connector', 'orthogonal', 'rounded', 'straight', 'curved', 'dashed', 'line', 'bidirectional', 'track', 'uml-message', 'uml-return', 'uml-async', 'uml-association', 'uml-dependency', 'uml-inheritance', 'uml-realization', 'uml-composition', 'uml-aggregation'] as const;
+/** place_on_track item types (track-tools.ts TRACKSIDE_TYPES; a test keeps them equal). */
+export const TRACKSIDE_TYPE_IDS = ['platform', 'kmPost', 'speedBoard', 'gradientBoard', 'bridge', 'tunnel', 'label', 'other'] as const;
+const SCRIPT_PATCH: ToolSchema = obj(
+  {
+    upsert: { type: 'object', description: 'Lists of items merged by id: {"signals": [{"id": "S1", "at": 0.25}], "points": [...]}; a key set to null is removed.' },
+    delete: { type: 'array', maxItems: 500, items: str('Object id ("S3") or "list:id" ("signals:S3").', 120) },
+    name: str('New diagram name.', 200),
+    page: { type: 'object', description: 'New page options {scale, laneSpacing, origin}.' },
+  },
+  []
+);
 const CONNECTION: ToolSchema = obj(
   {
     from: str('Cell id, railway object id, or a shape key of the same add_shapes call.', 80),
@@ -125,9 +140,10 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'get_drawing',
     title: 'Read the drawing',
     description:
-      'Reads the active diagram tab: its Railway Script (the stored script, or one generated from the railway objects of the drawing when the tab has none), counts of railway objects by kind, and a summary of the other (non-railway) cells with ids, labels, shapes and bounds. Call this first, then edit the returned script and apply it with apply_railway_script.',
+      'Reads the active tab: the railway layout as SEMANTIC data (its Railway Script: the stored one, or one generated from the drawing; YAML text, or a JSON object with scriptFormat "json"), railway object ids by kind, shapes placed along tracks (place_on_track), other cells with ids, labels, shapes and bounds, and the pages. Call this first; then change the layout with apply_railway_script (patch for small edits) and other cells with update_cells. Example: {"scriptFormat": "json", "maxCells": 40}',
     input_schema: obj({
-      includeScript: { type: 'boolean', description: 'Include the Railway Script text (default true).' },
+      includeScript: { type: 'boolean', description: 'Include the Railway Script (default true).' },
+      scriptFormat: { type: 'string', enum: ['yaml', 'json'], description: 'yaml = text (default), json = the script as a JSON object (`railwayScript.data`).' },
       maxCells: { type: 'integer', minimum: 0, maximum: 300, description: 'Most non-railway cells to list (default 80).' },
     }),
     mutating: false,
@@ -136,9 +152,43 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'apply_railway_script',
     title: 'Apply Railway Script',
     description:
-      'Replaces the Railway Script of the active tab with `script` (YAML or JSON, railwayScript: 1) and redraws the railway layout from it in ONE undo step: objects that are gone are removed, new ones added, changed ones updated; cells the script does not own stay. Send the COMPLETE script every time (not a fragment). With errors nothing changes and the errors are returned with line:col; fix them and call again.',
-    input_schema: obj({ script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT_CHARS, description: 'The complete Railway Script (YAML preferred).' } }, ['script']),
+      'THE way to draw or change a railway layout (tracks, points, signals, track sections, axle counters, joints, balise groups, level crossings, buffer stops, LEUs, RBCs, trains, routes, line speed / gradient): send semantic data, the app does the geometry with the ERTMS library symbols, in ONE undo step. Give exactly one of: script (complete YAML/JSON text), data (complete script as a JSON object; railwayScript: 1 is added), patch (changes to the current script: {"upsert": {"signals": [{"id": "S2", "at": 1.15}]}, "delete": ["S4"]}). km = kilometres (1.25 or "1+250"). Missing optional data gets defaults and comes back as warnings; with errors nothing changes and they come back with line:col. dryRun=true only validates. Result: object counts, ids by kind, warnings, check_drawing summary. Grammar and examples: describe_railway_script. Example: {"data": {"name": "Line", "tracks": [{"id": "T1", "startKm": 0, "endKm": 2}], "signals": [{"id": "S1", "track": "T1", "at": 0.2, "type": "main"}]}}',
+    input_schema: obj({
+      script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT_CHARS, description: 'The complete Railway Script text (YAML preferred).' },
+      data: { type: 'object', description: 'The complete Railway Script as a JSON object: {name, tracks: [...], points: [...], signals: [...], sections: [...], baliseGroups: [...], routes: [...], ...}.' },
+      patch: SCRIPT_PATCH,
+      dryRun: { type: 'boolean', description: 'Validate only (what would be added / removed), draw nothing.' },
+    }),
     mutating: true,
+  },
+  {
+    name: 'get_railway_script',
+    title: 'Get Railway Script',
+    description:
+      'The Railway Script of the active tab (stored, or generated from the drawing when the tab has none) as YAML text or as a JSON object (format "json"), with the object ids by kind, its errors and whether it is in sync with the drawing. Example: {"format": "json"}',
+    input_schema: obj({ format: { type: 'string', enum: ['yaml', 'json'] } }),
+    mutating: false,
+  },
+  {
+    name: 'validate_railway_script',
+    title: 'Validate Railway Script',
+    description:
+      'Checks a Railway Script without drawing anything: give exactly one of script (text), data (JSON object) or patch (applied to the current script, as in apply_railway_script). Returns valid, errors and warnings with line:col, the object ids, and which objects an apply would add / remove; returnScript=true also returns the resulting text. Example: {"patch": {"delete": ["S3"]}}',
+    input_schema: obj({
+      script: { type: 'string', minLength: 1, maxLength: MAX_SCRIPT_CHARS },
+      data: { type: 'object' },
+      patch: SCRIPT_PATCH,
+      returnScript: { type: 'boolean' },
+    }),
+    mutating: false,
+  },
+  {
+    name: 'describe_railway_script',
+    title: 'Railway Script reference',
+    description:
+      'The Railway Script grammar for building layouts from semantic data: keys per list (catalogue fields with types and enums), units (km in kilometres, lengths in metres), defaults, the patch syntax and two worked examples (station with two points; ETCS Level 2 block with axle counters, sections, marker boards and balise groups). topic: all (default) | grammar | patch | examples.',
+    input_schema: obj({ topic: { type: 'string', enum: ['all', 'grammar', 'patch', 'examples'] } }),
+    mutating: false,
   },
   {
     name: 'list_libraries',
@@ -283,6 +333,35 @@ export const AI_TOOLS: readonly AiToolDef[] = [
       },
       ['action', 'ids']
     ),
+    mutating: true,
+  },
+  {
+    name: 'place_on_track',
+    title: 'Place along a track',
+    description:
+      'Places trackside items that are not Railway Script objects at a km of a drawn track, from the Track layout library, in ONE undo step: platform (from/to km span, below the track by default), kmPost (at; label = chainage), speedBoard, gradientBoard, bridge, tunnel, label, other (any shape). id (required) identifies the item: placing the same id again replaces it; remove deletes by id. km = kilometres. get_drawing lists them as `trackside`. Example: {"items": [{"id": "P1", "type": "platform", "track": "T2", "from": 0.65, "to": 0.95, "label": "Peron 1"}, {"id": "KM1", "type": "kmPost", "track": "T1", "at": 1.0}]}',
+    input_schema: obj({
+      items: {
+        type: 'array',
+        maxItems: 200,
+        items: obj(
+          {
+            id: str('Item id, e.g. "P1", "KM12".', 80),
+            track: str('Track id of the Railway Script, e.g. "T1".', 80),
+            type: { type: 'string', enum: [...TRACKSIDE_TYPE_IDS], description: 'Default other.' },
+            at: { type: ['number', 'string'], description: 'km (point items), e.g. 1.25 or "1+250".', maxLength: 20 },
+            from: { type: ['number', 'string'], description: 'Start km (spans: platforms, bridges, tunnels).', maxLength: 20 },
+            to: { type: ['number', 'string'], description: 'End km.', maxLength: 20 },
+            side: { type: 'string', enum: ['above', 'below'] },
+            offset: { type: 'number', minimum: 0, maximum: 500, description: 'Distance from the track (drawing units, default 10).' },
+            label: str('Text (default: platform id, km post chainage).', 200),
+            shape: str('Library shape id / title instead of the type default (search_shapes).', 200),
+          },
+          ['id', 'track']
+        ),
+      },
+      remove: { type: 'array', maxItems: 200, items: str('Item id.', 80) },
+    }),
     mutating: true,
   },
   {

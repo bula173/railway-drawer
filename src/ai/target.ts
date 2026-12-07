@@ -41,6 +41,26 @@ export interface ShapeCatalog {
   all(): Promise<CatalogShape[]>;
 }
 
+/** One drawing page (draw.io `<diagram>`) of the tab; index 0 = the main page (Railway Script, scenarios). */
+export interface AiPage {
+  index: number;
+  id: string;
+  name: string;
+  shown: boolean;
+}
+
+/** The drawing pages of the tab. Page operations are not undoable (showing a page clears the undo history). */
+export interface AiPages {
+  list(): AiPage[];
+  shownIndex(): number;
+  /** Adds an empty page after the last one; resolves its index. */
+  add(name: string): number;
+  rename(index: number, name: string): void;
+  /** Shows page `index` in the tab's graph (the graph object stays the same). */
+  show(index: number): Promise<void>;
+  remove(index: number): Promise<void>;
+}
+
 export interface AiTarget {
   /** Graph of the tab the tools act on. */
   readonly graph: Graph;
@@ -79,6 +99,8 @@ export interface AiTarget {
   exportScenario?(scenarioId: string, format: ScenarioExportFormat, options: { orientation?: 'portrait' | 'landscape'; showChanges?: boolean }): Promise<string>;
   /** Print sheets (src/print): title block / revisions / sheet setup of the shown page; resolves what is set now. */
   setTitleBlock?(input: Record<string, unknown>): Promise<object>;
+  /** Drawing pages of the tab; missing = one page only (headless mode). */
+  pages?: AiPages;
   /** Saves the sheets PDF (1-based page numbers; all when empty) in the user's browser. */
   exportSheets?(pages: number[]): Promise<{ fileName: string; sheets: number }>;
 }

@@ -121,6 +121,27 @@ export function tabTarget(tab: TabData, tabManager: TabManager): AiTarget {
       if (!handle) throw new Error('the scenario view is not available');
       if (!handle.viewer.open(tab.id, scenarioId, index)) throw new Error('the scenario could not be shown');
     },
+    pages: {
+      list: () => doc.listPages(),
+      shownIndex: () => doc.shownPageIndex(),
+      add: (name) => {
+        const index = doc.addPage(name);
+        tabManager.flushCache();
+        return index;
+      },
+      rename: (index, name) => {
+        doc.renamePage(index, name);
+        tabManager.flushCache();
+      },
+      show: async (index) => {
+        await doc.showPage(index);
+        tabManager.flushCache();
+      },
+      remove: async (index) => {
+        await doc.removePage(index);
+        tabManager.flushCache();
+      },
+    },
     setTitleBlock: async (input) => (await import('../print/ui/ai-sheets')).aiSetTitleBlock(tab, input),
     exportSheets: async (pages) => (await import('../print/ui/ai-sheets')).aiExportSheets(tab, pages),
     exportScenario: async (scenarioId, format, options) => {

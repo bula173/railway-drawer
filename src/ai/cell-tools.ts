@@ -321,7 +321,7 @@ export const connectCells: Executor = async (target, input) => {
 // ---- update_cells -----------------------------------------------------------------------------------
 
 /** `value` with attribute `key` = `text` ("" removes it); a plain label becomes an <object>. */
-function withAttribute(value: unknown, key: string, text: string): Element {
+export function withAttribute(value: unknown, key: string, text: string): Element {
   let el: Element;
   if (value instanceof Element) el = value.cloneNode(true) as Element;
   else {

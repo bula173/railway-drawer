@@ -58,7 +58,7 @@ describe('executeAiTool', () => {
     expect((await executeAiTool(t, 'nope', {})).ok).toBe(false);
     const missing = await executeAiTool(t, 'apply_railway_script', {});
     expect(missing.ok).toBe(false);
-    expect(String(missing.result.error)).toContain('script is required');
+    expect(String(missing.result.error)).toContain('give exactly one of script');
     const extra = await executeAiTool(t, 'get_drawing', { foo: 1 });
     expect(String(extra.result.error)).toContain('foo is not a known parameter');
     const wrongType = await executeAiTool(t, 'undo', { steps: 'two' });
