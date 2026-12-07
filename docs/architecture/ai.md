@@ -42,6 +42,24 @@
   else ASSETS), `worker/ai-bridge.ts` Durable Object `AiBridge` (hibernation API, pairing in storage, alarm cleanup).
   Local: `tools/mcp-local/src` (`main.ts` stdio, `bridge-server.ts` ws on 127.0.0.1 with origin allow-list,
   `headless*.ts` jsdom + tool core on a `.drawio` file).
+- MCP setup script: `setup-script/` (lazy chunk, imported when the "Setup script" `<details>` of the Connect section
+  first opens; the panel calls `refresh()` after New code / Disconnect / New local token / port). `generate.ts` (pure)
+  builds PowerShell (Windows `.ps1`) or POSIX sh (macOS `.command`, Linux `.sh`) for Claude Code (`claude mcp remove -s
+  user` then `claude mcp add --transport http --scope user <name> <origin>/mcp --header "Authorization: Bearer …"`; local:
+  stdio `node <mjs>` with `--env`) and / or Claude Desktop (claude_desktop_config.json at the OS path, merged by a JSON
+  parser: `MERGE_JS` run as `node -` on macOS / Linux, `MERGE_PS` ConvertFrom-Json / ConvertTo-Json -Depth 20 on Windows;
+  timestamped backup, other keys kept, canonical compare = no write when unchanged, temp file + rename, mode 600; remote
+  entry `npx -y mcp-remote <url> --header Authorization:${RAILWAY_DRAWER_AUTH}` with the code in `env`, absolute npx +
+  PATH with node's dir on macOS / Linux). No python fallback: both Desktop entries run on node, so node is required
+  anyway. Injection: origin / token / port / path validated (`SetupInputError`), then `shQuote` / `psQuote`; the merge
+  programs are constants reading the environment; scripts are ASCII. Remote scripts refuse to run after the pairing
+  expiry. `detect.ts`: `detectOs` (userAgentData > platform > userAgent) and `probeMcpEndpoint` (GET `<origin>/mcp`,
+  `redirect: 'manual'`, `credentials: 'omit'` so the page's Access cookie cannot hide the problem: opaque redirect /
+  3xx / 403 = blocked by Cloudflare Access, 401 `pairing_required` = OK, anything else = no Worker here). `setup-ui.ts`
+  renders it (Copy, Download via Blob URL). Tests: `setup-script.test.ts` (18 OS x client x mode key-line snapshots,
+  hostile origins / tokens / paths, quoting, OS detection, probe, block), `setup-script-run.test.ts` (node env: the merge
+  program on every path and the generated macOS / Linux scripts in a temporary HOME with a fake `claude`),
+  `tests/e2e/mcp-setup-script.spec.ts`.
 - Tests: `src/ai/__tests__/` (tools on a jsdom tab, `scenario-tools.test.ts` (scenario tools, undo, errors, template
   analysis/ranking PL/EN, id mapping), system prompt, chat loop against a fake SSE Messages API incl. the template-first
   flow, protocol/relay, MCP endpoint over HTTP (tool list), local bridge + headless file incl. scenarios),

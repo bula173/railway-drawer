@@ -198,6 +198,12 @@
   confirm mode card -> Discard undoes and the next request's tool_result says so; "Create pairing code" (URL `/mcp?pair=rdp1.…`,
   Claude Code command, kept over a reload in sessionStorage `rd.ai.pairing`, Disconnect); local bridge round trip
   (`tools/mcp-local/src/bridge-server.ts` started in the test process, panel connects, relayed apply draws, wrong secret refused).
+- `tests/e2e/mcp-setup-script.spec.ts` (any port, offline): AI panel > Connect to AI assistant > Setup script (lazy chunk):
+  asks for a pairing code, then the script per OS / client (Windows `.ps1`, Linux `.sh`, macOS `.command`) holds
+  `<origin>/mcp` + the token; Claude Code only / Desktop only lines; Copy = clipboard text, Download = same text and file
+  name; New code regenerates, Disconnect hides it; local mode refuses a quoting path and accepts a clean one; Test connection
+  with a mocked 302 (Cloudflare Access) -> "blocked" warning, mocked Worker 401 `pairing_required` -> OK. theme-contrast
+  audits the block (remote with the Access warning, local with the path error) in both themes.
 - `tests/e2e/railway-script.spec.ts` (any port): Railway Script tab: a typed script (tracks, points, signals, route) is drawn
   by auto-apply ("Applied: 7 objects", `rdScript`, route on `rd-routes`), a text km edit moves the signal, a real mouse drag
   of the signal updates `at` in the text (comments/other lines kept), an enum error is listed at `13:col`, click selects it,

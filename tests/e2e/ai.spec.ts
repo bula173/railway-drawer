@@ -193,7 +193,7 @@ test.describe('AI assistant', () => {
   test('pairing: the MCP URL and Claude Code command are shown and kept over a reload', async ({ page }) => {
     await openAi(page);
     const connect = page.getByTestId('ai-connect');
-    await connect.locator('summary').click();
+    await connect.locator(':scope > summary').click();
     await page.getByTestId('ai-pair-create').click();
     const url = await page.getByTestId('ai-pair-url').inputValue();
     expect(url).toMatch(/^http:\/\/localhost:\d+\/mcp\?pair=rdp1\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/);
@@ -203,7 +203,7 @@ test.describe('AI assistant', () => {
     await expect(page.getByTestId('ai-pair-status')).not.toBeEmpty();
     await page.reload();
     await showAi(page);
-    await page.getByTestId('ai-connect').locator('summary').click();
+    await page.getByTestId('ai-connect').locator(':scope > summary').click();
     await expect(page.getByTestId('ai-pair-token')).toHaveValue(token);
     await page.getByTestId('ai-pair-disconnect').click();
     await expect(page.getByTestId('ai-pair-create')).toBeVisible();
@@ -212,7 +212,7 @@ test.describe('AI assistant', () => {
 
   test('MCP relay round trip through the local bridge draws in the page', async ({ page }) => {
     await openAi(page);
-    await page.getByTestId('ai-connect').locator('summary').click();
+    await page.getByTestId('ai-connect').locator(':scope > summary').click();
     const config = JSON.parse(await page.getByTestId('ai-local-config').inputValue()) as { mcpServers: Record<string, { env: Record<string, string> }> };
     const token = parsePairingToken(config.mcpServers['railway-drawer-local'].env.RAILWAY_DRAWER_TOKEN)!;
     const server = await startBridgeServer({ token, port: 0, callTimeoutMs: 20_000 });
