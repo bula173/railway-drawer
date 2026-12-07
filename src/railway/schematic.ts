@@ -46,7 +46,9 @@ export const BALISE_GROUP_STYLE = 'rounded=1;whiteSpace=wrap;html=1;fillColor=no
 export function fallbackStyle(kind: KindId): string {
   switch (kind) {
     case 'axleCounter':
-      return 'ellipse;whiteSpace=wrap;html=1;fillColor=#000000;strokeColor=#000000;labelPosition=center;verticalLabelPosition=top;align=center;verticalAlign=bottom;fontSize=9;';
+      // ID above the track, right of the dot: clear of signals at the same km (a nominal signal
+      // stands below the track and reaches right, a reverse one above and reaches left)
+      return 'ellipse;whiteSpace=wrap;html=1;fillColor=#000000;strokeColor=#000000;labelPosition=right;verticalLabelPosition=top;align=left;verticalAlign=bottom;spacingLeft=-2;fontSize=9;';
     case 'bufferStop':
       // the stop bar across the track, in the buffer stop box
       return 'shape=line;direction=south;html=1;strokeWidth=4;strokeColor=#000000;labelPosition=center;verticalLabelPosition=top;align=center;verticalAlign=bottom;fontSize=9;';
@@ -233,12 +235,20 @@ export class ModelBuilder {
     return g;
   }
 
-  edge(attrs: Record<string, string>, style: string, line: Pt[]): void {
+  /** `label`: where the label sits (draw.io relative x: -1 source .. 1 target, and an offset). */
+  edge(attrs: Record<string, string>, style: string, line: Pt[], label?: { x: number; offset: Pt }): void {
     const cell = this.doc.createElement('mxCell');
     cell.setAttribute('style', style);
     cell.setAttribute('edge', '1');
     cell.setAttribute('parent', '1');
-    const g = this.geometry({ relative: '1' });
+    const g = this.geometry(label ? { x: r2(label.x), relative: '1' } : { relative: '1' });
+    if (label) {
+      const o = this.doc.createElement('mxPoint');
+      o.setAttribute('x', r2(label.offset.x));
+      o.setAttribute('y', r2(label.offset.y));
+      o.setAttribute('as', 'offset');
+      g.appendChild(o);
+    }
     const pt = (p: Pt, as?: string): Element => {
       const e = this.doc.createElement('mxPoint');
       e.setAttribute('x', r2(p.x));
@@ -278,7 +288,7 @@ export class ModelBuilder {
   }
 
   /** Inserts a library entry centred on `centre`; the data goes on its top cell. */
-  symbol(sym: LibrarySymbol, attrs: Record<string, string>, centre: Pt, idText: string): void {
+  symbol(sym: LibrarySymbol, attrs: Record<string, string>, centre: Pt, idText: string, topStyle = ''): void {
     const src = parseXml(sym.xml);
     const cells = Array.from(src.getElementsByTagName('root')[0]?.children ?? []);
     const idMap = new Map<string, string>();
@@ -319,6 +329,8 @@ export class ModelBuilder {
       if (mx.getAttribute('style')?.startsWith('text;') && idText && node === mx) mx.setAttribute('value', idText);
       if (!dataPlaced && tops.includes(el)) {
         dataPlaced = true;
+        // extra style keys of the object's top cell (later keys win), e.g. where its ID label goes
+        if (topStyle) mx.setAttribute('style', `${(mx.getAttribute('style') ?? '').replace(/;?$/, ';')}${topStyle}`);
         if (node.nodeName === 'mxCell') {
           const label = node.getAttribute('value') ?? '';
           node.removeAttribute('value');

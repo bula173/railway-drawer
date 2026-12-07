@@ -6,6 +6,7 @@
  *        them to MCP clients, and every input is checked against `input_schema` (schema-check.ts)
  *        before a tool runs. Executors: tools.ts.
  */
+import { RESOURCE_IDS, SKILL_NAMES } from './skills/names';
 import type { ToolSchema } from './schema-check';
 
 export interface AiToolDef {
@@ -43,6 +44,8 @@ export type AiToolName =
   | 'describe_template'
   | 'insert_template'
   | 'check_drawing'
+  | 'check_layout'
+  | 'get_skill'
   | 'renumber_objects'
   | 'get_interlocking_table'
   | 'get_route_conflicts'
@@ -65,6 +68,7 @@ export type AiToolName =
   | 'get_speed_profile'
   | 'suggest_next_objects'
   | 'apply_suggestion'
+  | 'show_etcs_state'
   | 'set_title_block'
   | 'export_sheets'
   | 'generate_test_spec'
@@ -72,6 +76,9 @@ export type AiToolName =
 
 /** Railway object kinds of the catalogue (src/railway/catalogue.ts; a test keeps them equal). */
 export const AI_KIND_IDS = ['signal', 'balise', 'baliseGroup', 'track', 'trackSection', 'points', 'levelCrossing', 'bufferStop', 'rbc', 'leu', 'axleCounter', 'insulatedJoint', 'train', 'route'] as const;
+
+/** check_layout rules (layout-lint.ts LAYOUT_RULES; a test keeps them equal). */
+export const LAYOUT_RULE_IDS = ['symbol-overlap', 'label-overlap', 'label-on-track', 'off-page', 'not-on-track', 'non-standard-size', 'edge-through-symbol', 'too-close'] as const;
 
 /** Largest Railway Script a tool accepts (characters). */
 export const MAX_SCRIPT_CHARS = 200_000;
@@ -94,7 +101,7 @@ export const MAX_SCENARIO_STEPS = 30;
 const STEP_STATES: ToolSchema = {
   type: 'array',
   maxItems: 300,
-  description: 'Object states of the step: [{id, state|aspect|position}] ("" = back to the default free/stop/normal).',
+  description: 'Object states of the step: [{id, state|aspect|position}] ("" = back to the default free/stop/normal); a train moves with {id: "TR1", at: 21.6} (km of its front).',
   items: obj(
     {
       id: str('Railway object id, e.g. TC3, S2, W1.', 80),
@@ -102,6 +109,7 @@ const STEP_STATES: ToolSchema = {
       state: str('State value or "".', 40),
       aspect: str('Signal aspect or "".', 40),
       position: str('Points position or "".', 40),
+      at: { type: ['number', 'string'], maxLength: 20, description: 'Trains: new front km on its track (moves the train; the Railway Script follows).' },
     },
     ['id']
   ),
@@ -363,7 +371,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
             from: { type: ['number', 'string'], description: 'Start km (spans: platforms, bridges, tunnels).', maxLength: 20 },
             to: { type: ['number', 'string'], description: 'End km.', maxLength: 20 },
             side: { type: 'string', enum: ['above', 'below'] },
-            offset: { type: 'number', minimum: 0, maximum: 500, description: 'Distance from the track (drawing units, default 10).' },
+            offset: { type: 'number', minimum: 0, maximum: 500, description: 'Distance from the track (drawing units; default: 10, or more to clear the signals and IDs standing beside the track there).' },
             label: str('Text (default: platform id, km post chainage).', 200),
             shape: str('Library shape id / title instead of the type default (search_shapes).', 200),
           },
@@ -437,7 +445,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'set_states',
     title: 'Set object states',
     description:
-      'Sets runtime states (not infrastructure) in ONE undo step. state: sections/tracks/points/routes free|occupied|reserved|overlap|locked|disturbed, level crossings open|closed|disturbed, balises/LEUs/axle counters/joints free|disturbed. aspect: signals stop|proceed|caution|shunt|dark. position: points normal|reverse|moving|outOfControl. A value of "" resets that dimension; reset=true resets the listed objects; resetAll=true resets every object.',
+      'Sets runtime states (not infrastructure) in ONE undo step. state: sections/tracks/points/routes free|occupied|reserved|overlap|locked|disturbed, level crossings open|closed|disturbed, balises/LEUs/axle counters/joints free|disturbed. aspect: signals stop|proceed|caution|shunt|dark. position: points normal|reverse|moving|outOfControl. at: the new front km of a train (moves it along its track; keeps every other state, unlike re-applying the Railway Script). A value of "" resets that dimension; reset=true resets the listed objects; resetAll=true resets every object.',
     input_schema: obj({
       items: {
         type: 'array',
@@ -449,6 +457,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
             state: str('State value or "".', 40),
             aspect: str('Signal aspect or "".', 40),
             position: str('Points position or "".', 40),
+            at: { type: ['number', 'string'], maxLength: 20, description: 'Trains: new front km on its track (moves the train).' },
             reset: { type: 'boolean' },
           },
           ['id']
@@ -511,6 +520,30 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     title: 'Run checks',
     description: 'Runs the railway data checks (duplicate/missing ids and references, balises without group, signals off track, km order, route endpoints/paths/points) and returns the issues.',
     input_schema: obj({}),
+    mutating: false,
+  },
+  {
+    name: 'check_layout',
+    title: 'Check layout (visual)',
+    description:
+      'Visual quality check of the SHOWN page (what check_drawing cannot see): symbol-overlap (shapes on top of each other), label-overlap (a label covering another label or a symbol), label-on-track (a label across a track line), off-page (negative coordinates), not-on-track (a signal / balise / axle counter far from its track), non-standard-size (railway symbol not in its standard box), edge-through-symbol (a connector crossing a shape that is not its end), too-close (two symbols of a kind on a track that read as one). Label boxes are estimated from the text and the label position. Run it with check_drawing after every larger change and fix what it reports (move / respace objects: km in the Railway Script, x/y or place for shapes; arrange_cells), then export_drawing png to look. Read-only. Example: {"skip": ["non-standard-size"]}',
+    input_schema: obj({
+      skip: { type: 'array', maxItems: 8, items: { type: 'string', enum: [...LAYOUT_RULE_IDS] }, description: 'Rules not to check.' },
+      minSpacing: { type: 'number', minimum: 0, maximum: 200, description: 'too-close: minimum distance in drawing units (default 6).' },
+      maxIssues: { type: 'integer', minimum: 1, maximum: 300, description: 'Most issues returned (default 80).' },
+    }),
+    mutating: false,
+  },
+  {
+    name: 'get_skill',
+    title: 'Get skill (guided workflow)',
+    description:
+      'Returns a guided workflow as Markdown: data checklist, steps with the exact tool sequence, conventions, a worked example (tool calls as JSON) and the verification (check_drawing + check_layout + export_drawing png). Skills: draw-station, draw-line-section, etcs-l2-section, build-scenario, etcs-train-movement-scenario, subset026-procedure-scenario, interlocking-review, uml-message-flow, pkp-numbering. resource returns a reference text instead (railway-script grammar, symbols, glossary, etcs-glossary = ETCS modes / levels / messages, lessons). Call it before a larger drawing or scenario task. Read-only. Example: {"name": "draw-station", "args": {"tracks": "2", "km": "10.0-12.0"}}',
+    input_schema: obj({
+      name: { type: 'string', enum: [...SKILL_NAMES], description: 'Skill name (omit with resource or to list the skills).' },
+      args: { type: 'object', maxProperties: 8, additionalProperties: { type: 'string', maxLength: 300 }, description: 'Skill arguments (strings), e.g. {"procedure": "Start of Mission"}.' },
+      resource: { type: 'string', enum: [...RESOURCE_IDS], description: 'Reference text instead of a skill.' },
+    }),
     mutating: false,
   },
   {
@@ -615,16 +648,27 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'recompute_balise_data',
     title: 'Recompute balise data',
     description:
-      'Computes packet values from the drawing (packet 5 D_LINK / NID_BG / Q_LINKORIENTATION to the groups ahead, 12 L_ENDSECTION to the end of authority, 21 gradient from rdGradient, 27 static speed profile from rdSpeedLimit) for one group or all groups with ETCS data. Values set by hand are kept and reported as mismatches. apply=true stores the result (one undo step); otherwise the computed packets are returned only.',
-    input_schema: obj({ group: str('Balise group id (omit for all groups with ETCS data).', 80), apply: { type: 'boolean' } }),
+      'Computes packet values from the drawing (packet 5 D_LINK / NID_BG / Q_LINKORIENTATION to the groups ahead, 12 L_ENDSECTION to the end of authority, 21 gradient from rdGradient, 27 static speed profile from rdSpeedLimit) for one group or all groups with ETCS data. create=[5, 21, 27] first adds those packets where a group has none (the fastest way to give fresh balise groups their data). Values set by hand are kept and reported as mismatches. apply=true stores the result (one undo step); otherwise the computed packets are returned only. Example: {"create": [5, 21, 27], "apply": true}',
+    input_schema: obj({
+      group: str('Balise group id (omit for all groups with ETCS data, or all groups with create).', 80),
+      apply: { type: 'boolean' },
+      create: { type: 'array', maxItems: 6, items: { type: 'integer', enum: [5, 12, 21, 27] }, description: 'Packets to create where a group lacks them, every value computed from the drawing (e.g. [5, 21, 27]).' },
+    }),
     mutating: true,
   },
   {
     name: 'export_drawing',
     title: 'Export',
     description:
-      'Exports the active tab. png: returns an image of the drawing (use it to look at the result). svg | drawio | railml | railway-script-yaml | railway-script-json: returns the text (cut at 100 000 characters). download=true also saves the file in the user\'s browser.',
-    input_schema: obj({ format: { type: 'string', enum: ['png', 'svg', 'drawio', 'railml', 'railway-script-yaml', 'railway-script-json'] }, download: { type: 'boolean' } }, ['format']),
+      'Exports the active tab. png: returns an image of the drawing (use it to LOOK at the result: overlapping labels, symbols, odd geometry; check_layout finds most of them as data). svg | drawio | railml | railway-script-yaml | railway-script-json: returns the text (cut at 100 000 characters). png/svg leave out the route overlay (thick arrows on the Routes layer) unless showRoutes=true. download=true also saves the file in the user\'s browser. Example: {"format": "png"}',
+    input_schema: obj(
+      {
+        format: { type: 'string', enum: ['png', 'svg', 'drawio', 'railml', 'railway-script-yaml', 'railway-script-json'] },
+        download: { type: 'boolean' },
+        showRoutes: { type: 'boolean', description: 'png/svg: draw the route arrows too (default false).' },
+      },
+      ['format']
+    ),
     mutating: false,
   },
   {
@@ -845,6 +889,34 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     description:
       'Applies a suggestion id returned by suggest_next_objects on the current drawing (computed again: the same smart placement as the editor bar), as ONE undoable edit; returns the created / changed objects. Suggestions that open a dialog in the app are not applied (use get_speed_profile, simulate_train_run, set_balise_packets).',
     input_schema: obj({ suggestionId: str('A suggestion id from suggest_next_objects, e.g. "next-signal:cell=12".', 200) }, ['suggestionId']),
+    mutating: true,
+  },
+  {
+    name: 'show_etcs_state',
+    title: 'Show ETCS on-board state',
+    description:
+      'Draws what the ETCS on-board knows at one moment as an overlay strip UNDER the layout, x-aligned with the km (its own layer, so a scenario step captures it; calling again replaces it, clear=true removes it; ONE undo step): the train front with its position CONFIDENCE interval (min/max safe front = locAccuracyM + odometryPercent × distance since the last relevant balise group LRBG, which resets when the train passes a group; default nearest group in rear), the MOVEMENT AUTHORITY arrow to the EoA with EoA and SvL markers (routes of the MA, or eoa signal), a DMI-like box (mode, level, speed / permitted speed, message) and a speed-distance CHART (MRSP, permitted, SBI, EBI, EBD of the simplified braking model; chart=false omits it). Move the train first (apply_railway_script patch trains at), then call this, then add_scenario_step. Example: {"train": "TR1", "routes": ["R1"], "mode": "FS", "level": "2", "speedKmh": 100, "message": "MA received (M3)"}',
+    input_schema: obj(
+      {
+        train: str('Train id (Railway Script trains), e.g. TR1.', 80),
+        routes: { type: 'array', maxItems: 20, items: str('Route id.', 80), description: 'Routes of the movement authority in travel order (EoA = exit of the last). Omit for no MA (SB, SR, SH...).' },
+        eoa: str('EoA signal / marker board id when no routes are given (with from).', 80),
+        from: str('Start signal of the MA path when eoa is given.', 80),
+        frontKm: { type: 'number', minimum: -100000, maximum: 100000, description: 'Front km to show (default: the train\'s at).' },
+        lastBalise: str('LRBG id (default: nearest balise group in rear of the front on its track).', 80),
+        locAccuracyM: { type: 'number', minimum: 0, maximum: 100, description: 'Balise location accuracy Q_LOCACC in m (default 5).' },
+        odometryPercent: { type: 'number', minimum: 0, maximum: 50, description: 'Odometry error in % of the distance since the LRBG (default 5).' },
+        confidence: { type: 'boolean', description: 'Show the confidence interval (default true; false e.g. for an invalid / unknown position).' },
+        mode: { type: 'string', enum: ['FS', 'LS', 'OS', 'SR', 'SH', 'UN', 'PS', 'SL', 'SB', 'TR', 'PT', 'SF', 'IS', 'NP', 'NL', 'SN', 'RV', 'AD', 'SM'], description: 'ETCS mode shown on the DMI box.' },
+        level: { type: 'string', enum: ['0', '1', '2', '3', 'NTC'], description: 'ETCS level (default: the train\'s etcsLevel).' },
+        speedKmh: { type: 'number', minimum: 0, maximum: 600 },
+        permittedKmh: { type: 'number', minimum: 0, maximum: 600, description: 'Permitted speed (default: line speed of the MA).' },
+        message: str('One line for the DMI box, e.g. "Level transition order L2 received (M33 / P41)".', 200),
+        chart: { type: 'boolean', description: 'Speed-distance chart of the MA (default true when there is an MA).' },
+        clear: { type: 'boolean', description: 'Remove the overlay.' },
+      },
+      []
+    ),
     mutating: true,
   },
   {

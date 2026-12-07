@@ -1,0 +1,296 @@
+/**
+ * @file skills-etcs.ts
+ * @brief ETCS skills: etcs-l2-section, etcs-train-movement-scenario, subset026-procedure-scenario.
+ *        Markdown in template strings (no backticks inside); examples are run by skills.test.ts.
+ */
+import type { Skill, SkillCall } from './types';
+
+/** ETCS Level 2 line, 6 km, three marker boards, RBC, train (the phase-1 drawings c-etcs / som). */
+export const L2_LINE_SCRIPT = {
+  name: 'ETCS L2 line',
+  page: { scale: 0.25 },
+  tracks: [{ id: 'T1', startKm: 20.0, endKm: 26.0, speedLimit: 160, gradient: '20.000:+3; 23.000:-5' }],
+  signals: [
+    { id: 'MB1', track: 'T1', at: 21.0, direction: 'nominal', type: 'markerBoard' },
+    { id: 'MB3', track: 'T1', at: 23.0, direction: 'nominal', type: 'markerBoard' },
+    { id: 'MB5', track: 'T1', at: 25.0, direction: 'nominal', type: 'markerBoard' },
+  ],
+  axleCounters: [
+    { id: 'AC0', track: 'T1', at: 20.2 },
+    { id: 'AC1', track: 'T1', at: 21.0 },
+    { id: 'AC2', track: 'T1', at: 23.0 },
+    { id: 'AC3', track: 'T1', at: 25.0 },
+  ],
+  sections: [
+    { id: 'TSA', track: 'T1', from: 20.0, to: 'AC0' },
+    { id: 'TS0', track: 'T1', from: 'AC0', to: 'AC1' },
+    { id: 'TS1', track: 'T1', from: 'AC1', to: 'AC2', speedLimit: 120 },
+    { id: 'TS2', track: 'T1', from: 'AC2', to: 'AC3' },
+    { id: 'TS3', track: 'T1', from: 'AC3', to: 26.0 },
+  ],
+  baliseGroups: [
+    { id: 'BG1', track: 'T1', at: 20.7, direction: 'nominal', nidC: 353, nidBg: 101, balises: 2 },
+    { id: 'BG2', track: 'T1', at: 22.85, direction: 'nominal', nidC: 353, nidBg: 102, balises: 2 },
+    { id: 'BG3', track: 'T1', at: 24.85, direction: 'nominal', nidC: 353, nidBg: 103, balises: 2 },
+  ],
+  rbcs: [{ id: 'RBC1', nidC: 353, nidRbc: 1 }],
+  trains: [{ id: 'TR1', track: 'T1', at: 20.6, direction: 'nominal', etcsLevel: '2', rbc: 'RBC1', length: 200, maxSpeed: 160 }],
+  routes: [
+    { id: 'R1', from: 'MB1', to: 'MB3' },
+    { id: 'R2', from: 'MB3', to: 'MB5' },
+  ],
+};
+
+const IXL_BLOCK: SkillCall = {
+  tool: 'add_shapes',
+  input: {
+    shapes: [{ key: 'ixl', shape: 'Rectangle', label: 'Interlocking', width: 90, height: 26, place: { rightOf: 'RBC1', gap: 200 } }],
+    edges: [
+      { from: 'RBC1', to: 'ixl', preset: 'bidirectional', label: 'RBC–IXL' },
+      { from: 'RBC1', to: 'TR1', preset: 'straight', style: 'dashed=1;endArrow=none;' },
+    ],
+  },
+};
+
+const L2_BODY = `
+## Data checklist
+- Km range, line speed (track speedLimit) and section speeds, gradients (track gradient
+  "km:+x; km:-y" in per mille), block length (marker boards every 1.5 to 3 km).
+- Marker boards (signals type markerBoard, MB1...) with axle counters at the same km; track
+  sections covering the whole track; routes MB to MB.
+- Balise groups: one per block, about 100 to 300 m in rear of the marker board (nidC = country,
+  e.g. 353 PL test value, nidBg unique, balises 2 for direction detection), linked in travel order.
+- RBC (rbcs: nidC, nidRbc), interlocking box, train (trains: track, at, direction, etcsLevel 2,
+  rbc, length, maxSpeed).
+
+## Steps (tool sequence)
+1. list_templates {query: "level 2 ..."} (full supervision MA, MA length, level transition).
+2. apply_railway_script {data: {...}} with page.scale 0.25 for 5 to 10 km.
+3. recompute_balise_data {create: [5, 21, 27], apply: true}: linking, gradients and static speed
+   profile from the drawing (create is needed on fresh groups; packet 5 of the last group is dropped,
+   so check_drawing then warns etcs-linking-missing there).
+4. set_balise_packets for extra packets (41 level transition order: flat vars Q_DIR, Q_SCALE,
+   D_LEVELTR, M_LEVELTR, L_ACKLEVELTR; mode append).
+5. place_on_track: km posts at round km, speed boards (speedBoard, label "160" / "120") where the
+   speed changes, side "below" for the nominal direction (like nominal signals; keeps them clear of
+   the radio edge from the RBC above).
+6. add_shapes: interlocking box right of the RBC (rightOf RBC1, gap 200) with a bidirectional
+   RBC–IXL edge, and a straight dashed radio edge RBC to the train (preset straight, style
+   "dashed=1;endArrow=none;"): an orthogonal edge to a moving train takes detours through boxes and
+   labels.
+7. get_balise_data {group: "BG1"} and get_speed_profile {routes: ["R1", "R2"]}: packets valid, EoA,
+   SvL, braking indication.
+8. Verify.
+
+## Conventions
+- Tracks are neutral grey, routes are a thin translucent overlay (hidden in png by default).
+- Keep balise groups at least 40 drawing units (160 m at scale 0.25) from marker boards / main
+  signals; RBC is parked above the layout automatically.
+- Level 2 marker boards are the EoA of routes; the overlap (SvL) is the next section.
+`;
+
+const MOVEMENT_BODY = `
+## What every step shows
+- Train position (set_states {id: "TR1", at: km}) and occupancy (sections occupied / free).
+- Signal aspects / routes set (routes set, sections reserved), points positions.
+- Balise group passed: the LRBG changes, the confidence interval resets; between groups it grows
+  (Q_LOCACC + odometry % of the distance since the LRBG).
+- show_etcs_state: MA arrow to the EoA, EoA / SvL markers, min / max safe front, DMI box (mode,
+  level, V / V perm, message), speed-distance chart (MRSP, permitted, SBI, EBI, EBD).
+- Step text: what happened, then "**Expected:** ..." with the checkable result.
+- UML: Train (OBU) / RBC / Interlocking messages of the step (M3 MA, M136 position report, M132 MA
+  request ...).
+
+## Steps (tool sequence)
+1. Draw the line (skill etcs-l2-section) or insert a template; a train in trains.
+2. create_scenario {name, description}.
+3. Per step: routes {action: "set", id} when the MA grows; set_states {items: [{id: "TR1", at},
+   section states]}; show_etcs_state {train, routes, mode, level, speedKmh, message};
+   add_scenario_step {scenario, name, text, uml}; check_layout; export_drawing png (look at it).
+4. export_scenario {scenario, format: "html" | "pdf" | "slides"}.
+5. Verify.
+
+## Conventions
+- 4 to 6 steps: approach, pass BG (confidence reset), enter next section (release behind), MA
+  extension (new route set), braking to EoA.
+- States are incremental: list only what changes; "" resets one object.
+- simulate_train_run {routes, speedKmh, createScenario: true} makes a timed occupancy scenario
+  quickly; add show_etcs_state steps by hand for the on-board view.
+`;
+
+const U = (body: string): string => `@startuml\nparticipant "TR1 (OBU)" as T\nparticipant RBC1 as R\nparticipant Interlocking as I\n${body}\n@enduml`;
+
+const movementExample: SkillCall[] = [
+  { tool: 'apply_railway_script', input: { data: L2_LINE_SCRIPT } },
+  { tool: 'recompute_balise_data', input: { create: [5, 21, 27], apply: true } },
+  IXL_BLOCK,
+  { tool: 'create_scenario', input: { name: 'Train run L2', description: 'TR1 runs MB1 to MB5 under RBC1' } },
+  { tool: 'routes', input: { action: 'set', id: 'R1' } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 20.95 }, { id: 'TS0', state: 'occupied' }] } },
+  { tool: 'show_etcs_state', input: { train: 'TR1', routes: ['R1'], mode: 'FS', level: '2', speedKmh: 120, message: 'MA to MB3 (M3)' } },
+  {
+    tool: 'add_scenario_step',
+    input: { scenario: 'Train run L2', name: '1 Approach MB1', uml: U('I -> R: route R1 set\nR -> T: M3 MA (EoA MB3)\nT -> R: M136 position report (LRBG BG1)'), text: 'TR1 passed **BG1** (LRBG), runs in FS.\n\n**Expected:** MA to MB3, TS0 occupied, TS1 reserved.' },
+  },
+  { tool: 'check_layout', input: {} },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 21.6 }, { id: 'TS1', state: 'occupied' }, { id: 'TS0', state: 'free' }] } },
+  { tool: 'show_etcs_state', input: { train: 'TR1', routes: ['R1'], mode: 'FS', level: '2', speedKmh: 120 } },
+  { tool: 'add_scenario_step', input: { scenario: 'Train run L2', name: '2 In TS1', uml: U('T -> R: M136 position report\nI -> R: TS1 occupied'), text: '**Expected:** TS1 occupied, TS0 free; confidence grows with the distance from BG1.' } },
+  { tool: 'routes', input: { action: 'set', id: 'R2' } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 23.4 }, { id: 'TS2', state: 'occupied' }, { id: 'TS1', state: 'free' }] } },
+  { tool: 'show_etcs_state', input: { train: 'TR1', routes: ['R2'], mode: 'FS', level: '2', speedKmh: 110, message: 'MA extended to MB5' } },
+  { tool: 'add_scenario_step', input: { scenario: 'Train run L2', name: '3 Passes BG2', uml: U('I -> R: route R2 set\nR -> T: M3 MA (EoA MB5)\nT -> R: M136 position report (LRBG BG2)'), text: '**Expected:** LRBG = BG2: confidence reset, TS1 released, EoA MB5.' } },
+  { tool: 'check_layout', input: {} },
+  { tool: 'check_drawing', input: {} },
+  { tool: 'export_drawing', input: { format: 'png' } },
+  { tool: 'export_scenario', input: { scenario: 'Train run L2', format: 'html' } },
+];
+
+const PROCEDURE_BODY = `
+## Data checklist
+- Procedure (Start of Mission, End of Mission, shunting, override, SR / OS / UN entry, level
+  transition, RBC-RBC handover, trip / post trip, reversing, joining / splitting, sleeping, Limited
+  Supervision, emergency stop), initial level and mode, the train, the RBC(s), position known or not.
+- Read the resource railway-drawer://docs/etcs-glossary: modes and transitions, message numbers
+  (Train to RBC 155, 159, 157, 129, 132, 136, 150, 156; RBC to Train 32, 8, 41, 3, 2, 24, 15, 16, 39,
+  43, 28, 27, 6), packets 41 / 42 / 131, confidence interval, MA and braking curves, DMI.
+
+## Steps (tool sequence)
+1. Layout: a short ETCS line (skill etcs-l2-section, or a template: list_templates
+   {query: "level transition L2"}). Add what the procedure needs: a second RBC for handover (rbcs,
+   and a border marker), a main signal and packet 41 for a level transition, a reversing area or
+   stop marker for trip.
+2. recompute_balise_data {create: [5, 21, 27], apply: true}; set_balise_packets for 41 / 131 (mode
+   append) when the procedure uses them.
+3. create_scenario {name: "<procedure>", description: "SUBSET-026 <procedure>, <initial state>"}.
+4. One step per phase of the procedure. In each step:
+   - set_states (train at, sections, aspects) and routes set when the MA is given or extended;
+   - show_etcs_state {train, routes (omit for no MA), mode, level, confidence (false while the
+     position is unknown or invalid), speedKmh, permittedKmh, message (DMI text)};
+   - add_scenario_step {scenario, name, uml (OBU / RBC / IXL messages with numbers, e.g.
+     "T -> R: M155 Initiation of communication session"), text ending with "**Expected:** ..."};
+   - check_layout (0 issues) and export_drawing png: look at the step.
+5. check_drawing, export_scenario {format: "html"}.
+
+## Phase lists (start here, adapt)
+- Start of Mission (L2): 1 SB desk open, driver id, level 2 (no position); 2 session 155 / 32 / 159 and
+  157 SoM position report (unknown); 3 train data 129 / 8, 41 train accepted; 4 Start: 132 then 2
+  SR authorisation (mode SR, no EoA); 5 first BG passed: 136 with LRBG, 3 MA, mode FS.
+- Level transition L1 to L2: 1 L1 FS with MA from BG (packet 12); 2 session opened (packet 42 /
+  155 / 32 / 159 / 129); 3 packet 41 read (L2 at the border), MA into L2 (3); 4 border passed, level
+  2 (136); 5 in L2, section released behind.
+- End of Mission: 150, 156 / 39, mode SB, sections stay occupied.
+- Shunting: 130, 28 (or 27 refused), mode SH, no MA, ceiling speed; exit to SB.
+- Trip / post trip: EoA passed (front beyond EoA), mode TR, emergency brake; acknowledgement, PT;
+  132, 3 new MA, FS (or 6 after trip).
+- RBC-RBC handover: MA with packet 131; second session (155 / 32 / 159) with RBC2; border passed, 136
+  to both; RBC1 terminates (156 / 39).
+- Emergency stop: 15 (conditional: stop location) or 16 (unconditional), 147 acknowledgement, mode
+  TR when the stop is passed, 18 revocation.
+- Override: driver override, pass the EoA in SR without trip, then 3 new MA.
+
+## Conventions
+- Name steps "N short phase" ("1 Desk open (SB)"); keep the UML participants the same in every step
+  ("TR1 (OBU)", RBC1, Interlocking).
+- Show confidence false until the first balise group gives the position; afterwards it grows with
+  distance and resets at each balise group.
+- Packet 42 is not in the packet schema: mention it in the text and UML.
+`;
+
+const SOM = 'Start of Mission L2';
+const somExample: SkillCall[] = [
+  { tool: 'apply_railway_script', input: { data: L2_LINE_SCRIPT } },
+  { tool: 'recompute_balise_data', input: { create: [5, 21, 27], apply: true } },
+  IXL_BLOCK,
+  { tool: 'create_scenario', input: { name: SOM, description: 'SUBSET-026 Start of Mission, position unknown' } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 21.3 }, { id: 'TS1', state: 'occupied' }] } },
+  { tool: 'show_etcs_state', input: { train: 'TR1', mode: 'SB', level: '2', confidence: false, message: 'Driver ID and Level 2 entered; position invalid' } },
+  { tool: 'add_scenario_step', input: { scenario: SOM, name: '1 Desk open (SB)', uml: U('T -> T: desk opened, driver ID, level 2'), text: 'Train in **SB**, no LRBG stored.\n\n**Expected:** TS1 occupied (axle counter), no MA, no session.' } },
+  { tool: 'show_etcs_state', input: { train: 'TR1', mode: 'SB', level: '2', confidence: false, message: 'SoM position report: position unknown' } },
+  {
+    tool: 'add_scenario_step',
+    input: { scenario: SOM, name: '2 Session, SoM position report', uml: U('T -> R: M155 Initiation of communication session\nR -> T: M32 Configuration determination\nT -> R: M159 Session established\nT -> R: M157 SoM position report (unknown)'), text: '**Expected:** session established with RBC1; RBC learns the position is unknown.' },
+  },
+  { tool: 'show_etcs_state', input: { train: 'TR1', mode: 'SB', level: '2', confidence: false, message: 'Train accepted by RBC1 (M41)' } },
+  { tool: 'add_scenario_step', input: { scenario: SOM, name: '3 Train data, train accepted', uml: U('T -> R: M129 Validated train data\nR -> T: M8 Acknowledgement of train data\nR -> T: M41 Train accepted'), text: '**Expected:** train accepted; still no MA.' } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 21.6 }] } },
+  { tool: 'show_etcs_state', input: { train: 'TR1', mode: 'SR', level: '2', confidence: false, speedKmh: 30, permittedKmh: 40, message: 'SR authorised (M2): drive on sight to the next balise group' } },
+  { tool: 'add_scenario_step', input: { scenario: SOM, name: '4 Start: SR', uml: U('T -> R: M132 MA request\nR -> T: M2 SR authorisation'), text: '**Expected:** mode **SR**, ceiling 40 km/h, no EoA shown.' } },
+  { tool: 'routes', input: { action: 'set', id: 'R2' } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 22.95 }] } },
+  { tool: 'show_etcs_state', input: { train: 'TR1', routes: ['R2'], mode: 'FS', level: '2', speedKmh: 40, message: 'Position known (LRBG BG2), MA to MB5 (M3)' } },
+  { tool: 'add_scenario_step', input: { scenario: SOM, name: '5 BG2 passed: FS', uml: U('T -> R: M136 Position report (LRBG BG2)\nI -> R: route R2 set\nR -> T: M3 MA (EoA MB5)'), text: '**Expected:** confidence interval from BG2, FS with MA to MB5, TS2 reserved.' } },
+  { tool: 'check_layout', input: {} },
+  { tool: 'check_drawing', input: {} },
+  { tool: 'export_drawing', input: { format: 'png' } },
+  { tool: 'export_scenario', input: { scenario: SOM, format: 'html' } },
+];
+
+export const ETCS_SKILLS: Skill[] = [
+  {
+    name: 'etcs-l2-section',
+    title: 'Draw an ETCS Level 2 section',
+    description: 'Draw an ETCS Level 2 line section: marker boards, axle counters, balise groups with packets (linking, gradients, speed profile), RBC and interlocking, speed boards, km posts; check the speed profile.',
+    args: [
+      { name: 'km', description: 'Km range, e.g. 20.0-26.0.' },
+      { name: 'block', description: 'Block length / number of marker boards.' },
+      { name: 'speeds', description: 'Line speed, speed restrictions, gradients.' },
+      { name: 'rbc', description: 'RBC id / NID_C / NID_RBC.' },
+    ],
+    body: L2_BODY,
+    example: [
+      { tool: 'apply_railway_script', input: { data: L2_LINE_SCRIPT } },
+      { tool: 'recompute_balise_data', input: { create: [5, 21, 27], apply: true } },
+      {
+        tool: 'place_on_track',
+        input: {
+          items: [
+            { id: 'KM22', type: 'kmPost', track: 'T1', at: 22.5 },
+            { id: 'KM24', type: 'kmPost', track: 'T1', at: 24.5 },
+            { id: 'V160', type: 'speedBoard', track: 'T1', at: 20.3, label: '160', side: 'below' },
+            { id: 'V120', type: 'speedBoard', track: 'T1', at: 21.05, label: '120', side: 'below' },
+          ],
+        },
+      },
+      IXL_BLOCK,
+      { tool: 'get_balise_data', input: { group: 'BG1' } },
+      { tool: 'get_speed_profile', input: { routes: ['R1', 'R2'] } },
+      { tool: 'check_drawing', input: {} },
+      { tool: 'check_layout', input: {} },
+      { tool: 'export_drawing', input: { format: 'png' } },
+    ],
+    verify: '5. get_speed_profile: EoA at the last marker board, SvL at the end of the overlap; get_balise_data shows no validation problems.',
+  },
+  {
+    name: 'etcs-train-movement-scenario',
+    title: 'ETCS train movement scenario',
+    description: 'Scenario of a train running under ETCS: per step occupancy, aspects / routes, balise groups passed, position confidence, MA with EoA / SvL and braking curves, DMI; one PNG per step.',
+    args: [
+      { name: 'route', description: 'Routes / km range the train runs over.' },
+      { name: 'train', description: 'Train id, length, max speed, ETCS level.' },
+      { name: 'steps', description: 'Number of steps or the moments to show.' },
+    ],
+    body: MOVEMENT_BODY,
+    example: movementExample,
+    verify: '5. list_scenarios: every step has a drawing, text and UML; the overlay (confidence, MA, DMI) changes from step to step.',
+  },
+  {
+    name: 'subset026-procedure-scenario',
+    title: 'SUBSET-026 procedure scenario',
+    description: 'Draw a SUBSET-026 chapter 5 procedure (Start of Mission, End of Mission, shunting, override, SR / OS / UN, level transition, RBC handover, trip / post trip, reversing, joining / splitting, sleeping, LS, emergency stop) as a scenario with modes, levels, messages, MA, position confidence and DMI per step.',
+    args: [
+      { name: 'procedure', description: 'Procedure name, e.g. "Start of Mission" or "Level transition L1 to L2".', required: true },
+      { name: 'level', description: 'ETCS level(s) involved.' },
+      { name: 'variant', description: 'Variant, e.g. position unknown / valid, transition with or without announcement.' },
+    ],
+    body: PROCEDURE_BODY,
+    exampleNote: 'Worked example: Start of Mission in Level 2 with unknown position. For Level transition L1 to L2 use the same line with S1 (main) instead of MB1, train etcsLevel "1" and on BG2: set_balise_packets {"group": "BG2", "mode": "append", "packets": [{"nid": 41, "vars": {"Q_DIR": 1, "Q_SCALE": 1, "D_LEVELTR": 150, "M_LEVELTR": 3, "L_ACKLEVELTR": 500}}]}.',
+    example: somExample,
+    verify: '5. Each step: the DMI mode / level and the UML messages match the phase; confidence false until the first balise group.',
+  },
+];
+
+export const LEVEL_TRANSITION_PACKET: SkillCall = {
+  tool: 'set_balise_packets',
+  input: { group: 'BG2', mode: 'append', packets: [{ nid: 41, vars: { Q_DIR: 1, Q_SCALE: 1, D_LEVELTR: 150, M_LEVELTR: 3, L_ACKLEVELTR: 500 } }] },
+};

@@ -1,6 +1,6 @@
 # AI assistant
 
-- One tool core for the in-app chat and MCP: `tool-defs.ts` (47 tools, JSON Schemas, `additionalProperties: false`),
+- One tool core for the in-app chat and MCP: `tool-defs.ts` (53 tools, JSON Schemas, `additionalProperties: false`),
   `schema-check.ts` (strict validator, also used by the Worker / local server), `tools.ts` `executeAiTool(target, name,
   input)` (never throws; at most ONE undoable edit per call, edits reported for "Undo AI turn"), `target.ts` `AiTarget`
   (graph, undo, Railway Script store/session, optional catalogue/templates/render/download), `app-target.ts` (the ACTIVE
@@ -20,6 +20,24 @@
   `exportScenarioFile`: no dialog). `etcs-tools.ts` (`get_balise_data`, `set_balise_packets`, `recompute_balise_data`: [etcs-data.md](etcs-data.md)). `speed-profile-tool.ts` `get_speed_profile` ([speed-profiles.md](speed-profiles.md)). `suggestion-tools.ts` `suggest_next_objects` / `apply_suggestion` (the smart suggestions engine, [suggestions.md](suggestions.md)). `train-run-tool.ts` `simulate_train_run` (train run events, optional scenario in one
   undoable edit via `scenarioEdit`; [train-run.md](train-run.md)). Headless MCP: scenarios from/to the step pages. Pure modules (no DOM at import): tool-defs,
   schema-check, system-prompt, bridge/protocol, bridge/relay, mcp/* — keep them so (the Worker bundles them).
+- Skills and visual checks (learned by drawing through MCP only; pitfalls in [ai-lessons.md](ai-lessons.md)):
+  `skills/` is the one source of the guided workflows (`SKILL_NAMES` in `names.ts`; content in `skills-layout.ts`,
+  `skills-etcs.ts`, `skills-scenario.ts`; Markdown in template strings with `~~~` fences so the same TS modules load in
+  Vite, wrangler/esbuild, vitest and tools/mcp-local without `?raw`). `renderSkill(skill, args)` = request block +
+  body + worked example JSON + the common verification (check_drawing + check_layout + export_drawing png). Served
+  by `mcp-server.ts` as prompts (`registerPrompt`, string args via `jsonSchemaInput`, required args enforced) and
+  resources (`registerResource`, `railway-drawer://docs/<id>`, `resources.ts`; the grammar is
+  `railwayScriptReference()` of `system-prompt.ts`), by `get_skill` (`skill-tool.ts`) in the chat, and as the Claude
+  Code skill (`claude-skill.ts`, written by the setup script). MCP `instructions` are the short `MCP_INSTRUCTIONS`
+  (the long chat system prompt is no longer sent to MCP clients); the chat system prompt names the skills and
+  points to `get_skill`. `layout-lint.ts` `lintLayout(model)` = `check_layout` (label boxes from text + label
+  position, placeholders resolved; routes layer, invisible anchors, containment and symbol internals skipped).
+  `etcs-overlay-tool.ts` `show_etcs_state` (layer `rd-etcs-overlay`, ids `rd-etcs-overlay-N`, confidence =
+  Q_LOCACC + odometry % since the LRBG, MA from `buildSpeedProfile` / `analyseSpeedProfile`). Trains move via
+  `applyMoves` (`step-actions.ts`) so route states survive. Tests: `skills.test.ts` (lint + every worked example
+  headless with 0 errors / 0 layout issues + lessons doc in sync), `mcp-skills.test.ts` (prompts / resources over
+  the Worker handler and the local server factory on an in-memory transport), `visual-etcs-tools.test.ts`, e2e
+  `mcp-skills.spec.ts`.
 - Panel UX: the empty chat shows "Try:" example chips (`ai-example`, `AI_EXAMPLE_PROMPTS`) that fill the message box; the
   key privacy note is behind the "About your key" disclosure (`ai-about-key`); opening the panel focuses the message box,
   never the key field.

@@ -101,6 +101,7 @@ export function mountSetupScript(container: HTMLElement, host: SetupScriptHost):
   let client: SetupClient = 'both';
   let mode: SetupMode = 'remote';
   let serverPath = '';
+  let skill = true;
   let current: SetupScript | null = null;
 
   const root = el('div', 'rd-ai-setup-body');
@@ -128,6 +129,18 @@ export function mountSetupScript(container: HTMLElement, host: SetupScriptHost):
     render();
   });
   grid.append(osSel.wrap, clientSel.wrap, modeSel.wrap);
+
+  // Claude Code: also install the railway-drawer skill (guided workflows, offline copy of the MCP prompts)
+  const skillRow = el('label', 'rd-ai-setup-skill');
+  const skillBox = el('input');
+  skillBox.type = 'checkbox';
+  skillBox.checked = skill;
+  skillBox.dataset.testid = 'ai-setup-skill';
+  skillBox.addEventListener('change', () => {
+    skill = skillBox.checked;
+    render();
+  });
+  skillRow.append(skillBox, document.createTextNode(' Also install the Claude Code skill "railway-drawer" (~/.claude/skills: drawing workflows and references)'));
 
   // local mode: the server path of the user's repository clone
   const localBox = el('div', 'rd-ai-field');
@@ -230,7 +243,7 @@ export function mountSetupScript(container: HTMLElement, host: SetupScriptHost):
   if (host.remoteControls) remoteSlot.append(host.remoteControls);
   const localSlot = el('div', 'rd-ai-setup-controls');
   if (host.localControls) localSlot.append(host.localControls);
-  root.append(intro, grid, remoteSlot, localBox, needPairing, error, warning, scriptBox, desktopAlt, testRow, localSlot);
+  root.append(intro, grid, skillRow, remoteSlot, localBox, needPairing, error, warning, scriptBox, desktopAlt, testRow, localSlot);
   container.replaceChildren(root);
 
   function render(): void {
@@ -240,6 +253,7 @@ export function mountSetupScript(container: HTMLElement, host: SetupScriptHost):
     remoteSlot.hidden = mode !== 'remote' || !remote;
     testRow.hidden = mode !== 'remote';
     desktopAlt.hidden = mode !== 'remote' || client === 'code';
+    skillRow.hidden = client === 'desktop';
     needPairing.hidden = !(mode === 'remote' && !remote);
     current = null;
     error.textContent = '';
@@ -253,8 +267,8 @@ export function mountSetupScript(container: HTMLElement, host: SetupScriptHost):
       const local = host.local();
       current =
         mode === 'remote' && remote
-          ? generateSetupScript({ os, client, mode, origin: host.origin, token: formatPairingToken(remote.token), expiresAt: remote.expiresAt })
-          : generateSetupScript({ os, client, mode, origin: host.origin, token: formatPairingToken(local.token), port: local.port, serverPath });
+          ? generateSetupScript({ os, client, mode, origin: host.origin, token: formatPairingToken(remote.token), expiresAt: remote.expiresAt, skill })
+          : generateSetupScript({ os, client, mode, origin: host.origin, token: formatPairingToken(local.token), port: local.port, serverPath, skill });
     } catch (e) {
       if (!(e instanceof SetupInputError)) throw e;
       // an empty path is the normal start of local mode: a hint, not an alarm

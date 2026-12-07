@@ -120,7 +120,9 @@ export function parseSnapshotCells(xml: string): Map<string, SnapshotCell> {
           if (!OBJECT_ATTRS_IGNORED.has(attr.name)) data[attr.name] = attr.value;
         }
       }
-      const rawLabel = wrapper ? (wrapper.getAttribute('label') ?? '') : (cellEl.getAttribute('value') ?? '');
+      let rawLabel = wrapper ? (wrapper.getAttribute('label') ?? '') : (cellEl.getAttribute('value') ?? '');
+      // draw.io placeholders (`%rdId%` with placeholders="1"): the text the reader sees
+      if (wrapper && wrapper.getAttribute('placeholders') === '1') rawLabel = rawLabel.replace(/%([A-Za-z0-9_]+)%/g, (_m, name: string) => wrapper.getAttribute(name) ?? '');
       const geoEl = Array.from(cellEl.children).find((c) => c.tagName === 'mxGeometry') ?? null;
       const points: Array<{ x: number; y: number }> = [];
       let sourcePoint: { x: number; y: number } | null = null;

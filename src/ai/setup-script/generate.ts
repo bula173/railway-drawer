@@ -9,6 +9,11 @@
  *   - Claude Code: `claude mcp remove <name> -s user` (errors ignored), then `claude mcp add` in user
  *     scope (remote: `--transport http <url> --header "Authorization: Bearer <code>"`; local: stdio
  *     `node <server.mjs>` with the token / port as `--env`). A clear message when `claude` is missing.
+ *   - Claude Code skill (optional, `skill`): writes the "railway-drawer" skill (SKILL.md + workflow
+ *     and reference files, skills/claude-skill.ts) to ${CLAUDE_CONFIG_DIR:-~/.claude}/skills/
+ *     railway-drawer/; unchanged files are not written, a changed file is backed up first
+ *     (<file>.bak-<timestamp>). The texts are constants of this app, written through quoted
+ *     here-documents (sh) / literal here-strings (PowerShell), so nothing in them is expanded.
  *   - Claude Desktop: merges ONE entry into claude_desktop_config.json at the OS path (timestamped
  *     backup first, file created when missing, other servers kept, unchanged entry = no write). The
  *     config file only takes stdio commands, so the remote server goes through `npx -y mcp-remote
@@ -24,6 +29,8 @@
  * environment, so no value is ever parsed as code.
  */
 import { formatPairingToken, parsePairingToken } from '../bridge/protocol';
+import { CLAUDE_SKILL_NAME, claudeSkillFiles } from '../skills/claude-skill';
+import type { SkillFile } from '../skills/claude-skill';
 
 export type SetupOs = 'windows' | 'macos' | 'linux';
 export type SetupClient = 'desktop' | 'code' | 'both';
@@ -61,6 +68,8 @@ export interface SetupInput {
   port?: number;
   /** Local: absolute path of tools/mcp-local/dist/railway-drawer-mcp.mjs on the user's machine. */
   serverPath?: string;
+  /** Claude Code: also install the Railway Drawer skill (~/.claude/skills/railway-drawer). */
+  skill?: boolean;
 }
 
 export interface SetupScript {
@@ -165,6 +174,7 @@ interface Plan {
   serverPath?: string;
   /** Local: extra RAILWAY_DRAWER_ORIGINS value, when the page's origin is not a default. */
   origins?: string;
+  skill: boolean;
 }
 
 /** The Claude Desktop entry as written (command / PATH are completed at run time on macOS / Linux). */
@@ -184,7 +194,7 @@ function plan(input: SetupInput): Plan {
   const origin = validateOrigin(input.origin);
   const token = validateToken(input.token);
   if (input.mode === 'remote') {
-    return { os: input.os, client: input.client, mode: 'remote', name: REMOTE_SERVER_NAME, origin, url: `${origin}/mcp`, token, expires: validateExpiry(input.expiresAt) };
+    return { os: input.os, client: input.client, mode: 'remote', name: REMOTE_SERVER_NAME, origin, url: `${origin}/mcp`, token, expires: validateExpiry(input.expiresAt), skill: input.skill === true };
   }
   return {
     os: input.os,
@@ -197,11 +207,98 @@ function plan(input: SetupInput): Plan {
     port: validatePort(input.port),
     serverPath: validateServerPath(input.serverPath, input.os),
     origins: localOriginCovered(origin) ? undefined : [origin, ...LOCAL_DEFAULT_ORIGINS].join(','),
+    skill: input.skill === true,
   };
 }
 
 const wantsCode = (p: Plan): boolean => p.client !== 'desktop';
 const wantsDesktop = (p: Plan): boolean => p.client !== 'code';
+const wantsSkill = (p: Plan): boolean => wantsCode(p) && p.skill;
+
+/** Here-document delimiter of the skill files (sh). */
+export const SKILL_EOF = 'RD_SKILL_EOF';
+const SKILL_PATH = /^[a-z0-9-]+(?:\/[a-z0-9-]+)*\.md$/i;
+
+/** The skill files, checked so they can go into a quoted here-document / literal here-string. */
+export function setupSkillFiles(): SkillFile[] {
+  const files = claudeSkillFiles();
+  for (const f of files) {
+    if (!SKILL_PATH.test(f.path)) throw new SetupInputError(`Invalid skill file path: ${f.path}`);
+    for (const line of f.content.split('\n')) {
+      if (line === SKILL_EOF || line.startsWith("'@")) throw new SetupInputError(`Skill file ${f.path} contains a line the script cannot quote`);
+    }
+  }
+  return files;
+}
+
+function shSkillLines(): string[] {
+  const L = [
+    '# --- Claude Code skill (railway-drawer) ---',
+    `RD_SKILL_DIR="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/${CLAUDE_SKILL_NAME}"`,
+    'RD_SKILL_STAMP=$(date +%Y%m%d-%H%M%S)',
+    'RD_SKILL_CHANGED=0',
+    'RD_SKILL_SAME=0',
+    'RD_SKILL_OK=1',
+    'rd_skill_file() {',
+    '  f="$RD_SKILL_DIR/$1"',
+    '  t="$f.tmp-$$"',
+    '  if ! mkdir -p "$(dirname "$f")" || ! cat > "$t"; then rm -f "$t"; RD_SKILL_OK=0; return 1; fi',
+    '  if [ -f "$f" ] && cmp -s "$t" "$f"; then rm -f "$t"; RD_SKILL_SAME=$((RD_SKILL_SAME + 1)); return 0; fi',
+    '  if [ -f "$f" ]; then cp "$f" "$f.bak-$RD_SKILL_STAMP" && say "Claude Code skill: backup of the old file: $f.bak-$RD_SKILL_STAMP"; fi',
+    '  if mv "$t" "$f"; then RD_SKILL_CHANGED=$((RD_SKILL_CHANGED + 1)); else rm -f "$t"; RD_SKILL_OK=0; return 1; fi',
+    '}',
+  ];
+  for (const f of setupSkillFiles()) L.push(`rd_skill_file ${shQuote(f.path)} <<'${SKILL_EOF}'`, ...f.content.trimEnd().split('\n'), SKILL_EOF);
+  L.push(
+    'if [ "$RD_SKILL_OK" -eq 1 ]; then',
+    '  if [ "$RD_SKILL_CHANGED" -gt 0 ]; then say "Claude Code skill: $RD_SKILL_CHANGED file(s) written in $RD_SKILL_DIR ($RD_SKILL_SAME unchanged)"; else say "Claude Code skill: up to date in $RD_SKILL_DIR"; fi',
+    'else',
+    '  warn "Claude Code skill: could not write $RD_SKILL_DIR (see the message above)."',
+    '  RD_FAILED=1',
+    'fi',
+    ''
+  );
+  return L;
+}
+
+/** Writes one skill file in PowerShell: unchanged = no write, changed = backup first. */
+export const SKILL_PS = [
+  'function Write-RdSkillFile([string]$Rel, [string]$Text) {',
+  '  $f = Join-Path $RdSkillDir $Rel',
+  '  $d = Split-Path -Parent $f',
+  '  if (-not (Test-Path -LiteralPath $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }',
+  '  $Text = ($Text -replace "`r`n", "`n") + "`n"',
+  '  if (Test-Path -LiteralPath $f -PathType Leaf) {',
+  '    if ([System.IO.File]::ReadAllText($f) -ceq $Text) { $script:RdSkillSame++; return }',
+  "    $b = $f + '.bak-' + (Get-Date -Format 'yyyyMMdd-HHmmss')",
+  '    Copy-Item -LiteralPath $f -Destination $b -Force',
+  '    Write-Host "Claude Code skill: backup of the old file: $b"',
+  '  }',
+  '  [System.IO.File]::WriteAllText($f, $Text, (New-Object System.Text.UTF8Encoding($false)))',
+  '  $script:RdSkillChanged++',
+  '}',
+].join('\n');
+
+function psSkillLines(): string[] {
+  const L = [
+    '# --- Claude Code skill (railway-drawer) ---',
+    ...SKILL_PS.split('\n'),
+    `$RdSkillDir = if ($env:CLAUDE_CONFIG_DIR) { Join-Path $env:CLAUDE_CONFIG_DIR 'skills\\${CLAUDE_SKILL_NAME}' } else { Join-Path $env:USERPROFILE '.claude\\skills\\${CLAUDE_SKILL_NAME}' }`,
+    '$RdSkillChanged = 0',
+    '$RdSkillSame = 0',
+    'try {',
+  ];
+  for (const f of setupSkillFiles()) L.push(`  Write-RdSkillFile ${psQuote(f.path)} @'`, ...f.content.trimEnd().split('\n'), "'@");
+  L.push(
+    '  if ($RdSkillChanged -gt 0) { Write-Host "Claude Code skill: $RdSkillChanged file(s) written in $RdSkillDir ($RdSkillSame unchanged)" } else { Write-Host "Claude Code skill: up to date in $RdSkillDir" }',
+    '} catch {',
+    '  Write-Host "Claude Code skill: could not write $RdSkillDir ($($_.Exception.Message))" -ForegroundColor Yellow',
+    '  $RdFailed = $true',
+    '}',
+    ''
+  );
+  return L;
+}
 
 export function setupFileName(os: SetupOs): string {
   return `${SETUP_FILE_BASE}.${os === 'windows' ? 'ps1' : os === 'macos' ? 'command' : 'sh'}`;
@@ -236,7 +333,7 @@ function headerLines(p: Plan, comment: string): string[] {
       ? `The pairing code expires ${new Date((p.expires ?? 0) * 1000).toISOString()} (or with New code / Disconnect): then generate the script again.`
       : 'The token stays valid until "New local token" in the AI panel.',
     `Run: ${runHint(p.os)}`,
-    `Safe to run again: it only replaces the "${p.name}" MCP server entry.`,
+    `Safe to run again: it only replaces the "${p.name}" MCP server entry${wantsSkill(p) ? ' and the railway-drawer skill files (a changed file is backed up first)' : ''}.`,
   ];
   return lines.map((l) => `${comment} ${l}`);
 }
@@ -355,6 +452,7 @@ function shScript(p: Plan): string {
       ''
     );
   }
+  if (wantsSkill(p)) L.push(...shSkillLines());
   if (wantsDesktop(p)) {
     L.push('# --- Claude Desktop (claude_desktop_config.json, merged by a JSON parser) ---', 'rd_merge() {');
     L.push(
@@ -518,6 +616,7 @@ function powershellScript(p: Plan): string {
       ''
     );
   }
+  if (wantsSkill(p)) L.push(...psSkillLines());
   if (wantsDesktop(p)) {
     L.push('# --- Claude Desktop (claude_desktop_config.json, merged with ConvertFrom-Json / ConvertTo-Json) ---', ...MERGE_PS.split('\n'), '');
     L.push("$RdConfig = Join-Path $env:APPDATA 'Claude\\claude_desktop_config.json'");

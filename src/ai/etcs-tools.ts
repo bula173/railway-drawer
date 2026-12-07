@@ -77,30 +77,94 @@ export const setBalisePackets: Executor = async (target, input) => {
   return ok(`Stored ${data.packets.length} packet(s) on ${g.o.id}`, { group: g.o.id, packets: data.packets.map((p) => p.nid), telegramBits: buildTelegrams(data, g.ctx).map((t) => t.bits), warnings: warnings.map((w) => w.message) });
 };
 
+/** Variables recompute_balise_data computes per packet (left empty in created packets). */
+const COMPUTED_VARS: Record<number, string[]> = {
+  5: ['D_LINK', 'NID_BG', 'NID_C', 'Q_NEWCOUNTRY', 'Q_LINKORIENTATION', 'links'],
+  12: ['L_ENDSECTION'],
+  21: ['D_GRADIENT', 'Q_GDIR', 'G_A', 'steps'],
+  27: ['D_STATIC', 'V_STATIC', 'steps', 'diff'],
+};
+
 export const recomputeBaliseData: Executor = async (target, input) => {
   const model = target.graph.getDataModel();
   const env = etcsEnvFromModel(model);
-  const groups = typeof input.group === 'string' && input.group.trim() ? [findGroup(env, input.group)] : env.groups.filter((g) => g.data);
+  const create = Array.isArray(input.create) ? (input.create as number[]) : [];
+  const groups = typeof input.group === 'string' && input.group.trim() ? [findGroup(env, input.group)] : env.groups.filter((g) => g.data || create.length > 0);
   const results: Array<Record<string, unknown>> = [];
   const updates = new Map<string, EtcsGroupData>();
   for (const g of groups) {
-    if (!g.data) {
-      results.push({ group: g.o.id, note: 'no ETCS data (add packets first with set_balise_packets)' });
+    // `create`: packets the group lacks start empty (direction of the group, metre scale) and get
+    // every value from the drawing below
+    let data = g.data;
+    const missing = create.filter((nid) => !(data?.packets ?? []).some((p) => p.nid === nid));
+    if (missing.length > 0) {
+      const base = data ? cloneEtcsData(data) : emptyEtcsData();
+      const qDir = g.orientation === 'reverse' ? 0 : 1;
+      // schema defaults for the rest, but not for what the drawing gives (a default there would count as "set by hand")
+      base.packets.push(
+        ...missing.map((nid) => {
+          const p = withDefaults({ nid, vars: { Q_DIR: qDir, Q_SCALE: 1 } } as EtcsPacket);
+          const vars = { ...p.vars };
+          for (const k of COMPUTED_VARS[nid] ?? []) delete vars[k];
+          return { ...p, vars } as EtcsPacket;
+        })
+      );
+      data = base;
+    }
+    if (!data) {
+      results.push({ group: g.o.id, note: 'no ETCS data: give create [5, 21, 27] (packets to create and fill) or store packets with set_balise_packets' });
       continue;
     }
-    const r = recomputeGroup(env, g, g.data);
+    let r = recomputeGroup(env, g, data);
+    // a created packet the drawing cannot complete (packet 5 of the last group: nothing ahead) is dropped
+    const dropped: number[] = [];
+    const whyDropped: string[] = [];
+    if (missing.length > 0) {
+      const errs = validateEtcsData(r.data, g.ctx).filter((p) => p.severity === 'error');
+      const bad = new Set(
+        errs
+          .map((p) => /^Packet (\d+) \(/.exec(p.message)?.[1])
+          .filter((n): n is string => !!n)
+          .map((n) => r.data.packets[Number(n) - 1]?.nid)
+          .filter((nid): nid is number => missing.includes(nid as number))
+      );
+      if (bad.size > 0) {
+        data = { ...data, packets: data.packets.filter((p) => !(bad.has(p.nid) && missing.includes(p.nid))) };
+        dropped.push(...bad);
+        whyDropped.push(...errs.map((e) => e.message).slice(0, 4));
+        r = recomputeGroup(env, g, data);
+      }
+    }
+    if (!g.data && data.packets.length === 0) {
+      results.push({ group: g.o.id, notCreated: dropped.map((n) => `packet ${n}: the drawing does not give its values`) });
+      continue;
+    }
     results.push({
       group: g.o.id,
-      filled: r.filled.map((f) => `packet ${g.data!.packets[f.packet]?.nid}: ${f.path}`),
+      ...(missing.length > 0 ? { created: missing.filter((n) => !dropped.includes(n)) } : {}),
+      ...(dropped.length > 0 ? { notCreated: dropped.map((n) => `packet ${n}: the drawing does not give all its values`), why: whyDropped } : {}),
+      filled: r.filled.map((f) => `packet ${data!.packets[f.packet]?.nid}: ${f.path}`),
       mismatches: r.mismatches.map((m) => m.message),
       notes: r.notes,
       ...(input.apply === true ? {} : { computed: r.data.packets.map((p) => ({ nid: p.nid, vars: p.vars })) }),
     });
-    if (serializeEtcsData(r.data) !== serializeEtcsData(g.data)) updates.set(g.o.cellId, r.data);
+    const errors = validateEtcsData(r.data, g.ctx).filter((p) => p.severity === 'error');
+    if (errors.length > 0) {
+      results[results.length - 1].errors = errors.slice(0, 8).map((p) => p.message);
+      results[results.length - 1].stored = false;
+      continue;
+    }
+    if (!g.data || serializeEtcsData(r.data) !== serializeEtcsData(g.data)) updates.set(g.o.cellId, r.data);
   }
   if (input.apply === true && updates.size > 0) {
     const cells = groups.filter((g) => updates.has(g.o.cellId)).map((g) => g.o.cell);
     setEtcsData(model, cells, (cell) => updates.get(String(cell.getId())) ?? null);
+  }
+  if (groups.length === 0) {
+    return ok('No balise group has ETCS data yet: nothing to recompute', {
+      groups: [],
+      hint: 'Recompute fills the packets a group has. To create them from the drawing: recompute_balise_data {"create": [5, 21, 27], "apply": true} (linking, gradient, static speed profile for every group), or store packets by hand with set_balise_packets.',
+    });
   }
   return ok(`Recomputed ${groups.length} group(s)${input.apply === true ? `, ${updates.size} updated` : ' (not stored: apply=true stores them)'}`, { groups: results });
 };

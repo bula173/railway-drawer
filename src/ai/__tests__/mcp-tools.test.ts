@@ -69,7 +69,8 @@ describe('new tools over the remote MCP endpoint', () => {
       expect(tool, name).toBeDefined();
       expect(tool!.description, name).toMatch(/Example: \{|\(id from|topic:|Without id/);
     }
-    expect(tools.length).toBeLessThanOrEqual(50);
+    // a sanity bound against accidental tool sprawl (no MCP client limit at this size); raise deliberately
+    expect(tools.length).toBeLessThanOrEqual(64);
     expect(tools.find((x) => x.name === 'pages')!.annotations).toMatchObject({ destructiveHint: true, readOnlyHint: false });
     expect(tools.find((x) => x.name === 'list_libraries')!.annotations).toMatchObject({ readOnlyHint: true });
     expect(tools.find((x) => x.name === 'connect_cells')!.inputSchema).toMatchObject({ required: ['connections'] });
