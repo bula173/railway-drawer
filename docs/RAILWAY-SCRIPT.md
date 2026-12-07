@@ -144,7 +144,19 @@ default removes it. "Generate from drawing" writes the non-default states.
 - Symbols: ERTMS library (`public/libraries/ertms.xml`): Track, Point Right (legs), Signal Right
   3/4, Signal Left 3, Single Balise Right / Balise Left, Train; the railML import's fallback shapes
   for the rest; marker boards / ETCS stop markers as small blue / yellow boards.
-- Routes are edges on the Routes layer (`rd-routes`), like the Route tool makes them.
+- **Crossovers**: two partner points facing each other between two tracks (W1 on T1 `to: T2`, W2 on
+  T2 `to: T1`, a short distance apart, the diverging legs leading back to each other) are drawn as ONE
+  diagonal: each points draws half of it, meeting in the middle (a warning when they are too close for
+  a readable diagonal). Do not add a short connector track for a crossover.
+- Labels: signals and boards show their ID (`%rdId%`): nominal below the track, reverse above; points
+  show their ID next to the junction; trains `TR1 ▶` / `◀ TR1` by direction. Tracks are drawn in a
+  neutral grey (light and dark theme).
+- RBCs without `x` / `y` are parked above the layout, centred.
+- Routes are edges on the Routes layer (`rd-routes`), like the Route tool makes them: thin and
+  translucent, label offset from the line; routes leaving the same entry signal stagger their labels.
+  PNG / SVG exports of the AI tools leave this layer out unless asked (`showRoutes`).
+- Cover every track completely with sections (track start to the first detection point, the last
+  one to the track end): an uncovered piece shows the bare track id in route paths.
 
 ## Validation and errors
 

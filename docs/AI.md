@@ -53,19 +53,22 @@ step** per call, compact JSON result + a one-line summary for the visible log.
 | `add_shapes` | Generic draw.io shapes (catalogue name, title, or style string) + connectors, placed at x/y. ERTMS symbols get their railway kind and ID. |
 | `search_shapes` | Searches the draw.io palettes, the ERTMS library and user libraries. |
 | `delete_cells` | By cell id or railway object id, or everything. |
-| `set_states` | `state` / `aspect` / `position` per object (docs/STATES.md), reset, reset all. |
+| `set_states` | `state` / `aspect` / `position` per object (docs/STATES.md), reset, reset all; trains move with `{id: "TR1", at: <front km>}` (route / overlap states are kept; also in scenario steps). |
 | `routes` | list / find / add / set / occupy / release on the drawn topology. |
 | `list_templates` | ERTMS + user templates ranked for `query` (English or Polish words; PL stems → EN terms, e.g. "wjazd" → entry/entrance/route, "przejście poziomu" → level transition). Per template: id, display + original name, summary (topic, ETCS level, counts of tracks/signals/sections/points/balise groups, signal ids), size, score. No match → all names. |
 | `describe_template` | One template as a Railway Script generated from its drawing (ids, kinds, tracks, km) + ids by kind + its other labels, to plan edits. |
 | `insert_template` | `mode: newTab` (default where tabs exist: opens it as a new, now active, tab; ids unchanged) or `intoTab` (one undo step, at `at` or the view centre; taken ids renumbered, returned as `renamed` template id → new id). Returns the object ids by kind. |
 | `check_drawing` | The railway data checks (Checks panel), incl. the configurable rule checks of the diagram (Railway > Rule Settings…). |
+| `check_layout` | Visual check of the shown page (what `check_drawing` cannot see): symbol-overlap, label-overlap, label-on-track, off-page, not-on-track, non-standard-size, edge-through-symbol, too-close (`src/railway/layout-lint.ts`; label boxes estimated from the text and label position). `skip`, `minSpacing`, `maxIssues`. `apply_railway_script` also returns a short `layout` summary. Read-only. |
+| `show_etcs_state` | ETCS on-board view of a train, drawn in a strip below the layout (layer `rd-etcs-overlay`, stable cell ids so scenario steps diff cleanly): confidence interval from the LRBG (Q_LOCACC + odometry % of the distance), min / max safe front, MA arrow to the EoA, EoA / SvL markers, DMI box (mode, level, V / V perm, message), speed-distance chart (MRSP, permitted, SBI, EBI, EBD; simplified, not certified). `routes` omitted = no MA; `confidence: false` for an unknown position; `clear: true` removes it. |
+| `get_skill` | A guided workflow (skill) as Markdown with the caller's arguments, or a reference text (`resource`); without arguments the list. Same content as the MCP prompts / resources (see "Skills" below). Read-only. |
 | `renumber_objects` | Automatic numbering (Railway > Renumber Objects…): conventions per kind (templates `S{n}`, `{side}{n}`, `W{n}`, `TC{n}`, ..., start, step, prefix/suffix, station prefix, PKP direction parity), order by km or x; references follow; one undo step; `dryRun` returns the plan. |
 | `get_interlocking_table` | The interlocking table of the drawn routes (points + facing/trailing, sections, overlap, flank protection, conflicting routes with codes, entry signal aspect); `lang: pl` = PKP-style Polish text. |
 | `get_route_conflicts` | Conflicting route pairs with reason codes (S/O/P/F/D) and details, plus the conflict matrix. |
 | `get_balise_data` | ETCS data of the balise groups: all groups (NID_C / NID_BG / balises / orientation / packet numbers) or one group (header, packets with physical values, telegram bits, problems). |
 | `set_balise_packets` | Stores packets (+ header values) on a group, `mode` replace / append; validated against the packet schema (ranges, required, N_ITER), refused with the errors; missing variables with a default take it; one undo step. |
-| `recompute_balise_data` | D_LINK / L_ENDSECTION / gradient / SSP from the drawing for one or all groups; hand-set values kept and reported as mismatches; `apply: true` stores (one undo step). |
-| `export_drawing` | png (returned as an image so the model can look at the drawing), svg, drawio, railML 3.2, Railway Script YAML/JSON; optional download. |
+| `recompute_balise_data` | D_LINK / L_ENDSECTION / gradient / SSP from the drawing for one or all groups; hand-set values kept and reported as mismatches; `apply: true` stores (one undo step). `create: [5, 12, 21, 27]` adds those packets to groups that lack them (fresh groups); a packet the drawing cannot fill (e.g. linking of the last group) is reported in `notCreated`. |
+| `export_drawing` | png (returned as an image so the model can look at the drawing), svg, drawio, railML 3.2, Railway Script YAML/JSON; optional download. png / svg leave out the route overlay layer unless `showRoutes: true`. |
 | `undo` | Undo n steps of the tab. |
 | `list_scenarios` | The tab's scenarios (Scenarios panel): ids, names, descriptions, steps (number, id, name, has UML / text). |
 | `create_scenario`, `update_scenario` | Create; rename / describe / `delete: true`. |
@@ -111,6 +114,24 @@ earlier copies (`ScenarioSet.captureState/restoreState`; scenarios changed in th
 So Ctrl+Z / redo, "Undo AI turn" and Discard in confirm mode revert scenario data and states together.
 The app writes the tab cache right after a scenario change (like the panel). Headless MCP: scenarios
 are read from and written to the file's step pages (`scenario-format.ts`).
+
+**Skills (guided workflows).** `src/ai/skills/` is the one source of nine workflows: `draw-station`,
+`draw-line-section`, `etcs-l2-section`, `build-scenario`, `etcs-train-movement-scenario`,
+`subset026-procedure-scenario`, `interlocking-review`, `uml-message-flow`, `pkp-numbering`. Each gives
+the data checklist, the steps with the exact tool sequence, the conventions, a worked example (tool
+calls as JSON) and the verification (`check_drawing` + `check_layout` + `export_drawing` png and look).
+They are served as MCP **prompts** (`prompts/list`, `prompts/get` with string arguments, e.g.
+`draw-station {layout, tracks, km, direction}`, `subset026-procedure-scenario {procedure (required),
+level, variant}`) by the remote Worker and the local server, as the `get_skill` tool in the chat, and
+as the Claude Code skill `railway-drawer` (setup script, below). Reference texts are MCP **resources**
+(`resources/list`, `resources/read`, `text/markdown`): `railway-drawer://docs/railway-script` (grammar,
+keys, examples), `.../symbols` (kinds, trackside types, libraries, connector presets, layout rules),
+`.../glossary` (conventions, PKP numbering, PL–EN vocabulary), `.../etcs-glossary` (levels, modes and
+transitions, RBC messages, packets 5/12/21/27/41/42/131, confidence, MA and braking curves, DMI,
+SUBSET-026 chapter 5 procedures) and `.../lessons` (pitfalls met while drawing with these tools =
+`docs/architecture/ai-lessons.md`). Unit tests run every worked example through the headless core
+(0 data errors, 0 layout issues) and check that every tool a skill names exists; the e2e
+`mcp-skills.spec.ts` runs them in the app with a PNG export.
 
 The system prompt (`system-prompt.ts`) teaches the Railway Script from the same sources as its JSON
 Schema (catalogue fields, aliases, state keys, nested lists, joints), the three built-in examples and
@@ -296,6 +317,11 @@ path in the UI; nothing to copy by hand):
   `npx -y mcp-remote https://<site>/mcp --header Authorization:${RAILWAY_DRAWER_AUTH}` with
   `RAILWAY_DRAWER_AUTH=Bearer <code>` in the entry's `env` — this needs **Node.js** (the script checks
   `node` / `npx`). Restart Claude Desktop afterwards (quit it completely).
+- **Claude Code skill** (checkbox, on by default when Claude Code is a client): the script also writes the
+  skill `railway-drawer` to `${CLAUDE_CONFIG_DIR:-~/.claude}/skills/railway-drawer/` (`SKILL.md` +
+  `workflows/<skill>.md` + `reference/<resource>.md`, the same texts as the MCP prompts / resources).
+  Unchanged files are not written; a changed file is backed up first (`<file>.bak-YYYYMMDD-HHMMSS`). The
+  texts go through quoted here-documents (sh) / literal here-strings (PowerShell), so nothing is expanded.
 - Scripts are safe to run again (they replace only their own entry) and print every change; the exit code
   is non-zero when a part could not be done.
 - **The script contains the pairing code (a secret).** Don't share or commit it; delete it after running. A
@@ -396,6 +422,8 @@ page reload).
 ## Files
 
 - `src/ai/tool-defs.ts`, `schema-check.ts`, `tools.ts`, `target.ts`, `shape-search.ts`, `system-prompt.ts`
+- `src/ai/skills/` (skills: `index.ts`, `skills-layout.ts`, `skills-etcs.ts`, `skills-scenario.ts`; `resources.ts`,
+  `lessons.ts`, `claude-skill.ts`, `skill-tool.ts`), `src/ai/etcs-overlay-tool.ts`, `src/railway/layout-lint.ts`
 - `src/ai/app-target.ts` (active tab), `src/ai/ai-panel.ts` + `.css`, `src/ai/install-ai.ts` (main chunk)
 - `src/ai/setup-script/` (setup script: `generate.ts`, `detect.ts`, `setup-ui.ts` + `.css`, lazy)
 - `src/ai/chat/chat-loop.ts` (neutral tool loop), `chat/settings.ts`, `chat/api-ui.ts` (Connect AI API, lazy),
@@ -404,4 +432,5 @@ page reload).
 - `worker/index.ts`, `worker/ai-bridge.ts`, `worker/env.ts`, `worker/tsconfig.json`; `wrangler.jsonc`
 - `tools/mcp-local/` (Node stdio server: `src/main.ts`, `src/bridge-server.ts`, `src/headless.ts`, `vite.config.ts`)
 - Tests: `src/ai/__tests__/` (tools on a jsdom tab, system prompt, chat loop with a mocked Messages
-  API over SSE, bridge protocol/relay, MCP endpoint, local server), `tests/e2e/ai.spec.ts`.
+  API over SSE, bridge protocol/relay, MCP endpoint, local server, skills / prompts / resources),
+  `tests/e2e/ai.spec.ts`, `tests/e2e/mcp-tools.spec.ts`, `tests/e2e/mcp-skills.spec.ts`.
