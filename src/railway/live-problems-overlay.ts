@@ -1,7 +1,7 @@
 /**
  * @file live-problems-overlay.ts
  * @brief Live validation on the canvas, the renderer (lazy chunk of live-problems.ts): per problem cell a
- *        small severity badge at the top-right corner of the cell (error / warning / info; the count when a
+ *        small severity badge just outside the top-right corner of the cell (error / warning / info; the count when a
  *        cell has several findings) and an outline glow around it. The badges are an HTML layer in the
  *        graph's scroll container positioned from the view states (they follow zoom and scroll like the
  *        hover arrows), not cells: never saved, exported, printed or undoable. Only cells in the visible
@@ -60,9 +60,12 @@ export interface Rect {
 /** Badge diameter (CSS px). */
 export const BADGE_SIZE = 16;
 
-/** Top-left of a badge for a cell with screen bounds `b`: centred on the top-right corner, nudged outwards. */
+/**
+ * Top-left of a badge for a cell with screen bounds `b`: diagonally outside the top-right corner, so it
+ * never covers the cell (a press anywhere inside the cell still moves it, press-to-move.spec.ts).
+ */
 export function badgePosition(b: Rect, size = BADGE_SIZE): { left: number; top: number } {
-  return { left: Math.round(b.x + b.width - size / 2 + 2), top: Math.round(b.y - size / 2 - 2) };
+  return { left: Math.round(b.x + b.width + 1), top: Math.round(b.y - size - 1) };
 }
 
 /** Whether `b` (grown by `margin`) meets the viewport. */

@@ -120,3 +120,7 @@ and track-layout have no templates) and the 3 Railway Script examples (`SCRIPT_T
 - Tests: `src/railway/__tests__/interlocking.test.ts` (single points station, crossover, opposing routes on
   parallel tracks, matrix symmetry, PL/EN tables, xlsx), `rule-checks.test.ts` (every rule pass/fail, no km,
   settings persistence/undo/round trip, all ERTMS templates), `tests/e2e/interlocking.spec.ts`.
+
+## Results on the canvas
+The live / manual checks run emits `railway-checks-result` (issues + rule notes with `cellIds`); View > Show
+Problems on Canvas draws them as badges on the objects (F8 / Shift+F8 next / previous): [live-checks.md](live-checks.md).

@@ -204,6 +204,12 @@
   name; New code regenerates, Disconnect hides it; local mode refuses a quoting path and accepts a clean one; Test connection
   with a mocked 302 (Cloudflare Access) -> "blocked" warning, mocked Worker 401 `pairing_required` -> OK. theme-contrast
   audits the block (remote with the Access warning, local with the path error) in both themes.
+- `tests/e2e/numbering-live-checks.spec.ts` (any port): on a Railway Script layout, Railway > Renumber Objects… with signals
+  only, preset `S{n}` PKP parity: nominal signals km ascending -> S1, S3, S5, reverse -> S2; routes' entry / exit, `rdScript`
+  keys and the script text follow (no conflict banner); Edit > Undo restores IDs and text. Live checks: aspects 9 on a
+  signal -> error badge (`data-cell-id`), hover popup with the message, F8 walks the problems to it (selected, popup open),
+  Shift+F8 moves on, View > Show Problems on Canvas off hides all badges (on: back), aspects 3 removes the error.
+  theme-contrast audits the Renumber dialog (preview) and the badges + popup in both themes.
 - `tests/e2e/railway-script.spec.ts` (any port): Railway Script tab: a typed script (tracks, points, signals, route) is drawn
   by auto-apply ("Applied: 7 objects", `rdScript`, route on `rd-routes`), a text km edit moves the signal, a real mouse drag
   of the signal updates `at` in the text (comments/other lines kept), an enum error is listed at `13:col`, click selects it,

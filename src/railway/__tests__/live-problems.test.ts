@@ -40,7 +40,7 @@ describe('aggregateProblems', () => {
 
 describe('badge placement and culling', () => {
   it('badge centred on the top-right corner, nudged outwards', () => {
-    expect(badgePosition({ x: 100, y: 50, width: 40, height: 20 })).toEqual({ left: 100 + 40 - BADGE_SIZE / 2 + 2, top: 50 - BADGE_SIZE / 2 - 2 });
+    expect(badgePosition({ x: 100, y: 50, width: 40, height: 20 })).toEqual({ left: 100 + 40 + 1, top: 50 - BADGE_SIZE - 1 });
   });
   it('viewport test with a margin', () => {
     const view = { x: 0, y: 0, width: 300, height: 200 };
