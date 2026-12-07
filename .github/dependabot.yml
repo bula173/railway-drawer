@@ -4,7 +4,6 @@ version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
-    target-branch: "marcin"
     schedule:
       interval: "weekly"
       day: tuesday
@@ -69,7 +68,6 @@ updates:
 
   - package-ecosystem: "github-actions"
     directory: "/"
-    target-branch: "marcin"
     schedule:
       interval: "weekly"
     commit-message:
