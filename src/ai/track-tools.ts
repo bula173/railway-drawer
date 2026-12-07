@@ -1,0 +1,178 @@
+/**
+ * @file track-tools.ts
+ * @brief place_on_track: trackside items that are not Railway Script objects (platforms, km posts,
+ *        speed / gradient boards, bridges, tunnels, labels) placed from the Track layout / PKP
+ *        library at a km (or a km span) of a drawn track, above or below it, so the caller never
+ *        computes coordinates. Each placed cell remembers its anchor (rdAnchor* attributes):
+ *        get_drawing lists them as `trackside`, and placing the same id again re-places it (upsert).
+ */
+import type { Cell } from '@maxgraph/core';
+import { kmScaleOf, formatChainage } from '../railway/km';
+import type { KmScale } from '../railway/km';
+import type { Pt } from '../railway/geometry';
+import { collectObjects } from '../railway/validation';
+import { parseNumber } from '../railway/catalogue';
+import { withAttribute } from './cell-tools';
+import type { PaletteCells } from './cell-tools';
+import { prepareLibraryCells, resolveLibraryShape } from './library-tools';
+import { fail, findObject, ok } from './tool-kit';
+import type { Executor, Input } from './tool-kit';
+
+export const TRACKSIDE_TYPES = ['platform', 'kmPost', 'speedBoard', 'gradientBoard', 'bridge', 'tunnel', 'label', 'other'] as const;
+
+/** Default library shape (Track layout titles) and side per type. */
+const DEFAULTS: Record<string, { shape: string; side: 'above' | 'below' }> = {
+  platform: { shape: 'Platform', side: 'below' },
+  kmPost: { shape: 'km Post', side: 'below' },
+  speedBoard: { shape: 'Speed Board', side: 'above' },
+  gradientBoard: { shape: 'Gradient Board Up', side: 'above' },
+  bridge: { shape: 'Bridge', side: 'below' },
+  tunnel: { shape: 'Tunnel', side: 'above' },
+  label: { shape: 'text;html=1;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=10;', side: 'above' },
+  other: { shape: 'Rectangle', side: 'above' },
+};
+
+const ANCHOR = { id: 'rdAnchorId', type: 'rdAnchorType', track: 'rdAnchorTrack', at: 'rdAnchorKm', from: 'rdAnchorFrom', to: 'rdAnchorTo', side: 'rdAnchorSide' } as const;
+
+/** The anchor of a placed trackside cell, or null. */
+export function readAnchor(cell: Cell): Record<string, unknown> | null {
+  const v = cell.getValue();
+  if (!(v instanceof Element) || !v.getAttribute(ANCHOR.id)) return null;
+  const out: Record<string, unknown> = {};
+  for (const [key, attr] of Object.entries(ANCHOR)) {
+    const raw = v.getAttribute(attr);
+    if (raw === null || raw === '') continue;
+    out[key] = key === 'at' || key === 'from' || key === 'to' ? Number(raw) : raw;
+  }
+  const label = v.getAttribute('label');
+  if (label) out.label = label;
+  return out;
+}
+
+/** Point of the track's centre line at `km` (clamped to the track). */
+function pointAtKm(scale: KmScale, km: number): Pt {
+  const span = scale.kmEnd - scale.kmStart;
+  const t = span === 0 ? 0 : Math.max(0, Math.min(1, (km - scale.kmStart) / span));
+  let rest = t * scale.length;
+  for (let i = 1; i < scale.line.length; i++) {
+    const a = scale.line[i - 1];
+    const b = scale.line[i];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (rest <= len || i === scale.line.length - 1) {
+      const f = len === 0 ? 0 : Math.min(1, rest / len);
+      return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+    }
+    rest -= len;
+  }
+  return scale.line[0];
+}
+
+const km = (v: unknown): number | null => (typeof v === 'number' ? v : typeof v === 'string' ? parseNumber(v, 'km') : null);
+
+export const makePlaceOnTrack = (palette: PaletteCells): Executor => async (target, input) => {
+  const graph = target.graph;
+  const model = graph.getDataModel();
+  const items = (input.items as Input[] | undefined) ?? [];
+  const remove = ((input.remove as unknown[] | undefined) ?? []).map((x) => String(x).toUpperCase());
+  if (items.length === 0 && remove.length === 0) fail('give items (and/or remove)');
+  const objects = collectObjects(model);
+  const placed = new Map<string, Cell[]>();
+  for (const cell of Object.values(model.cells ?? {})) {
+    const id = cell.getParent()?.getParent() === model.getRoot() ? readAnchor(cell)?.id : undefined;
+    if (typeof id === 'string') placed.set(id.toUpperCase(), [...(placed.get(id.toUpperCase()) ?? []), cell]);
+  }
+  // resolve everything first: a failed call changes nothing
+  const plans: Array<{ item: Input; cells: Cell[]; box: { x: number; y: number; w: number; h: number }; warnings: string[] }> = [];
+  const warnings: string[] = [];
+  for (const item of items) {
+    const id = String(item.id ?? '').trim();
+    if (!id) fail('every item needs an id (e.g. "P1", "KM12")');
+    const type = typeof item.type === 'string' ? item.type : 'other';
+    const track = findObject(objects, String(item.track ?? ''), 'track')[0] ?? fail(`item ${id}: track "${String(item.track ?? '')}" not found (track ids: ${objects.filter((o) => o.kind.id === 'track').map((o) => o.id).join(', ') || 'none — draw the layout with apply_railway_script first'})`);
+    const scale = kmScaleOf(track) ?? fail(`item ${id}: track ${track.id} has no km range`);
+    const at = km(item.at);
+    const from = km(item.from);
+    const to = km(item.to);
+    if (at === null && (from === null || to === null)) fail(`item ${id}: give at (km) or from + to (km)`);
+    const lo = Math.min(scale.kmStart, scale.kmEnd);
+    const hi = Math.max(scale.kmStart, scale.kmEnd);
+    for (const k of [at, from, to]) if (k !== null && (k < lo - 1e-9 || k > hi + 1e-9)) warnings.push(`${id}: km ${k} is outside track ${track.id} (${lo}–${hi}); clamped`);
+    const def = DEFAULTS[type] ?? DEFAULTS.other;
+    const hit = await resolveLibraryShape(target, typeof item.shape === 'string' && item.shape ? item.shape : def.shape, typeof item.shape === 'string' && item.shape ? undefined : type === 'label' || type === 'other' ? undefined : 'track-layout');
+    if (!hit) fail(`item ${id}: unknown shape "${String(item.shape ?? def.shape)}"`);
+    const entry = hit!.entry;
+    const cells = palette.createCellsForEntry(entry);
+    if (cells.length === 0) fail(`item ${id}: shape ${entry.title} has no cells`);
+    const clones = palette.cloneWithTerminals(graph, cells);
+    prepareLibraryCells(model, clones, entry);
+    const top = clones[0];
+    const label = typeof item.label === 'string' ? item.label : type === 'kmPost' && at !== null ? formatChainage(at) : type === 'platform' ? id : undefined;
+    if (label !== undefined && (typeof top.getValue() === 'string' || top.getValue() === null || top.getValue() instanceof Element)) {
+      top.setValue(top.getValue() instanceof Element ? withAttribute(top.getValue(), 'label', label) : label);
+    }
+    let value: unknown = top.getValue();
+    const attrs: Record<string, string> = { [ANCHOR.id]: id, [ANCHOR.type]: type, [ANCHOR.track]: track.id, [ANCHOR.side]: String(item.side ?? def.side) };
+    if (at !== null) attrs[ANCHOR.at] = String(at);
+    else {
+      attrs[ANCHOR.from] = String(from);
+      attrs[ANCHOR.to] = String(to);
+    }
+    for (const [k, v] of Object.entries(attrs)) value = withAttribute(value, k, v);
+    top.setValue(value);
+    const geo = top.getGeometry()!;
+    const side = item.side === 'above' || item.side === 'below' ? item.side : def.side;
+    const gap = typeof item.offset === 'number' ? item.offset : 10;
+    let x: number;
+    let w = geo.width;
+    const h = geo.height;
+    let y: number;
+    if (at !== null) {
+      const p = pointAtKm(scale, at);
+      x = p.x - w / 2;
+      y = side === 'above' ? p.y - gap - h : p.y + gap;
+    } else {
+      const a = pointAtKm(scale, from!);
+      const b = pointAtKm(scale, to!);
+      x = Math.min(a.x, b.x);
+      w = Math.max(4, Math.abs(b.x - a.x));
+      y = side === 'above' ? Math.min(a.y, b.y) - gap - h : Math.max(a.y, b.y) + gap;
+    }
+    plans.push({ item, cells: clones, box: { x, y, w, h }, warnings: [] });
+  }
+  const ids: Array<Record<string, unknown>> = [];
+  const removed: string[] = [];
+  model.beginUpdate();
+  try {
+    const toRemove: Cell[] = [];
+    for (const id of new Set([...remove, ...items.map((i) => String(i.id).toUpperCase())])) {
+      const old = placed.get(id);
+      if (old) {
+        toRemove.push(...old);
+        if (remove.includes(id)) removed.push(id);
+      }
+    }
+    if (toRemove.length > 0) graph.removeCells(toRemove, true);
+    for (const { item, cells, box } of plans) {
+      const inserted = graph.addCells(cells, graph.getDefaultParent(), null, null, null);
+      const top = inserted[0];
+      const geo = top.getGeometry()!.clone();
+      const dx = box.x - geo.x;
+      const dy = box.y - geo.y;
+      geo.x = box.x;
+      geo.y = box.y;
+      if (box.w !== geo.width && top.getChildCount() === 0) geo.width = box.w;
+      model.setGeometry(top, geo);
+      for (const extra of inserted.slice(1)) {
+        const g = extra.getGeometry()?.clone();
+        if (g) {
+          g.translate(dx, dy);
+          model.setGeometry(extra, g);
+        }
+      }
+      ids.push({ id: String(item.id), cell: top.getId(), x: Math.round(box.x), y: Math.round(box.y), w: Math.round(geo.width), h: Math.round(geo.height) });
+    }
+  } finally {
+    model.endUpdate();
+  }
+  return ok(`Placed ${ids.length} trackside item(s)${removed.length ? `, removed ${removed.length}` : ''}`, { placed: ids, ...(removed.length ? { removed } : {}), ...(warnings.length ? { warnings } : {}) });
+};

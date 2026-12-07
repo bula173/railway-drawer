@@ -150,7 +150,12 @@ export const listScenarios: Executor = async (target, input) => {
   const steps = all.reduce((n, s) => n + s.steps.length, 0);
   return ok(`Listed ${all.length} scenario(s) (${steps} step${steps === 1 ? '' : 's'})`, {
     tab: target.tabName(),
-    scenarios: all.map((s) => ({ id: s.id, name: s.name, ...(s.description ? { description: s.description } : {}), steps: s.steps.map(stepRow) })),
+    scenarios: all.map((s) => ({
+      id: s.id,
+      name: s.name,
+      ...(s.description ? { description: s.description } : {}),
+      steps: s.steps.map((step, i) => (input.includeContent === true ? { ...stepRow(step, i), uml: step.uml, text: step.text } : stepRow(step, i))),
+    })),
   });
 };
 

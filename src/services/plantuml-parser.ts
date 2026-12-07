@@ -42,14 +42,14 @@ export interface DiagramData {
  */
 export class PlantUmlParser {
   /**
-   * Parse PlantUML text and return diagram data
+   * Parse PlantUML text and return diagram data (`forcedType`: skip the type detection)
    */
-  static parse(text: string): DiagramData {
+  static parse(text: string, forcedType?: DiagramData['type']): DiagramData {
     try {
       logger.debug('PlantUmlParser', 'Parsing PlantUML text');
       const lines = text.split('\n').filter((line) => line.trim() && !line.trim().startsWith("'"));
 
-      const diagramType = this.detectDiagramType(lines);
+      const diagramType = forcedType ?? this.detectDiagramType(lines);
       logger.debug('PlantUmlParser', 'Detected type:', diagramType);
 
       const data: DiagramData = {
@@ -304,6 +304,15 @@ export class PlantUmlParser {
         });
       }
     }
+    // States named only in transitions (as PlantUML does)
+    const declared = new Set(data.elements.map((e) => e.id));
+    for (const c of data.connections) {
+      for (const id of [c.from, c.to]) {
+        if (id === 'initial' || id === 'final' || declared.has(id)) continue;
+        declared.add(id);
+        data.elements.push({ type: 'state', id, label: id });
+      }
+    }
   }
 
   /**
@@ -346,6 +355,20 @@ export class PlantUmlParser {
   private static parseComponentDiagram(lines: string[], data: DiagramData): void {
     const componentRegex = /^component\s+(\w+)(?:\s*<<\s*(\w+)\s*>>)?(?:\s+as\s+(\w+))?(?:\s*:\s*(.+))?$/i;
     const relationRegex = /^(\w+)\s*(-+)\s*(\w+)(?:\s*:\s*(.+))?$/;
+    // PlantUML's short forms: `[Name]` components and arrows (-->, ..>, <--) between them
+    const bracketRegex = /^\[([^\]]+)\](?:\s+as\s+(\w+))?$/;
+    const arrowRegex = /^(\[[^\]]+\]|\w+)\s*(<?[-.]+>?)\s*(\[[^\]]+\]|\w+)(?:\s*:\s*(.+))?$/;
+    const idOf = (token: string): string => token.replace(/^\[|\]$/g, '').trim().replace(/\W+/g, '_');
+    const labelOf = (token: string): string => token.replace(/^\[|\]$/g, '').trim();
+    const known = new Set<string>();
+    const ensure = (token: string): string => {
+      const id = idOf(token);
+      if (!known.has(id) && !data.elements.some((e) => e.id === id)) {
+        known.add(id);
+        data.elements.push({ type: 'component', id, label: labelOf(token) });
+      }
+      return id;
+    };
 
     for (const line of lines) {
       // Parse components
@@ -361,6 +384,13 @@ export class PlantUmlParser {
         continue;
       }
 
+      const bracketMatch = line.match(bracketRegex);
+      if (bracketMatch) {
+        const id = bracketMatch[2] ?? idOf(bracketMatch[1]);
+        if (!data.elements.some((e) => e.id === id)) data.elements.push({ type: 'component', id, label: labelOf(bracketMatch[1]) });
+        continue;
+      }
+
       // Parse relationships
       const relationMatch = line.match(relationRegex);
       if (relationMatch) {
@@ -371,6 +401,13 @@ export class PlantUmlParser {
           label,
           type: 'dependency',
         });
+        continue;
+      }
+      const arrowMatch = line.match(arrowRegex);
+      if (arrowMatch) {
+        const [, a, arrow, b, label] = arrowMatch;
+        const [from, to] = arrow.startsWith('<') ? [b, a] : [a, b];
+        data.connections.push({ from: ensure(from), to: ensure(to), label, type: 'dependency' });
       }
     }
   }
