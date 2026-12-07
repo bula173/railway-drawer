@@ -27,6 +27,7 @@ changed row) plus the specs named below; unit tests in `src/__tests__/ui/pan.tes
 | Shift+resize | keep proportions | same (maxGraph) | same |
 | Ctrl/Cmd+resize | resize around the centre | not centred | **centred** (`VertexHandler.isCenteredEvent`, canvas-interaction.ts) |
 | Hover arrows | click: connect to the neighbour or clone+connect; Ctrl/Cmd: clone; Shift: connect; drag: connect; Alt hides | same | same (`hover-arrows.ts`) |
+| Rest on a railway object (signal, balise group, train, points, track, section) | none | none | **smart suggestions bar** after 400 ms below the object (outside the arrows / badge): click / Enter adds the suggested object(s), one undo step; Esc hides; View > Smart Suggestions (`smart-suggestions.ts`, [suggestions.md](suggestions.md)) |
 | New connection | only from connection points / arrows, never by pressing inside a shape | same | same (`connections.ts`) |
 | Double-click a shape | edit label | same; railway objects edit their ID | same (railway extra kept: no draw.io conflict) |
 | Enter / F2 | edit label | Enter / Space | **Enter / F2**; Space is only pan mode |

@@ -996,6 +996,20 @@ async function auditNumberingAndProblems(page: Page, a: Auditor): Promise<void> 
   await expect(page.locator('.rd-problem-pop')).toBeVisible();
   await a.check('canvas: problem badges and popup', '[data-testid="problems-layer"]');
   await a.shot('problem-badges');
+
+  // the smart suggestions bar on the same signal (next to its badge and hover arrows)
+  const c = await inGraph<{ x: number; y: number }>(
+    page,
+    `const cell = graph.getDefaultParent().children.find((c) => c.value && c.value.nodeType === 1 && c.value.getAttribute('rdId') === 'S1');
+     const st = graph.view.getState(cell); const r = graph.container.getBoundingClientRect();
+     return { x: r.left + st.getCenterX() - graph.container.scrollLeft, y: r.top + st.getCenterY() - graph.container.scrollTop };`
+  );
+  await page.mouse.move(c.x - 40, c.y - 80);
+  await page.mouse.move(c.x - 1, c.y, { steps: 4 });
+  await page.mouse.move(c.x, c.y, { steps: 2 });
+  await expect(page.getByTestId('smart-suggestions')).toBeVisible();
+  await a.check('canvas: smart suggestions bar', '[data-testid="smart-suggestions"]');
+  await a.shot('smart-suggestions');
 }
 
 test.describe('theme contrast', () => {
