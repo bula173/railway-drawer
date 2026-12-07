@@ -6,6 +6,7 @@
  *        them to MCP clients, and every input is checked against `input_schema` (schema-check.ts)
  *        before a tool runs. Executors: tools.ts.
  */
+import { RESOURCE_IDS, SKILL_NAMES } from './skills/names';
 import type { ToolSchema } from './schema-check';
 
 export interface AiToolDef {
@@ -44,6 +45,7 @@ export type AiToolName =
   | 'insert_template'
   | 'check_drawing'
   | 'check_layout'
+  | 'get_skill'
   | 'renumber_objects'
   | 'get_interlocking_table'
   | 'get_route_conflicts'
@@ -525,6 +527,18 @@ export const AI_TOOLS: readonly AiToolDef[] = [
       skip: { type: 'array', maxItems: 8, items: { type: 'string', enum: [...LAYOUT_RULE_IDS] }, description: 'Rules not to check.' },
       minSpacing: { type: 'number', minimum: 0, maximum: 200, description: 'too-close: minimum distance in drawing units (default 6).' },
       maxIssues: { type: 'integer', minimum: 1, maximum: 300, description: 'Most issues returned (default 80).' },
+    }),
+    mutating: false,
+  },
+  {
+    name: 'get_skill',
+    title: 'Get skill (guided workflow)',
+    description:
+      'Returns a guided workflow as Markdown: data checklist, steps with the exact tool sequence, conventions, a worked example (tool calls as JSON) and the verification (check_drawing + check_layout + export_drawing png). Skills: draw-station, draw-line-section, etcs-l2-section, build-scenario, etcs-train-movement-scenario, subset026-procedure-scenario, interlocking-review, uml-message-flow, pkp-numbering. resource returns a reference text instead (railway-script grammar, symbols, glossary, etcs-glossary = ETCS modes / levels / messages, lessons). Call it before a larger drawing or scenario task. Read-only. Example: {"name": "draw-station", "args": {"tracks": "2", "km": "10.0-12.0"}}',
+    input_schema: obj({
+      name: { type: 'string', enum: [...SKILL_NAMES], description: 'Skill name (omit with resource or to list the skills).' },
+      args: { type: 'object', maxProperties: 8, additionalProperties: { type: 'string', maxLength: 300 }, description: 'Skill arguments (strings), e.g. {"procedure": "Start of Mission"}.' },
+      resource: { type: 'string', enum: [...RESOURCE_IDS], description: 'Reference text instead of a skill.' },
     }),
     mutating: false,
   },

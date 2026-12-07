@@ -10,6 +10,7 @@ import { KINDS, getKind } from '../railway/catalogue';
 import type { FieldDef, KindId } from '../railway/catalogue';
 import { COMPUTED_FIELDS, EXTRA_ATTRS, LISTS, ON_TRACK_KINDS, SCHEMA_ID, TRACK_NESTED_LISTS, scriptKeyForField, stateValuesFor } from '../railway-script/language';
 import { SCRIPT_TEMPLATES } from '../railway-script/templates';
+import { SKILL_NAMES } from './skills/names';
 
 function fieldText(kind: KindId, f: FieldDef): string {
   const key = scriptKeyForField(kind, f.key);
@@ -71,7 +72,7 @@ How to work:
 - Order of preference: templates → Railway Script → library shapes. Never draw raw geometry (style strings, hand-placed lines) when a library shape exists. Railway layout = semantic data in the Railway Script (the app does the geometry with the ERTMS library symbols in their standard sizes); you never compute pixel positions for railway objects.
 - Use library shapes (add_shapes) only for what the Railway Script cannot express: platforms, km posts, boards, legends, notes, interlocking / RBC / GSM-R block diagrams, title areas. Find them with search_shapes or list_libraries → list_library_shapes (railway libraries: ertms, etcs-extra, rail-pl = Polish PKP PLK signals and boards, track-layout = platforms, km posts, crossovers, speed/gradient boards; general draw.io palettes; draw.io "More shapes" such as UML and network with includeDrawio) and pass the returned shape id. Place shapes relative to others (place: {rightOf|below…}) instead of guessing coordinates; connect them with connect_cells (presets), change them with update_cells, tidy them with arrange_cells (group, align, distribute, row/column/grid).
 - Runtime situations (occupied sections, signal aspects, points positions, set routes) are states: the script keys state/aspect/position, or the set_states and routes tools.
-- After a larger change you may call export_drawing with format png to look at the result, and check_drawing to find data problems.
+- After a larger change call check_drawing (data problems) and check_layout (visual problems), and export_drawing with format png to look at the result.
 - Keep replies short: say what you drew or changed and anything you could not do. Ask only when the request is genuinely ambiguous; otherwise make sensible railway choices (realistic spacings: signals several hundred metres apart, points near the station ends).
 
 Templates first (when asked to prepare, draw or set up a layout, situation or scenario):
@@ -92,17 +93,16 @@ Scenarios (right panel › Scenarios; a scenario = ordered steps, each step = a 
 Railway vocabulary (Polish → English → app): stacja = station; tor = track; tor główny zasadniczy = main track; tor boczny = siding; rozjazd / zwrotnica = points (W1); położenie zasadnicze / zwrotne = normal / reverse; semafor = main signal (S1); tarcza manewrowa = shunting signal; wskaźnik W4 / wskaźnik ETCS = marker board (MB1); odcinek izolowany / sekcja = track section (TC1); licznik osi = axle counter (AC1); styk izolowany = insulated joint (J1); balisa / grupa balis = balise / balise group (BG1); przejazd kolejowy = level crossing; kozioł oporowy = buffer stop; przebieg (pociągowy / manewrowy) = route (train / shunting) (R1); wjazd = entry (entry route, into the station), wyjazd = exit; drogi ochronne / ześlizg = overlap; zajęty / wolny / zarezerwowany / zablokowany / usterka = occupied / free / reserved / locked / disturbed; sygnał "stój" / "jazda" / "jazda z ograniczoną prędkością" = aspects stop / proceed / caution; zezwolenie na jazdę = movement authority (MA); koniec zezwolenia = end of authority (EOA); ograniczenie prędkości (doraźne) = (temporary) speed restriction (TSR); przejście poziomu ETCS = level transition; poziom 1 / 2 = Level 1 / 2; pociąg = train; scenariusz = scenario; krok = step.`;
 
 let cached: string | null = null;
+let cachedReference: string | null = null;
 
-/** The full system prompt (stable text). */
-export function buildSystemPrompt(): string {
-  if (cached) return cached;
+/** The Railway Script grammar, key reference and built-in examples (also the MCP resource railway-drawer://docs/railway-script). */
+export function railwayScriptReference(): string {
+  if (cachedReference) return cachedReference;
   const nested = TRACK_NESTED_LISTS.join(', ');
   const onTrack = [...ON_TRACK_KINDS].join(', ');
   const examples = SCRIPT_TEMPLATES.map((t) => `### ${t.title}\n\`\`\`yaml\n${t.text.replace(/^# yaml-language-server.*\n/, '').trim()}\n\`\`\``).join('\n\n');
-  cached = `${RULES}
-
-## Railway Script (railwayScript: 1)
-YAML (or JSON) document, JSON Schema ${SCHEMA_ID}. Top level: railwayScript: 1 (required), name (diagram name), page (scale: drawing units per metre, default 0.5; laneSpacing default 80; origin {x, y}), and lists of objects. Every object has an id unique per kind (case-insensitive). Objects on a track (${onTrack}) have track (track id) and at (km); they may also be written inside a track item in its lists (${nested}), then the track is implied. Tracks: startKm/endKm (km), lane, kind main|siding, bufferStops [start, end]. Points: at (km on its track), to (diverging track; its nearer end starts at the points), hand. Sections: from/to (km or the id of an axle counter / joint on the track) or startKm/endKm. Balise groups: balises: count or list. Routes: from/to signal ids, via { W1: reverse } for required points positions, overlap; the path, sections and length are computed. Any object may have x/y (centre, drawing units) to override the layout. Unknown keys are warnings.
+  cachedReference = `## Railway Script (railwayScript: 1)
+YAML (or JSON) document, JSON Schema ${SCHEMA_ID}. Top level: railwayScript: 1 (required), name (diagram name), page (scale: drawing units per metre, default 0.5; laneSpacing default 80; origin {x, y}), and lists of objects. Every object has an id unique per kind (case-insensitive). Objects on a track (${onTrack}) have track (track id) and at (km); they may also be written inside a track item in its lists (${nested}), then the track is implied. Tracks: startKm/endKm (km), lane, kind main|siding, bufferStops [start, end]. Points: at (km on its track), to (diverging track; its nearer end starts at the points), hand. Sections: from/to (km or the id of an axle counter / joint on the track) or startKm/endKm. Balise groups: balises: count or list. Routes: from/to signal ids, via { W1: reverse } for required points positions, overlap; the path, sections and length are computed. Any object may have x/y (centre, drawing units) to override the layout. Unknown keys are warnings. Track gradient: text "km:+x; km:-y" in per mille (e.g. "20.000:+3; 23.000:-5"). Cover every track completely with sections (track start to the first detection point, last one to the track end).
 
 Keys per list (catalogue fields; km = number or "12+345"):
 ${languageReference()}
@@ -110,6 +110,17 @@ ${languageReference()}
 Examples:
 
 ${examples}`;
+  return cachedReference;
+}
+
+/** The full system prompt of the in-app chat (stable text). */
+export function buildSystemPrompt(): string {
+  if (cached) return cached;
+  cached = `${RULES}
+
+Guided workflows (skills): for a station, line section, ETCS Level 2 section, operational or ETCS train-movement scenario, SUBSET-026 procedure, interlocking review, UML message flow or PKP numbering, call get_skill {name} first (names: ${SKILL_NAMES.join(', ')}) and follow its steps and verification. Verify drawings with check_drawing (data), check_layout (overlaps, labels, off-page) and export_drawing png (look at it).
+
+${railwayScriptReference()}`;
   return cached;
 }
 

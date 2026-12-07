@@ -53,6 +53,7 @@ import { simulateTrainRun } from './train-run-tool';
 import { getSpeedProfile } from './speed-profile-tool';
 import { showEtcsState } from './etcs-overlay-tool';
 import { getBaliseData, recomputeBaliseData, setBalisePackets } from './etcs-tools';
+import { getSkillTool } from './skills/skill-tool';
 
 /** Most characters of text a tool returns (exports, scripts). */
 export const MAX_RESULT_TEXT = 100_000;
@@ -486,6 +487,7 @@ const EXECUTORS: Record<AiToolName, Executor> = {
   insert_template: insertTemplateTool,
   check_drawing: checkDrawing,
   check_layout: checkLayout,
+  get_skill: getSkillTool,
   renumber_objects: renumberObjects,
   get_interlocking_table: getInterlockingTable,
   get_route_conflicts: getRouteConflicts,
