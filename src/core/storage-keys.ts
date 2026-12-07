@@ -47,6 +47,8 @@ export const STORAGE_KEYS = {
   aiPanelGroups: 'rd.ai.groups',
   /** Hover connection arrows on/off ('1' | '0'; hover-arrows.ts). */
   connectionArrows: 'rd.connectionArrows',
+  /** Smart suggestions bar on hovering a railway object on/off ('1' | '0'; ui/smart-suggestions.ts). */
+  smartSuggestions: 'rd.smartSuggestions',
   /** User-imported draw.io libraries (JSON; library-adapter.ts). */
   drawioLibraries: 'rd.drawioLibraries',
   /** Expanded draw.io palettes (JSON flags; + optional view suffix; drawio-palette-view.ts). */

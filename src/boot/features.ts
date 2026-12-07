@@ -23,6 +23,7 @@ import { appKeymap } from '../ui/commands';
 import { ServiceRegistry } from '../services/service-registry';
 import { installPrintSheets } from '../print/ui/install-print';
 import { installRailwayZoomRequests } from '../ui/railway-zoom';
+import { isSuggestionBarKey } from '../ui/smart-suggestions';
 
 /** Scenarios, railway data / routes / states, railML; returns the scenarios handle (its key interceptor). */
 export function bootRailwayFeatures(tabManager: TabManager, graphContainer: HTMLElement): ScenariosHandle {
@@ -84,6 +85,8 @@ export function bootRailwayFeatures(tabManager: TabManager, graphContainer: HTML
   });
   // the run view's keys (Esc, Space, ←/→; editing keys blocked) before the scenario view's (bootKeyboard)
   appKeymap.addInterceptor((e) => trainRun.handleKeydown(e));
+  // keys in the smart suggestions bar (arrows, Enter, Esc) stay there (src/ui/smart-suggestions.ts)
+  appKeymap.addInterceptor((e) => isSuggestionBarKey(e));
   ServiceRegistry.register('trainRun', trainRun);
   // railML 3.2 import/export (File menu, File > Open and file drops of railML; lazy chunk)
   installRailml(tabManager, globalNotificationManager);

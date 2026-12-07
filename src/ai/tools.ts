@@ -43,6 +43,7 @@ import { describeTemplate, insertTemplateTool, listTemplates } from './template-
 import type { AiTarget } from './target';
 import { ToolError, describeCounts, fail, findObject, idsByKind, ok, validIdsText } from './tool-kit';
 import { makePlaceOnTrack, readAnchor } from './track-tools';
+import { applySuggestionTool, suggestNextObjects } from './suggestion-tools';
 import { createUmlDiagram, getUmlSource, updateUmlDiagram } from './uml-tools';
 import { pagesTool } from './page-tools';
 import type { Executor, Input, ToolOutcome } from './tool-kit';
@@ -478,6 +479,8 @@ const EXECUTORS: Record<AiToolName, Executor> = {
   export_scenario: exportScenario,
   simulate_train_run: simulateTrainRun,
   get_speed_profile: getSpeedProfile,
+  suggest_next_objects: suggestNextObjects,
+  apply_suggestion: applySuggestionTool,
   set_title_block: setTitleBlock,
   export_sheets: exportSheetsTool,
   generate_test_spec: generateTestSpec,

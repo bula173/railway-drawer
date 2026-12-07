@@ -202,6 +202,12 @@
   page numbers whose pages carry the section headings, sheet title block, "Strona x z y" + "Nr rysunku" headers / footers;
   Cancel during a run (slow fonts via `setDesignReportDeps`) -> "Cancelled."; AI tool export_design_report (en, 2 sections).
   `REPORT_OUT=<dir>` keeps the XLSX / PDFs. theme-contrast audits the test specification and design report dialogs.
+- `tests/e2e/smart-suggestions.spec.ts` (any port; track T1 km 0–1, S1, BG1, TR1 via `tab.document.load`, real mouse
+  rests): signal -> bar below it outside the south hover arrow, ghost on hover, "Next signal" = S2 nominal ahead with km,
+  selected, one undo step; track below the line -> balise group at that km (2 balises); balise group -> train before
+  it; train -> MA curve group (`rdMaCurve`, EoA S1), keyboard focus / ←→ / Enter; Esc hides; View > Smart Suggestions
+  off (persisted) shows none; dark theme bars + a reverse signal above the track. Screenshots
+  `test-results/smart-suggestions/` (`SUG_SHOTS` overrides). The bar is also in the theme-contrast audit.
 - `tests/e2e/ai-scenarios.spec.ts` (any port, Anthropic API mocked with `page.route`, no key/network): "Przygotuj scenariusz
   wjazdu pociągu…" -> mocked list_templates / insert_template (newTab, "Level transition L1 → L2") / build_scenario (3 steps
   with states) / view_scenario -> friendly tool-log lines, new active tab, incremental step states, the scenario view steps
