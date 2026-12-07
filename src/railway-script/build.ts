@@ -203,6 +203,7 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
     scratch.beginUpdate();
     try {
       const layer = ensureRoutesLayer(scratch);
+      const entryCount = new Map<string, number>();
       for (const r of model.routes) {
         const entry = index.get('signal')?.get(r.from.toUpperCase());
         const exit = index.get('signal')?.get(r.to.toUpperCase());
@@ -236,7 +237,12 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
         value.setAttribute('placeholders', '1');
         value.setAttribute(SCRIPT_ATTR, r.key);
         value.setAttribute(SCRIPT_SHAPE_ATTR, 'route');
-        const edge = new Cell(value, routeGeometry(line ?? [{ x: 0, y: 0 }, { x: 40, y: 0 }]), routeEdgeStyle());
+        const geo = routeGeometry(line ?? [{ x: 0, y: 0 }, { x: 40, y: 0 }]);
+        // routes from the same entry signal: their IDs one after the other, not on top of each other
+        const sameEntry = (entryCount.get(r.from.toUpperCase()) ?? 0) + 1;
+        entryCount.set(r.from.toUpperCase(), sameEntry);
+        geo.x = Math.min(0.6, geo.x + (sameEntry - 1) * 0.15);
+        const edge = new Cell(value, geo, routeEdgeStyle());
         edge.setEdge(true);
         edge.setId(scriptCellId(r.key));
         scratch.add(layer, edge);

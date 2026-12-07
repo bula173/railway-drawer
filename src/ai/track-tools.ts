@@ -95,7 +95,7 @@ function railwayBoxes(objects: ReturnType<typeof collectObjects>): Box[] {
  * Gap from the track line to an item of width `w` at `x` on `side` that clears the symbols and
  * labels standing there (signals beside the track, their IDs): at least `min`, at most `max`.
  */
-export function clearGap(boxes: Box[], x: number, w: number, trackY: number, side: 'above' | 'below', min = 10, max = 60): number {
+export function clearGap(boxes: Box[], x: number, w: number, trackY: number, side: 'above' | 'below', min = 10, max = 34): number {
   let gap = min;
   for (const b of boxes) {
     if (b.x > x + w + 3 || b.x + b.w < x - 3) continue;
@@ -106,6 +106,13 @@ export function clearGap(boxes: Box[], x: number, w: number, trackY: number, sid
     gap = Math.max(gap, near + 3);
   }
   return Math.min(gap, max + 20);
+}
+
+/** Whether an item (and its text band) at `gap` on `side` would cover a symbol or label. */
+export function itemBlocked(boxes: Box[], x: number, w: number, trackY: number, side: 'above' | 'below', gap: number, h: number, textBand = 14): boolean {
+  const y0 = side === 'below' ? trackY + gap : trackY - gap - h - textBand;
+  const box = { x: x - 4, y: y0, w: w + 8, h: h + textBand };
+  return boxes.some((b) => b.x < box.x + box.w && box.x < b.x + b.w && b.y < box.y + box.h && box.y < b.y + b.h);
 }
 
 const km = (v: unknown): number | null => (typeof v === 'number' ? v : typeof v === 'string' ? parseNumber(v, 'km') : null);
@@ -165,7 +172,7 @@ export const makePlaceOnTrack = (palette: PaletteCells): Executor => async (targ
     for (const [k, v] of Object.entries(attrs)) value = withAttribute(value, k, v);
     top.setValue(value);
     const geo = top.getGeometry()!;
-    const side = item.side === 'above' || item.side === 'below' ? item.side : def.side;
+    let side: 'above' | 'below' = item.side === 'above' || item.side === 'below' ? item.side : def.side;
     let x: number;
     let w = geo.width;
     const h = geo.height;
@@ -175,7 +182,19 @@ export const makePlaceOnTrack = (palette: PaletteCells): Executor => async (targ
     if (at !== null) {
       const p = pointAtKm(scale, at);
       x = p.x - w / 2;
-      const gap = gapAt(x, w, p.y);
+      let gap = gapAt(x, w, p.y);
+      // side not given and this side is crowded (signals / IDs): the other side when it is freer
+      const all = (boxes ??= railwayBoxes(objects));
+      if (item.side === undefined && typeof item.offset !== 'number' && (gap > 10 || itemBlocked(all, x, w, p.y, side, gap, h))) {
+        const other = side === 'above' ? 'below' : 'above';
+        const g2 = clearGap(all, x, w, p.y, other);
+        const blockedHere = itemBlocked(all, x, w, p.y, side, gap, h);
+        const blockedThere = itemBlocked(all, x, w, p.y, other, g2, h);
+        if ((g2 < gap && !blockedThere) || (blockedHere && !blockedThere)) {
+          side = other;
+          gap = g2;
+        }
+      }
       y = side === 'above' ? p.y - gap - h : p.y + gap;
     } else {
       const a = pointAtKm(scale, from!);
@@ -185,6 +204,13 @@ export const makePlaceOnTrack = (palette: PaletteCells): Executor => async (targ
       const ty = side === 'above' ? Math.min(a.y, b.y) : Math.max(a.y, b.y);
       const gap = gapAt(x, w, ty);
       y = side === 'above' ? ty - gap - h : ty + gap;
+    }
+    if (side !== (item.side ?? def.side)) top.setValue(withAttribute(top.getValue(), ANCHOR.side, side));
+    // a km post above the track: its chainage above the post, not down on the track
+    if (type === 'kmPost' && side === 'above') {
+      const st = top.getStyle() as unknown;
+      if (st && typeof st === 'object') Object.assign(st as Record<string, unknown>, { verticalLabelPosition: 'top', verticalAlign: 'bottom' });
+      else if (typeof st === 'string') top.setStyle(`${st.replace(/;?$/, ';')}verticalLabelPosition=top;verticalAlign=bottom;` as never);
     }
     plans.push({ item, cells: clones, box: { x, y, w, h }, warnings: [] });
   }
