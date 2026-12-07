@@ -17,7 +17,9 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
   drawing looks.
 - check_layout finds visual problems: symbol-overlap, label-overlap, label-on-track, off-page,
   not-on-track, non-standard-size, edge-through-symbol, too-close. apply_railway_script also returns a
-  short layout summary.
+  short layout summary. It works on the model, so it does not see the route an orthogonal connector
+  takes around boxes (only the straight line between its ends) nor labels over the thin foot / mast
+  lines of signals: the png is still needed.
 - export_drawing format png, then look at the image: labels readable, nothing piled up, no large empty
   page, tracks neutral (routes are hidden in png/svg unless showRoutes is true).
   Headless (local server on a .drawio file) has no png: rely on check_layout there.
@@ -40,6 +42,8 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
 - Signals show their ID (Fixed: nominal below the track, reverse above). A nominal main signal
   extends in rear of its km (the post stands at the km, the lamps lie behind it): keep balise groups
   and boards at least about 40 drawing units away (BG at 20.7 for a signal at 21.0 at scale 0.25).
+- Axle counter IDs sit above the track, right of the dot; with only a reverse signal at the same
+  km (its foot reaches right above the track) the ID goes below the track (Fixed).
 - A detection point (axle counter, joint) at exactly the signal km counts as "at the signal" (Fixed:
   the detection-at-signal rule no longer warns for 0 m).
 - Long lines: page scale 0.25 (drawing units per metre) for 5 to 10 km; the default 0.5 suits
@@ -47,8 +51,10 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
   Very short sections (under about 150 m at 0.5) give overlapping section labels.
 - Gradient of a track: a text "km:+x; km:-y" in per mille (20.000:+3; 23.000:-5).
 - RBCs without x/y are parked above the layout, centred (Fixed). Interlocking / GSM-R boxes are
-  library shapes: use a small box (90 x 26) placed relative to the RBC (place leftOf RBC1, gap 200);
-  a large box near the top goes off the page.
+  library shapes: use a small box (90 x 26) placed relative to the RBC (place rightOf RBC1, gap 200);
+  a large box near the top goes off the page. The radio link RBC to train is a straight dashed edge
+  (preset straight, style "dashed=1;endArrow=none;"): an orthogonal edge to a train that moves
+  between scenario steps detours through the boxes and the RBC–IXL label.
 - Edges between block-diagram boxes: avoid a label on a short edge between two boxes (it collides
   with them); prefer fromPort / toPort and enough gap.
 - Tracks of ERTMS kinds were red and route overlays covered tracks and section labels. Fixed: tracks
@@ -106,5 +112,5 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
 |---|---|---|
 | Station: km labels on signal labels, crossover without points IDs, R3 refused, overlays hiding tracks | b-station-before.png | b-station-after.png |
 | ETCS L2: BG / AC / MB pile-up, RBC unconnected, red tracks with orange overlay, TS labels hidden, no km posts / speed boards | c-etcs-before.png | c-etcs-after.png |
-| Passing loop: signal IDs missing | a-loop-before.png | a-loop-after.png |
+| Passing loop: signal IDs missing; axle counter IDs on reverse signal feet | a-loop-before.png | a-loop-after.png, final/draw-line-section.png |
 `;

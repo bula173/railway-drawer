@@ -70,6 +70,9 @@ function withStroke(style: string, color: string): string {
 }
 
 /** Where a signal's ID label goes: away from the track (nominal below, reverse above). */
+/** Axle counter with its ID below the track (a reverse signal stands above at the same km). */
+export const AXLE_COUNTER_LABEL_BELOW = 'ellipse;whiteSpace=wrap;html=1;fillColor=#000000;strokeColor=#000000;labelPosition=center;verticalLabelPosition=bottom;align=center;verticalAlign=top;fontSize=9;';
+
 export function signalLabelStyle(direction: string): string {
   return direction === 'reverse'
     ? 'labelPosition=center;verticalLabelPosition=top;align=center;verticalAlign=bottom;spacingBottom=-2;fontSize=9;'
@@ -115,6 +118,16 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
   // spot objects
   const centres = new Map<ScriptObject, Pt>();
   const parking: ScriptObject[] = [];
+  // where signals stand, by direction (an axle counter's ID moves below the track when only a
+  // reverse signal, which stands above with its foot reaching right, is at the same km)
+  const signalPoints = (direction: string): Pt[] =>
+    model.objects.filter((o) => o.kind === 'signal' && (o.values.direction ?? '') === direction).flatMap((o) => {
+      const p = layout.onTrack.get(o)?.point;
+      return p ? [p] : [];
+    });
+  const reverseSignals = signalPoints('reverse');
+  const nominalSignals = signalPoints('nominal');
+  const near = (pts: Pt[], p: Pt): boolean => pts.some((q) => Math.abs(q.x - p.x) < 30 && Math.abs(q.y - p.y) < 5);
   for (const o of model.objects) {
     if (o.kind === 'points' || o.kind === 'trackSection' || o.kind === 'baliseGroup') continue;
     const at = layout.onTrack.get(o);
@@ -140,7 +153,9 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
       const label: Record<string, string> = signal ? { label: ID_PLACEHOLDER, placeholders: '1' } : trainLabel ? { label: trainLabel, placeholders: '1' } : {};
       b.symbol(sym, { ...dataAttrs(o, `symbol:${symbols.titleFor(o) ?? ''}`), ...label }, c, o.id, signal ? signalLabelStyle(o.values.direction ?? '') : '');
     } else {
-      b.vertex(dataAttrs(o, `shape:${o.kind}:${o.values.signalType ?? ''}`), fallbackStyle(o.kind), c, size, true);
+      const at = layout.onTrack.get(o)?.point;
+      const below = o.kind === 'axleCounter' && !!at && near(reverseSignals, at) && !near(nominalSignals, at);
+      b.vertex(dataAttrs(o, `shape:${o.kind}:${o.values.signalType ?? ''}`), below ? AXLE_COUNTER_LABEL_BELOW : fallbackStyle(o.kind), c, size, true);
     }
     count(counts, o.kind);
   }
