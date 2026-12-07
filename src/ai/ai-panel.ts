@@ -1,38 +1,31 @@
 /**
  * @file ai-panel.ts
- * @brief The right panel "AI" (lazy chunk with the Anthropic SDK): chat with the user's own key,
- *        streaming answer, visible tool log, confirm-changes mode (each drawing change is shown and
- *        waits for Keep / Discard), Stop, Undo AI turn, New conversation, settings (key stored only
- *        in this browser, model, effort) and "Connect to AI assistant" (remote MCP pairing through
- *        the Worker, or the local MCP server on 127.0.0.1). Tool calls from the chat and from MCP
- *        clients run through the same runner on the ACTIVE tab.
+ * @brief The right panel "AI" (lazy chunk): chat with the user's own key of the chosen provider
+ *        (adapters in chat/providers/*, each a lazy chunk), streaming answer, visible tool log,
+ *        confirm-changes mode (each drawing change is shown and waits for Keep / Discard), Stop,
+ *        Undo AI turn, New conversation; below it two groups: "Connect via MCP to local app" (the
+ *        setup script generator with the pairing controls; lazy setup-script/setup-ui.ts) and
+ *        "Connect AI API" (provider, key stored only in this browser, model; lazy chat/api-ui.ts).
+ *        Tool calls from the chat and from MCP clients run through the same runner on the ACTIVE tab.
  */
 import './ai-panel.css';
-import type Anthropic from '@anthropic-ai/sdk';
+import { STORAGE_KEYS } from '../core/storage-keys';
+import { getStorage } from '../core/safe-storage';
 import { renderMarkdown, sanitizeHtml } from '../scenarios/markdown';
 import { diffCountsText, diffSnapshots } from '../scenarios/scenario-diff';
 import type { TabManager } from '../ui/tabs';
 import { activeTabTarget } from './app-target';
 import { BridgeClient } from './bridge/client';
 import type { BridgeStatus } from './bridge/client';
-import {
-  claudeCodeCommand,
-  clearRemotePairing,
-  createRemotePairing,
-  localBridgeUrl,
-  localServerConfig,
-  readLocalBridge,
-  readRemotePairing,
-  remoteBridgeUrl,
-  remoteMcpUrl,
-  writeLocalBridge,
-} from './bridge/pairing';
+import { clearRemotePairing, createRemotePairing, localBridgeUrl, readLocalBridge, readRemotePairing, remoteBridgeUrl } from './bridge/pairing';
 import type { RemotePairing } from './bridge/pairing';
-import { CALL_TIMEOUT_MS, formatPairingToken, hashSecret, newPairingToken } from './bridge/protocol';
-import { ChatSession, createBrowserClient, describeApiError } from './chat/chat-loop';
+import { CALL_TIMEOUT_MS, hashSecret } from './bridge/protocol';
+import type { ApiSettingsBlock } from './chat/api-ui';
+import { ChatSession, describeApiError } from './chat/chat-loop';
 import type { ToolCall } from './chat/chat-loop';
-import { AI_MODELS, EFFORTS, isModelId, maskKey, readSettings, writeSettings } from './chat/settings';
-import type { AiSettings, Effort } from './chat/settings';
+import type { AdapterLoader } from './chat/providers/load';
+import { activeProvider, missingForChat, readSettings, writeSettings } from './chat/settings';
+import type { AiSettings } from './chat/settings';
 import { buildSystemPrompt } from './system-prompt';
 import type { AiTarget } from './target';
 import { getToolDef } from './tool-defs';
@@ -47,8 +40,10 @@ export interface AiNotifier {
 export interface AiPanelOptions {
   tabManager: TabManager;
   notify?: AiNotifier;
-  /** Tests: fetch for the Anthropic client. */
+  /** Tests: fetch for the provider APIs. */
   fetchImpl?: typeof fetch;
+  /** Tests: provider adapters without dynamic import. */
+  loadAdapter?: AdapterLoader;
   /** Site origin for the remote MCP URLs (default location.origin). */
   origin?: string;
 }
@@ -64,6 +59,30 @@ type Source = 'chat' | 'mcp' | 'mcp-remote';
 interface TurnEdits {
   target: AiTarget;
   edits: object[];
+}
+
+/** Open state of the two groups below the chat (remembered in this browser). */
+interface GroupState {
+  mcp?: boolean;
+  api?: boolean;
+}
+
+function readGroups(): GroupState {
+  try {
+    const raw = getStorage('local')?.getItem(STORAGE_KEYS.aiPanelGroups);
+    const v = raw ? (JSON.parse(raw) as GroupState) : {};
+    return { ...(typeof v.mcp === 'boolean' ? { mcp: v.mcp } : {}), ...(typeof v.api === 'boolean' ? { api: v.api } : {}) };
+  } catch {
+    return {};
+  }
+}
+
+function writeGroups(state: GroupState): void {
+  try {
+    getStorage('local')?.setItem(STORAGE_KEYS.aiPanelGroups, JSON.stringify(state));
+  } catch {
+    /* not remembered: fine */
+  }
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -110,168 +129,40 @@ function markdownFragment(text: string): DocumentFragment {
   return frag;
 }
 
+/** A collapsible group below the chat (details/summary: keyboard + expanded state built in). */
+function group(title: string, testId: string, open: boolean, onToggle: (open: boolean) => void): { box: HTMLDetailsElement; body: HTMLElement } {
+  const box = el('details', 'rd-ai-section rd-ai-group');
+  box.dataset.testid = testId;
+  const summary = el('summary', 'rd-ai-summary', title);
+  summary.dataset.testid = `${testId}-summary`;
+  const body = el('div', 'rd-ai-group-body');
+  box.append(summary, body);
+  box.open = open;
+  box.addEventListener('toggle', () => onToggle(box.open));
+  return { box, body };
+}
+
 export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): AiPanel {
   const { tabManager } = options;
   const origin = options.origin ?? window.location.origin;
   let settings: AiSettings = readSettings();
-  let client: Anthropic | null = null;
-  let clientKey = '';
-  const clientFor = (): Anthropic => {
-    if (!client || clientKey !== settings.apiKey) {
-      client = createBrowserClient(settings.apiKey, options.fetchImpl);
-      clientKey = settings.apiKey;
-    }
-    return client;
+  const saveSettings = (next: AiSettings): void => {
+    settings = next;
+    if (!writeSettings(settings)) options.notify?.error('The browser did not allow saving the AI settings (they last until the page is closed).');
+    updateComposer();
   };
-  const chat = new ChatSession(clientFor, buildSystemPrompt(), () => settings);
+  const chat = new ChatSession(buildSystemPrompt(), () => settings, { fetchImpl: options.fetchImpl, loadAdapter: options.loadAdapter });
   let turnEdits: TurnEdits[] = [];
   const pendingDecisions = new Set<(keep: boolean) => void>();
+  const groups = readGroups();
+  const rememberGroup = (key: keyof GroupState, open: boolean): void => {
+    groups[key] = open;
+    writeGroups(groups);
+  };
 
   container.replaceChildren();
   const root = el('div', 'rd-ai-panel');
   root.dataset.testid = 'ai-panel';
-
-  // ------------------------------------------------------------------ settings
-  const settingsBox = el('details', 'rd-ai-section rd-ai-settings');
-  settingsBox.dataset.testid = 'ai-settings';
-  const settingsSummary = el('summary', 'rd-ai-summary', 'Settings');
-  const keyId = uid('rd-ai-key');
-  const keyLabel = el('label', 'rd-field-label', 'Anthropic API key');
-  keyLabel.htmlFor = keyId;
-  const keyInput = el('input', 'rd-input rd-ai-key');
-  keyInput.id = keyId;
-  keyInput.type = 'password';
-  keyInput.autocomplete = 'off';
-  keyInput.spellcheck = false;
-  keyInput.placeholder = 'sk-ant-…';
-  keyInput.dataset.testid = 'ai-key';
-  keyInput.setAttribute('aria-describedby', `${keyId}-note`);
-  const keyStatus = el('div', 'rd-ai-key-status');
-  keyStatus.dataset.testid = 'ai-key-status';
-  keyStatus.setAttribute('aria-live', 'polite');
-  const keyToggle = btn('Show', '', 'ai-key-toggle', () => {
-    keyInput.type = keyInput.type === 'password' ? 'text' : 'password';
-    keyToggle.textContent = keyInput.type === 'password' ? 'Show' : 'Hide';
-    keyToggle.setAttribute('aria-pressed', String(keyInput.type === 'text'));
-  });
-  keyToggle.setAttribute('aria-pressed', 'false');
-  const saveSettings = (): void => {
-    if (!writeSettings(settings)) options.notify?.error('The browser did not allow saving the AI settings (they last until the page is closed).');
-  };
-  const keySave = btn('Save key', 'rd-btn-solid rd-btn-primary', 'ai-key-save', () => {
-    const k = keyInput.value.trim();
-    if (!k) return;
-    settings = { ...settings, apiKey: k };
-    saveSettings();
-    keyInput.value = '';
-    keyInput.type = 'password';
-    keyToggle.textContent = 'Show';
-    renderKeyStatus();
-    updateComposer();
-  });
-  const keyRemove = btn('Remove', '', 'ai-key-remove', () => {
-    settings = { ...settings, apiKey: '' };
-    saveSettings();
-    renderKeyStatus();
-    updateComposer();
-  });
-  keyInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      keySave.click();
-    }
-  });
-  const keyNote = el('p', 'rd-ai-note rd-ai-key-note');
-  keyNote.id = `${keyId}-note`;
-  keyNote.dataset.testid = 'ai-key-note';
-  keyNote.hidden = true;
-  // the privacy note is collapsed behind an "About your key" disclosure (a button, so the settings' one <summary> stays)
-  const aboutKey = btn('About your key', 'rd-ai-disclosure', 'ai-about-key', () => {
-    keyNote.hidden = !keyNote.hidden;
-    aboutKey.setAttribute('aria-expanded', String(!keyNote.hidden));
-  });
-  aboutKey.setAttribute('aria-expanded', 'false');
-  aboutKey.setAttribute('aria-controls', keyNote.id);
-  keyNote.textContent =
-    'Your key is stored only in this browser (localStorage) and sent only to api.anthropic.com with your requests — never to a Railway Drawer server, file or share link. The browser calls the API directly (header anthropic-dangerous-direct-browser-access): any script running on this page or anyone using this browser profile could read the key, so use a key with a spending limit, avoid shared computers and remove it when done. Your prompts and the diagram data the assistant reads go to Anthropic.';
-  const renderKeyStatus = (): void => {
-    keyStatus.textContent = settings.apiKey ? `Key saved in this browser: ${maskKey(settings.apiKey)}` : 'No key saved.';
-    keyRemove.disabled = !settings.apiKey;
-  };
-
-  const modelId = uid('rd-ai-model');
-  const modelLabel = el('label', 'rd-field-label', 'Model');
-  modelLabel.htmlFor = modelId;
-  const modelSelect = el('select', 'rd-input rd-ai-model');
-  modelSelect.id = modelId;
-  modelSelect.dataset.testid = 'ai-model';
-  for (const m of AI_MODELS) modelSelect.append(new Option(m.label, m.id));
-  modelSelect.append(new Option('Other model id…', '__other'));
-  const modelCustom = el('input', 'rd-input rd-ai-model-custom');
-  modelCustom.dataset.testid = 'ai-model-custom';
-  modelCustom.setAttribute('aria-label', 'Model id');
-  modelCustom.placeholder = 'claude-…';
-  const syncModelUi = (): void => {
-    const known = AI_MODELS.some((m) => m.id === settings.model);
-    modelSelect.value = known ? settings.model : '__other';
-    modelCustom.hidden = known;
-    if (!known) modelCustom.value = settings.model;
-  };
-  modelSelect.addEventListener('change', () => {
-    if (modelSelect.value === '__other') {
-      modelCustom.hidden = false;
-      modelCustom.focus();
-      return;
-    }
-    settings = { ...settings, model: modelSelect.value };
-    modelCustom.hidden = true;
-    saveSettings();
-  });
-  modelCustom.addEventListener('change', () => {
-    const v = modelCustom.value.trim();
-    if (isModelId(v)) {
-      settings = { ...settings, model: v };
-      saveSettings();
-    }
-  });
-  const effortId = uid('rd-ai-effort');
-  const effortLabel = el('label', 'rd-field-label', 'Effort');
-  effortLabel.htmlFor = effortId;
-  const effortSelect = el('select', 'rd-input rd-ai-effort');
-  effortSelect.id = effortId;
-  effortSelect.dataset.testid = 'ai-effort';
-  for (const e of EFFORTS) effortSelect.append(new Option(e, e));
-  effortSelect.value = settings.effort;
-  effortSelect.addEventListener('change', () => {
-    settings = { ...settings, effort: effortSelect.value as Effort };
-    saveSettings();
-  });
-  const confirmLabel = el('label', 'rd-ai-check');
-  const confirmBox = el('input');
-  confirmBox.type = 'checkbox';
-  confirmBox.dataset.testid = 'ai-confirm';
-  confirmBox.checked = settings.confirmChanges;
-  confirmBox.addEventListener('change', () => {
-    settings = { ...settings, confirmChanges: confirmBox.checked };
-    saveSettings();
-  });
-  confirmLabel.append(confirmBox, document.createTextNode(' Confirm each change (Keep / Discard)'));
-  const confirmRemoteLabel = el('label', 'rd-ai-check');
-  const confirmRemoteBox = el('input');
-  confirmRemoteBox.type = 'checkbox';
-  confirmRemoteBox.dataset.testid = 'ai-confirm-remote';
-  confirmRemoteBox.checked = settings.confirmRemoteChanges;
-  confirmRemoteBox.addEventListener('change', () => {
-    settings = { ...settings, confirmRemoteChanges: confirmRemoteBox.checked };
-    saveSettings();
-  });
-  confirmRemoteLabel.append(confirmRemoteBox, document.createTextNode(' Confirm changes from remote MCP clients (Keep / Discard)'));
-
-  const keyRow = el('div', 'rd-ai-row');
-  keyRow.append(keyInput, keyToggle);
-  const keyButtons = el('div', 'rd-ai-row');
-  keyButtons.append(keySave, keyRemove);
-  settingsBox.append(settingsSummary, keyLabel, keyRow, keyButtons, keyStatus, aboutKey, keyNote, modelLabel, modelSelect, modelCustom, effortLabel, effortSelect, confirmLabel, confirmRemoteLabel);
 
   // ------------------------------------------------------------------ log
   const log = el('div', 'rd-ai-log');
@@ -342,11 +233,14 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
     const running = chat.running;
     sendBtn.hidden = running;
     stopBtn.hidden = !running;
-    sendBtn.disabled = !settings.apiKey;
+    const missing = missingForChat(settings);
+    sendBtn.disabled = missing !== '';
     undoBtn.disabled = running || turnEdits.every((t) => t.edits.length === 0);
     resetBtn.disabled = running;
-    keyHint.textContent = settings.apiKey ? '' : 'Add your Anthropic API key in Settings to chat. (MCP clients can use "Connect to AI assistant" without a key here.)';
-    keyHint.hidden = !!settings.apiKey;
+    keyHint.textContent = missing
+      ? `Choose a provider and add your ${missing === 'API key' ? 'API key' : `${activeProvider(settings).info.label} ${missing}`} in Connect AI API to chat. MCP clients (Connect via MCP to local app) don't need a key.`
+      : '';
+    keyHint.hidden = !missing;
   };
 
   // ------------------------------------------------------------------ tool runner (chat + MCP)
@@ -418,9 +312,8 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
   const send = async (): Promise<void> => {
     const text = input.value.trim();
     if (!text || chat.running) return;
-    if (!settings.apiKey) {
-      settingsBox.open = true;
-      keyInput.focus();
+    if (missingForChat(settings)) {
+      openApiSettings();
       return;
     }
     input.value = '';
@@ -494,42 +387,23 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
     updateComposer();
   };
 
-  // ------------------------------------------------------------------ connect (MCP)
-  const connectBox = el('details', 'rd-ai-section rd-ai-connect');
-  connectBox.dataset.testid = 'ai-connect';
-  connectBox.append(el('summary', 'rd-ai-summary', 'Connect to AI assistant (MCP)'));
-  const connectIntro = el('p', 'rd-ai-note', 'Let Claude Desktop, Claude Code or a claude.ai connector draw in this tab. No API key is needed here; the pairing code below is the only credential — keep it private. It works while this tab stays open, for up to 12 hours.');
+  // ------------------------------------------------------------------ group 1: Connect via MCP to local app
+  const mcp = group('Connect via MCP to local app', 'ai-connect', groups.mcp === true, (open) => {
+    rememberGroup('mcp', open);
+    if (open) loadSetup();
+  });
+  const connectIntro = el(
+    'p',
+    'rd-ai-note',
+    'Let Claude Desktop or Claude Code draw in this tab: run the script below once on your computer. No API key is needed here; the pairing code inside the script is the only credential — keep it private. It works while this tab stays open, for up to 12 hours.'
+  );
 
+  // remote pairing controls (placed into the setup block in remote mode)
   const remoteStatus = el('div', 'rd-ai-conn-status');
   remoteStatus.dataset.testid = 'ai-pair-status';
   remoteStatus.setAttribute('aria-live', 'polite');
-  const remoteDetails = el('div', 'rd-ai-pair');
-  // "Setup script" block (lazy chunk setup-script/setup-ui.ts, loaded when first opened)
+  remoteStatus.textContent = 'Not paired.';
   let setupBlock: { refresh(): void } | null = null;
-  const readonlyField = (label: string, value: string, testId: string): HTMLElement => {
-    const wrap = el('div', 'rd-ai-field');
-    const id = uid('rd-ai-f');
-    const l = el('label', 'rd-field-label', label);
-    l.htmlFor = id;
-    const field = value.length > 120 || value.includes('\n') ? el('textarea', 'rd-input rd-ai-readonly') : el('input', 'rd-input rd-ai-readonly');
-    field.id = id;
-    field.readOnly = true;
-    field.value = value;
-    field.dataset.testid = testId;
-    if (field instanceof HTMLTextAreaElement) field.rows = Math.min(8, value.split('\n').length + 1);
-    field.addEventListener('focus', () => field.select());
-    const copy = btn('Copy', '', `${testId}-copy`, () => {
-      void navigator.clipboard?.writeText(value).then(
-        () => options.notify?.success(`${label} copied`),
-        () => field.select()
-      );
-    });
-    const row = el('div', 'rd-ai-row');
-    row.append(field, copy);
-    wrap.append(l, row);
-    return wrap;
-  };
-
   let remote: { pairing: RemotePairing; client: BridgeClient } | null = null;
   const statusText = (s: BridgeStatus, detail?: string, expiresAt?: number): string => {
     switch (s) {
@@ -571,71 +445,34 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
       },
     });
     remote = { pairing, client };
-    remoteDetails.replaceChildren(
-      readonlyField('Claude Code', claudeCodeCommand(origin, pairing.token), 'ai-pair-cmd'),
-      readonlyField('Pairing code (Bearer token)', formatPairingToken(pairing.token), 'ai-pair-token'),
-      readonlyField('MCP server URL with the code (only for clients that cannot send an Authorization header, e.g. claude.ai custom connectors: URLs can end up in logs)', remoteMcpUrl(origin, pairing.token), 'ai-pair-url')
-    );
     client.connect();
-    updateConnect();
     setupBlock?.refresh();
   };
-  const pairCreate = btn('Create pairing code', 'rd-btn-solid rd-btn-primary', 'ai-pair-create', () => startRemote(createRemotePairing()));
   const pairNew = btn('New code', '', 'ai-pair-new', () => {
     remote?.client.close();
     startRemote(createRemotePairing());
-  });
+  }, 'Replace the pairing code (the old one stops working; run the new script)');
   const pairStop = btn('Disconnect', '', 'ai-pair-disconnect', () => {
     remote?.client.close();
     remote = null;
     clearRemotePairing();
-    remoteDetails.replaceChildren();
     remoteStatus.textContent = 'Not paired.';
     remoteStatus.dataset.status = 'closed';
-    updateConnect();
     setupBlock?.refresh();
-  });
-  const updateConnect = (): void => {
-    pairCreate.hidden = !!remote;
-    pairNew.hidden = !remote;
-    pairStop.hidden = !remote;
-  };
+  }, 'Stop the pairing (the code stops working)');
   const remoteButtons = el('div', 'rd-ai-row');
-  remoteButtons.append(pairCreate, pairNew, pairStop);
-  remoteStatus.textContent = 'Not paired.';
+  remoteButtons.append(pairNew, pairStop);
+  const remoteControls = el('div', 'rd-ai-remote');
+  remoteControls.append(remoteStatus, remoteButtons);
 
-  // local MCP server (tools/mcp-local)
+  // local MCP server (tools/mcp-local; the default port and the token are in the script)
   const local = readLocalBridge();
   let localClient: BridgeClient | null = null;
   const localStatus = el('div', 'rd-ai-conn-status');
   localStatus.dataset.testid = 'ai-local-status';
   localStatus.setAttribute('aria-live', 'polite');
   localStatus.textContent = 'Not connected.';
-  const portId = uid('rd-ai-port');
-  const portLabel = el('label', 'rd-field-label', 'Local MCP server port');
-  portLabel.htmlFor = portId;
-  const portInput = el('input', 'rd-input rd-ai-port');
-  portInput.id = portId;
-  portInput.type = 'number';
-  portInput.min = '1024';
-  portInput.max = '65535';
-  portInput.value = String(local.port);
-  portInput.dataset.testid = 'ai-local-port';
-  const localConfig = el('div', 'rd-ai-local-config');
-  const renderLocalConfig = (): void => {
-    localConfig.replaceChildren(readonlyField('Claude Desktop / Claude Code config (stdio server)', localServerConfig(local), 'ai-local-config'));
-    setupBlock?.refresh();
-  };
-  renderLocalConfig();
-  portInput.addEventListener('change', () => {
-    const p = Number(portInput.value);
-    if (Number.isInteger(p) && p > 1023 && p < 65536) {
-      local.port = p;
-      writeLocalBridge(local);
-      renderLocalConfig();
-    }
-  });
-  const localConnect = btn('Connect local server', '', 'ai-local-connect', () => {
+  const localConnect = btn('Connect local server', 'rd-btn-solid rd-btn-primary', 'ai-local-connect', () => {
     localClient?.close();
     let localEver = false;
     localClient = new BridgeClient({
@@ -657,26 +494,16 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
     localClient?.close();
     localClient = null;
   });
-  const localNewToken = btn('New local token', '', 'ai-local-new-token', () => {
-    localClient?.close();
-    local.token = newPairingToken();
-    writeLocalBridge(local);
-    renderLocalConfig();
-  });
   const localButtons = el('div', 'rd-ai-row');
-  localButtons.append(localConnect, localDisconnect, localNewToken);
-  const localBox = el('div', 'rd-ai-local');
-  localBox.append(el('h4', 'rd-ai-subtitle', 'Local MCP server (offline / LAN)'), portLabel, portInput, localConfig, localButtons, localStatus);
-  const remoteBox = el('div', 'rd-ai-remote');
-  remoteBox.append(el('h4', 'rd-ai-subtitle', 'Remote (this site)'), remoteButtons, remoteStatus, remoteDetails);
-  const setupBox = el('details', 'rd-ai-setup');
-  setupBox.dataset.testid = 'ai-setup';
-  setupBox.append(el('summary', 'rd-ai-summary', 'Setup script (Claude Desktop / Claude Code)'));
-  const setupBody = el('div');
-  setupBox.append(setupBody);
+  localButtons.append(localConnect, localDisconnect);
+  const localControls = el('div', 'rd-ai-local');
+  localControls.append(localButtons, localStatus);
+
+  const setupBody = el('div', 'rd-ai-setup');
+  setupBody.dataset.testid = 'ai-setup';
   let setupLoading = false;
-  setupBox.addEventListener('toggle', () => {
-    if (!setupBox.open || setupBlock || setupLoading) return;
+  function loadSetup(): void {
+    if (setupBlock || setupLoading) return;
     setupLoading = true;
     setupBody.textContent = 'Loading…';
     import('./setup-script/setup-ui').then(
@@ -686,29 +513,65 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
           remote: () => remote?.pairing ?? null,
           local: () => local,
           createPairing: () => startRemote(createRemotePairing()),
+          remoteControls,
+          localControls,
           notify: options.notify,
         });
       },
       () => {
         setupLoading = false;
-        setupBody.textContent = 'Could not load the setup script generator (offline?). Close and open this section to retry.';
+        setupBody.textContent = 'Could not load the setup script generator (offline?). Close and open this group to retry.';
       }
     );
-  });
-  connectBox.append(connectIntro, remoteBox, localBox, setupBox);
+  }
+  const confirmRemoteLabel = el('label', 'rd-ai-check');
+  const confirmRemoteBox = el('input');
+  confirmRemoteBox.type = 'checkbox';
+  confirmRemoteBox.dataset.testid = 'ai-confirm-remote';
+  confirmRemoteBox.checked = settings.confirmRemoteChanges;
+  confirmRemoteBox.addEventListener('change', () => saveSettings({ ...settings, confirmRemoteChanges: confirmRemoteBox.checked }));
+  confirmRemoteLabel.append(confirmRemoteBox, document.createTextNode(' Confirm changes from remote MCP clients (Keep / Discard)'));
+  mcp.body.append(connectIntro, setupBody, confirmRemoteLabel);
   const stored = readRemotePairing();
   if (stored) startRemote(stored);
-  updateConnect();
 
-  root.append(log, composer, settingsBox, connectBox);
+  // ------------------------------------------------------------------ group 2: Connect AI API
+  let apiBlock: ApiSettingsBlock | null = null;
+  let apiLoading: Promise<void> | null = null;
+  const api = group('Connect AI API', 'ai-api', groups.api ?? missingForChat(settings) !== '', (open) => {
+    rememberGroup('api', open);
+    if (open) void loadApi();
+  });
+  const apiIntro = el('p', 'rd-ai-note', 'Chat here with your own API key: Anthropic, OpenAI, Google Gemini, Mistral, Azure OpenAI, OpenRouter, Groq, DeepSeek, xAI or any OpenAI-compatible server (Ollama, LM Studio, vLLM).');
+  const apiBody = el('div');
+  api.body.append(apiIntro, apiBody);
+  function loadApi(): Promise<void> {
+    if (apiBlock) return Promise.resolve();
+    apiLoading ??= import('./chat/api-ui').then(
+      (m) => {
+        apiBlock = m.mountApiSettings(apiBody, { get: () => settings, set: saveSettings, fetchImpl: options.fetchImpl, loadAdapter: options.loadAdapter });
+      },
+      () => {
+        apiLoading = null;
+        apiBody.textContent = 'Could not load the API settings (offline?). Close and open this group to retry.';
+      }
+    );
+    apiBody.textContent ||= 'Loading…';
+    return apiLoading;
+  }
+  const openApiSettings = (): void => {
+    api.box.open = true;
+    void loadApi().then(() => apiBlock?.focusMissing());
+  };
+
+  root.append(log, composer, mcp.box, api.box);
   container.append(root);
-  renderKeyStatus();
-  syncModelUi();
-  if (!settings.apiKey) settingsBox.open = true;
+  if (mcp.box.open) loadSetup();
+  if (api.box.open) void loadApi();
   updateComposer();
 
   return {
-    // the message box, never the API key field (the key hint / Settings say what is missing)
+    // the message box, never the API key field (the key hint says what is missing)
     focus: () => input.focus(),
     destroy: () => {
       stop();

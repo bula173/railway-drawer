@@ -1,10 +1,12 @@
 /**
  * @file setup-ui.ts
- * @brief The "Setup script" block of the AI panel's "Connect to AI assistant (MCP)" section (lazy:
- *        loaded when the block is first opened). OS (detected), client (Claude Desktop / Claude Code /
- *        both) and mode (remote pairing code of this tab, or the local MCP server of a repository
- *        clone) -> a script (generate.ts) in a read-only box with Copy and Download (Blob, no inline
- *        script), the secret / expiry warning, and "Test connection" for `<origin>/mcp`.
+ * @brief The AI panel's "Connect via MCP to local app" group (lazy: loaded when the group is first
+ *        opened). OS (detected), client (Claude Desktop / Claude Code / both) and mode (remote pairing
+ *        code of this tab, or the local MCP server of a repository clone) -> a script (generate.ts) in
+ *        a read-only box with Copy and Download (Blob, no inline script), the secret / expiry warning,
+ *        and "Test connection" for `<origin>/mcp`. The panel's pairing controls (status / expiry,
+ *        New code, Disconnect) and local-server controls are placed here per mode; there is no manual
+ *        setup UI (raw token, URL, JSON): the script is the one way in.
  */
 import './setup-script.css';
 import type { LocalBridgeSettings, RemotePairing } from '../bridge/pairing';
@@ -21,6 +23,10 @@ export interface SetupScriptHost {
   local(): LocalBridgeSettings;
   /** Creates the remote pairing in the panel (then the panel calls refresh()). */
   createPairing(): void;
+  /** The panel's remote pairing controls (status / expiry, New code, Disconnect): shown in remote mode. */
+  remoteControls?: HTMLElement;
+  /** The panel's local server controls (Connect / Disconnect / status): shown in local mode. */
+  localControls?: HTMLElement;
   notify?: { success(message: string): void; error(message: string): void };
   fetchImpl?: typeof fetch;
   nav?: NavigatorLike;
@@ -142,7 +148,7 @@ export function mountSetupScript(container: HTMLElement, host: SetupScriptHost):
   const localNote = el(
     'p',
     'rd-ai-note',
-    'The local MCP server is not published as a package: it needs a clone of the Railway Drawer repository, Node.js 24 and "npm ci && npm run build:mcp-local" (docs/AI.md). After your MCP client has started it, press "Connect local server" above.'
+    'The local MCP server is not published as a package: it needs a clone of the Railway Drawer repository, Node.js 24 and "npm ci && npm run build:mcp-local" (docs/AI.md). After your MCP client has started it, press "Connect local server" below.'
   );
   localBox.append(pathLabel, pathInput, localNote);
 
@@ -193,7 +199,7 @@ export function mountSetupScript(container: HTMLElement, host: SetupScriptHost):
   const desktopAlt = el(
     'p',
     'rd-ai-note',
-    'Claude Desktop runs the remote server through "npx -y mcp-remote", so it needs Node.js. Without Node.js: Claude Desktop > Settings > Connectors > Add custom connector, with the MCP server URL (with the code) shown above. Claude Desktop has no official Linux build; on Linux the script writes ~/.config/Claude/ as the community builds read it.'
+    'Claude Desktop runs the remote server through "npx -y mcp-remote", so it needs Node.js (nodejs.org). Claude Desktop has no official Linux build; on Linux the script writes ~/.config/Claude/ as the community builds read it.'
   );
   const scriptBox = el('div', 'rd-ai-setup-script');
   scriptBox.append(codeLabel, code, actions, runHint);
@@ -220,12 +226,18 @@ export function mountSetupScript(container: HTMLElement, host: SetupScriptHost):
   testHead.append(testBtn);
   testRow.append(testHead, testResult);
 
-  root.append(intro, grid, localBox, needPairing, error, warning, scriptBox, desktopAlt, testRow);
+  const remoteSlot = el('div', 'rd-ai-setup-controls');
+  if (host.remoteControls) remoteSlot.append(host.remoteControls);
+  const localSlot = el('div', 'rd-ai-setup-controls');
+  if (host.localControls) localSlot.append(host.localControls);
+  root.append(intro, grid, remoteSlot, localBox, needPairing, error, warning, scriptBox, desktopAlt, testRow, localSlot);
   container.replaceChildren(root);
 
   function render(): void {
     const remote = host.remote();
     localBox.hidden = mode !== 'local';
+    localSlot.hidden = mode !== 'local';
+    remoteSlot.hidden = mode !== 'remote' || !remote;
     testRow.hidden = mode !== 'remote';
     desktopAlt.hidden = mode !== 'remote' || client === 'code';
     needPairing.hidden = !(mode === 'remote' && !remote);

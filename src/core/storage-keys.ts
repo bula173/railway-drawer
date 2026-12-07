@@ -43,6 +43,8 @@ export const STORAGE_KEYS = {
   aiRemotePairing: 'rd.ai.pairing',
   /** AI chat settings incl. the user's API key (ai/chat/settings.ts). */
   aiSettings: 'rd.ai.settings',
+  /** Open / closed state of the AI panel groups `{ mcp, api }` (ai/ai-panel.ts). */
+  aiPanelGroups: 'rd.ai.groups',
   /** Hover connection arrows on/off ('1' | '0'; hover-arrows.ts). */
   connectionArrows: 'rd.connectionArrows',
   /** User-imported draw.io libraries (JSON; library-adapter.ts). */
