@@ -65,7 +65,8 @@ export type AiToolName =
   | 'get_speed_profile'
   | 'set_title_block'
   | 'export_sheets'
-  | 'generate_test_spec';
+  | 'generate_test_spec'
+  | 'export_design_report';
 
 /** Railway object kinds of the catalogue (src/railway/catalogue.ts; a test keeps them equal). */
 export const AI_KIND_IDS = ['signal', 'balise', 'baliseGroup', 'track', 'trackSection', 'points', 'levelCrossing', 'bufferStop', 'rbc', 'leu', 'axleCounter', 'insulatedJoint', 'train', 'route'] as const;
@@ -863,6 +864,21 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     title: 'Export sheets (PDF)',
     description: 'Saves the drawing sheets as one PDF in the user\'s browser: one page per drawing page in its paper size, with frame, title block, revision table and legend. pages: 1-based page numbers (default all).',
     input_schema: obj({ pages: { type: 'array', maxItems: 200, items: { type: 'integer', minimum: 1, maximum: 1000 } } }),
+    mutating: false,
+  },
+  {
+    name: 'export_design_report',
+    title: 'Export design report (PDF)',
+    description:
+      'Saves the design report of the active tab as one PDF in the user\'s browser: cover with title block and revisions, contents with page numbers, then the chosen sections in the given order: sheets (every drawing page as its print sheet), interlocking (table + conflict matrix), routes, balises (ETCS summary), checks (rule check results), speed (speed profiles per route), scenarios, testSpec (test specification), appendix (object lists with km). sections: order and choice (default: all but speed). lang: pl (default: title block language) or en. Returns the file name, page count and contents.',
+    input_schema: obj({
+      sections: {
+        type: 'array',
+        maxItems: 12,
+        items: { type: 'string', enum: ['cover', 'toc', 'sheets', 'interlocking', 'routes', 'balises', 'checks', 'speed', 'scenarios', 'testSpec', 'appendix'] },
+      },
+      lang: { type: 'string', enum: ['pl', 'en'] },
+    }),
     mutating: false,
   },
   {

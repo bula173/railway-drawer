@@ -16,7 +16,7 @@
  * A second test per theme covers the railway / scenario-document / remote-file features: the
  * Route tool floating panel, the Route Table / Interlocking dialog (all tabs) Rule settings and the ETCS data editor (packets with recompute badges, a mismatch and errors; telegrams) (a small layout loaded into
  * the tab), the scenario view with "Show changes" (legend, Changes list) and autoplay running,
- * the scenario PDF export options dialog, and the remote status menu + Reload confirm dialog
+ * the scenario PDF export options dialog, the test specification and design report dialogs, and the remote status menu + Reload confirm dialog
  * (the dev-only fake provider, localStorage `rd.fakeRemote`, like remote-persist.spec.ts).
  *
  * A third test per theme covers the left-panel tab "Railway Script": an example with an error and
@@ -858,6 +858,28 @@ async function auditFeatureSurfaces(page: Page, a: Auditor): Promise<void> {
   await a.shot('scenario-export');
   await page.keyboard.press('Escape');
   await expect(exportDialog).toHaveCount(0);
+
+  // File > Export > Scenario > Test Specification… (options, test cases, preview)
+  await openMenu(page, 'file');
+  await revealMenuItem(page.locator('.menu-dropdown-item[data-action="exportTestSpec"]'));
+  await page.locator('.menu-dropdown-item[data-action="exportTestSpec"]').click();
+  const specDialog = page.locator('[data-testid="test-spec-dialog"]');
+  await expect(specDialog.locator('.rd-ts-case').first()).toBeVisible();
+  await a.check('test specification dialog (options, preview)', '[data-testid="test-spec-dialog"]');
+  await a.shot('test-spec');
+  await page.keyboard.press('Escape');
+  await expect(specDialog).toHaveCount(0);
+
+  // File > Export > Design Report (PDF)… (sections with order buttons, language)
+  await openMenu(page, 'file');
+  await revealMenuItem(page.locator('.menu-dropdown-item[data-action="exportDesignReport"]'));
+  await page.locator('.menu-dropdown-item[data-action="exportDesignReport"]').click();
+  const reportDialog = page.locator('[data-testid="design-report-dialog"]');
+  await expect(reportDialog.locator('.rd-dr-row').first()).toBeVisible();
+  await a.check('design report dialog (sections, order, language)', '[data-testid="design-report-dialog"]');
+  await a.shot('design-report');
+  await page.keyboard.press('Escape');
+  await expect(reportDialog).toHaveCount(0);
   await page.locator('[data-right-panel="properties"]').click();
 
   await auditPrintDialogs(page, a);

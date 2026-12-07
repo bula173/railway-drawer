@@ -57,6 +57,7 @@ symbol in order of appearance, the sample cell rendered as its symbol. Markers a
   redrawn on view changes, page / page-setting events and (debounced) model / title-block changes. Not cells.
 - Continuation markers (`install-print.ts`): a click (no drag, no Shift / Alt) goes to the target page; labels
   are refreshed when the pages change and resolved again in every export.
+- `drawSheetPage(pdf, plan, svg2pdf, fontFamily, size)` (`sheet-export.ts`) draws one sheet on the current jsPDF page; used by the sheets PDF and the design report ([design-report.md](design-report.md)).
 - File > Export > Sheets (PDF / SVG / PNG)… (`sheet-export.ts`, lazy): pages to export; PDF = one page per sheet
   in its paper size (jsPDF `unit: mm`, compressed), the composed sheet SVG drawn with svg2pdf.js after HTML labels
   (`<foreignObject>`) became SVG text; DejaVu Sans embedded (`scenarios/pdf-fonts.ts`), so Polish letters print and

@@ -18,10 +18,11 @@ import type { Table } from '../../railway/report';
 import { PdfFlow } from '../../scenarios/pdf-layout';
 import type { PdfFontFiles } from '../../scenarios/pdf-fonts';
 import { drawPdfTable, type PdfCell } from '../../scenarios/pdf-table';
-import { formatDate, prepareScenarioParts, rasterizeSvgMarkup, registerFonts, renderScenarioSteps, STANDARD_FONTS } from '../../scenarios/scenario-pdf';
+import { drawUml, formatDate, prepareScenarioParts, rasterizeSvgMarkup, registerFonts, renderScenarioSteps, STANDARD_FONTS } from '../../scenarios/scenario-pdf';
 import type { JsPdfConstructor, PdfImage, Svg2Pdf } from '../../scenarios/scenario-pdf';
 import type { UmlRenderResult } from '../../scenarios/step-uml';
 import { renderTestSpecSection } from '../../scenarios/test-spec-pdf';
+import type { SpeedAnalysis } from '../../railway/speed-profile/analysis';
 import type { ReportData } from './report-data';
 import { pageLabel, paginateToc, planReport, REPORT_TEXT, resolveTocPages, sectionDef, tocEntries, tocPageCount } from './report-plan';
 import type { ReportSectionId, TocEntry } from './report-plan';
@@ -40,6 +41,8 @@ export interface DesignReportDeps {
   rasterizeSvg?(svg: string): Promise<PdfImage>;
   /** Draws a sheet on the current page (default: print/ui/sheet-export.ts drawSheetPage). */
   drawSheet?(pdf: Doc, plan: SheetPlan, svg2pdf: Svg2Pdf | null, fontFamily: string, size: { width: number; height: number }): Promise<unknown>;
+  /** Speed profile chart as SVG markup (default: report-speed.ts). */
+  speedChartSvg?(a: SpeedAnalysis): Promise<string> | string;
   now?: Date;
 }
 
@@ -74,6 +77,7 @@ export function progressTotal(data: ReportData, sections: ReportSectionId[]): nu
   for (const id of sections) {
     if (id === 'sheets') n += 1 + data.sheets.length;
     else if (id === 'scenarios') n += 1 + data.scenarios.reduce((sum, s) => sum + s.steps.length, 0);
+    else if (id === 'speed') n += 1 + data.speed.profiles.length;
     else n += 1;
   }
   return n;
@@ -102,7 +106,9 @@ export async function buildDesignReportPdf(data: ReportData, run: DesignReportRu
   const files = await (deps.loadFonts ?? (async () => (await import('../../scenarios/pdf-fonts')).loadPdfFonts()))().catch(() => null);
   const fonts = files ? registerFonts(doc, files) : STANDARD_FONTS;
   const fontFamily = files ? 'DejaVuSans' : 'helvetica';
-  const wantsVectors = (sections.includes('sheets') && data.sheets.length > 0) || (sections.includes('scenarios') && data.scenarios.some((s) => s.steps.some((st) => st.uml.trim())));
+  const wantsVectors =
+    (sections.includes('sheets') && data.sheets.length > 0) ||
+    (sections.includes('speed') && data.speed.profiles.some((p) => p.analysis)) || (sections.includes('scenarios') && data.scenarios.some((s) => s.steps.some((st) => st.uml.trim())));
   let svg2pdf: Svg2Pdf | null = null;
   if (wantsVectors) {
     const loader = deps.loadSvg2Pdf === undefined ? async () => (await import('svg2pdf.js')).svg2pdf as unknown as Svg2Pdf : deps.loadSvg2Pdf;
@@ -112,7 +118,7 @@ export async function buildDesignReportPdf(data: ReportData, run: DesignReportRu
   const drawSheet = deps.drawSheet ?? (async (pdf, plan, s2p, family, size) => (await import('../../print/ui/sheet-export')).drawSheetPage(pdf, plan, s2p, family, size));
   const tb = data.titleBlock;
   const reportTitle = tb.title || t.report;
-  doc.setProperties({ title: `${data.projectName} — ${reportTitle}`, subject: t.report, creator: 'Railway Drawer', keywords: 'design report, railway, ERTMS' });
+  doc.setProperties({ title: `${tb.project || data.projectName} — ${reportTitle}`, subject: t.report, creator: 'Railway Drawer', keywords: 'design report, railway, ERTMS' });
 
   const portrait = new PdfFlow(doc, fonts, { margin: MARGIN, bottom: FOOTER, pageArgs: ['a4', 'portrait'] });
   // page 1 (made by jsPDF) stays unused until something is drawn on it (no cover)
@@ -171,6 +177,7 @@ export async function buildDesignReportPdf(data: ReportData, run: DesignReportRu
       scenarios: data.scenarios.map((s) => s.name),
       testCases: data.testSpec.cases.map((c) => `${c.id} ${c.title}`),
       appendix: data.appendix.map((a) => a.title),
+      speed: data.speed.profiles.map((p) => p.analysis?.profile.title || p.route),
     },
     lang
   );
@@ -180,10 +187,12 @@ export async function buildDesignReportPdf(data: ReportData, run: DesignReportRu
   const withToc = sections.includes('toc');
   const tocPages = withToc ? tocPageCount(entries.length, tocFirst, tocPer) : 0;
 
+  let coverPage = 0;
   // ---- cover --------------------------------------------------------------------------------
   await step('Cover page');
   if (sections.includes('cover')) {
     const flow = newPortrait();
+    coverPage = page();
     flow.space(flow.contentHeight * 0.06);
     if (tb.logo && /^data:image\/(png|jpe?g);base64,/i.test(tb.logo)) {
       try {
@@ -243,7 +252,7 @@ export async function buildDesignReportPdf(data: ReportData, run: DesignReportRu
       else {
         drawPdfTable(
           flow,
-          ['#', t.sheet, labels.title, 'Format'],
+          ['#', t.sheet, t.title, 'Format'],
           data.sheets.map((p, i) => [`${section.number}.${i + 1}`, p.values.sheetNumber || String(p.page.index + 1), p.page.name, `${p.setup.format} ${p.setup.orientation}`]),
           { size: 9.5, weights: [8, 12, 55, 25] }
         );
@@ -313,6 +322,53 @@ export async function buildDesignReportPdf(data: ReportData, run: DesignReportRu
         subheading(flow, t.notes);
         for (const n of c.notes) flow.paragraph([{ text: `${n.rule}: ${n.message}`, style: { size: 9, color: '#333333' } }], { size: 9, indent: 12, marker: { text: '•', style: { size: 9 } } });
       }
+    } else if (section.id === 'speed') {
+      let flow = newPortrait();
+      pages.set(section.id, page());
+      heading(flow, section.number, title);
+      para(flow, t.speedModel, 8.5, { italic: true, color: '#666666' });
+      flow.space(6);
+      if (data.speed.profiles.length === 0) para(flow, t.noSpeed, 10, { italic: true, color: '#666666' });
+      const chartSvg = deps.speedChartSvg ?? (async (a: SpeedAnalysis) => (await import('./report-speed')).speedChartMarkup(a));
+      for (const [k, entry] of data.speed.profiles.entries()) {
+        await step(`${title}: ${entry.route}`);
+        // a chart (about 250 pt), its key points and warnings: two profiles per page at most
+        if (k > 0) {
+          if (flow.y + 330 > flow.limit) flow = newPortrait();
+          else flow.space(14);
+        }
+        pages.set(`speed/${k}`, page());
+        const a = entry.analysis;
+        subheading(flow, `${section.number}.${k + 1} ${a?.profile.title || entry.route}`);
+        if (!a) {
+          para(flow, entry.error ?? t.none, 9.5, { italic: true, color: '#b71c1c' });
+          continue;
+        }
+        await drawUml(flow, await chartSvg(a), svg2pdf, rasterize);
+        flow.space(4);
+        const kp = a.braking.keyPoints;
+        const r1 = (v: number, unit: string): string => (Number.isFinite(v) ? `${Math.round(v * 10) / 10} ${unit}` : '–');
+        const facts: Array<[string, string]> = [
+          ['EoA', r1(a.profile.eoaM, 'm')],
+          ['SvL', r1(a.profile.svlM, 'm')],
+          ['Overlap', r1(kp.overlapM, 'm')],
+          ['Line speed', r1(kp.lineSpeedKmh, 'km/h')],
+          ['Indication', r1(kp.indicationM, 'm')],
+          ['Permitted', r1(kp.permittedM, 'm')],
+          ['SBI', r1(kp.sbiM, 'm')],
+          ['EBI', r1(kp.ebiM, 'm')],
+          ['EB stop', r1(kp.ebStopDistanceM, 'm')],
+          ['Release', r1(kp.releaseKmh, 'km/h')],
+        ];
+        // key points as one compact 4-column table (label, value, label, value)
+        const half = Math.ceil(facts.length / 2);
+        const rows = facts.slice(0, half).map((f, i) => [f[0], f[1], facts[half + i]?.[0] ?? '', facts[half + i]?.[1] ?? '']);
+        drawPdfTable(flow, [t.keyPoints, '', '', ''], rows, { size: 8, weights: [22, 28, 22, 28] });
+        flow.space(6);
+        const warnings = [...a.warnings.map((w) => w.message), ...a.profile.warnings];
+        for (const w of warnings) flow.paragraph([{ text: w, style: { size: 8.5, color: '#8a5a00' } }], { size: 8.5, indent: 12, marker: { text: '•', style: { size: 8.5 } } });
+      }
+      if (data.speed.skipped) para(flow, `${t.moreRoutes}: ${data.speed.skipped}`, 9, { italic: true, color: '#666666' });
     } else if (section.id === 'scenarios') {
       let flow = newPortrait();
       pages.set(section.id, page());
@@ -337,10 +393,11 @@ export async function buildDesignReportPdf(data: ReportData, run: DesignReportRu
       if (spec.cases.length) {
         drawPdfTable(
           flow,
-          ['Test ID', labels.title, 'Steps', 'Requirements', 'Result (Pass/Fail)'],
+          [t.testId, t.title, t.stepCount, t.requirements, t.result],
           spec.cases.map((c) => [c.id, c.title, c.steps.length, c.requirements.join(', '), '']),
           { size: 8.5, weights: [14, 40, 8, 22, 16] }
         );
+        flow.space(14);
       }
       const casePages = await renderTestSpecSection(flow, spec, { svg2pdf, rasterize, uml: new Map(), caseOnNewPage: false });
       casePages.forEach((c, k) => pages.set(`testSpec/${k}`, c.page));
@@ -391,7 +448,7 @@ export async function buildDesignReportPdf(data: ReportData, run: DesignReportRu
 
   // ---- headers and footers ------------------------------------------------------------------
   const count = page();
-  const header = `${data.projectName} — ${reportTitle}`;
+  const header = `${tb.project || data.projectName} — ${reportTitle}`;
   const drawing = tb.drawingNumber ? `${t.drawingNumber}: ${tb.drawingNumber}` : '';
   const footerLeft = `${formatDate(now)}${tb.revision || data.revisions.length ? ` · ${t.revision} ${tb.revision || data.revisions[data.revisions.length - 1].rev}` : ''}`;
   for (let p = 1; p <= count; p++) {
@@ -405,7 +462,7 @@ export async function buildDesignReportPdf(data: ReportData, run: DesignReportRu
       portrait.drawLine([{ text: label, style: { size: 6.5, color: '#666666' }, width: 0 }], w - 30 - portrait.measure(label, { size: 6.5 }), h - 12, 6.5, 9);
       continue;
     }
-    if (p > 1) {
+    if (p !== coverPage) {
       let left = portrait.clean(header);
       const dw = drawing ? portrait.measure(portrait.clean(drawing), style) : 0;
       while (left.length > 4 && portrait.measure(left, style) > w - 2 * MARGIN - dw - 20) left = `${left.slice(0, -2)}…`;

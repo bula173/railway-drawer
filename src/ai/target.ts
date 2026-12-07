@@ -103,6 +103,8 @@ export interface AiTarget {
   pages?: AiPages;
   /** Saves the sheets PDF (1-based page numbers; all when empty) in the user's browser. */
   exportSheets?(pages: number[]): Promise<{ fileName: string; sheets: number }>;
+  /** Saves the design report PDF (src/ui/design-report) in the user's browser. */
+  exportDesignReport?(sections: string[], lang?: 'pl' | 'en'): Promise<{ fileName: string; pages: number; contents: Array<{ number: string; title: string; page: number }> }>;
 }
 
 export type ScenarioExportFormat = 'html' | 'pdf' | 'slides';

@@ -194,6 +194,14 @@
   curves, a hand-edited value -> custom; Profile / Curves CSV parsed, SVG (inlined colours) and PNG downloads;
   Save train in diagram -> `rdTrainParams`, one undo step; two selected signals; unknown route -> error; the two
   braking rules listed (off) in Rule Settings. `test.slow()`. Screenshots `test-results/speed-profile/`.
+- `tests/e2e/test-spec-report.spec.ts` (any port): "Level transition L1 → L2" template + 3-step scenario + Polish title block
+  (set up through `executeAiTool` on the active tab) -> File > Export > Scenario > Test Specification… XLSX (zip parsed:
+  summary + one case sheet, Given / When / Then, state changes) -> File > Export > Design Report (PDF)…: 11 section rows,
+  speed profiles off by default (switched on), cover / contents not movable, rule checks moved first; PDF parsed
+  (`src/scenarios/__tests__/pdf-text-helper.ts`): >= 10 pages, cover with Polish letters, contents in the chosen order with
+  page numbers whose pages carry the section headings, sheet title block, "Strona x z y" + "Nr rysunku" headers / footers;
+  Cancel during a run (slow fonts via `setDesignReportDeps`) -> "Cancelled."; AI tool export_design_report (en, 2 sections).
+  `REPORT_OUT=<dir>` keeps the XLSX / PDFs. theme-contrast audits the test specification and design report dialogs.
 - `tests/e2e/ai-scenarios.spec.ts` (any port, Anthropic API mocked with `page.route`, no key/network): "Przygotuj scenariusz
   wjazdu pociągu…" -> mocked list_templates / insert_template (newTab, "Level transition L1 → L2") / build_scenario (3 steps
   with states) / view_scenario -> friendly tool-log lines, new active tab, incremental step states, the scenario view steps

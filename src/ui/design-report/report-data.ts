@@ -17,6 +17,9 @@ import { collectObjects, validateModelReport, type Issue } from '../../railway/v
 import type { RuleNote } from '../../railway/rule-checks';
 import { etcsEnvFromModel } from '../../railway/etcs/etcs-compute';
 import { buildEtcsSummaryTable } from '../../railway/etcs/etcs-export';
+import { analyseSpeedProfile, type SpeedAnalysis } from '../../railway/speed-profile/analysis';
+import { normalizeTrainParams, readTrainParams } from '../../railway/speed-profile/braking';
+import { buildSpeedProfile } from '../../railway/speed-profile/profile';
 import type { ScenarioData } from '../../scenarios/scenario-model';
 import { buildTestSpec, type TestSpec } from '../../scenarios/test-spec';
 import { REPORT_TEXT, type ReportLang, type ReportSectionId } from './report-plan';
@@ -31,10 +34,21 @@ export interface ReportData {
   routes: Table;
   balises: Table | null;
   checks: { issues: Issue[]; notes: RuleNote[]; errors: number; warnings: number };
+  /** Speed profiles of the routes (at most MAX_SPEED_PROFILES); `skipped` routes left out. */
+  speed: { profiles: SpeedProfileEntry[]; skipped: number };
   scenarios: ScenarioData[];
   testSpec: TestSpec;
   appendix: Table[];
 }
+
+export interface SpeedProfileEntry {
+  route: string;
+  analysis: SpeedAnalysis | null;
+  /** Why there is no profile. */
+  error?: string;
+}
+
+export const MAX_SPEED_PROFILES = 24;
 
 /** The tab parts the report reads (TabData satisfies it). */
 export interface ReportSource {
@@ -43,7 +57,7 @@ export interface ReportSource {
   graph: { getDataModel(): GraphDataModel };
 }
 
-const APPENDIX_COLUMN = /^(Kind|ID|Name|Type|Signal type|Track|Track ID|km.*|Position.*|Length.*|Direction|Label)$/i;
+const APPENDIX_COLUMN = /^(Kind|(?!Cell ).*\bID|Name|Type|Signal type|Track|km.*|Position.*|Length.*|Direction|Label)$/i;
 
 /** Object list for the appendix: the identifying and km columns only (at most 8). */
 export function appendixTable(table: Table, title: string): Table {
@@ -82,6 +96,20 @@ export async function collectReportData(source: ReportSource, wanted: ReadonlySe
       warnings: report.issues.filter((i) => i.severity === 'warning').length,
     };
   }
+  const speed: ReportData['speed'] = { profiles: [], skipped: 0 };
+  if (wanted.has('speed')) {
+    const ids = (records.length ? records : routeRecords(objects)).map((r) => r.id);
+    const params = readTrainParams(model) ?? normalizeTrainParams({ preset: 'etcs' });
+    for (const route of ids.slice(0, MAX_SPEED_PROFILES)) {
+      try {
+        const built = buildSpeedProfile(model, { routes: [route] });
+        speed.profiles.push(built.profile ? { route, analysis: analyseSpeedProfile(built.profile, params) } : { route, analysis: null, error: built.error ?? 'no profile' });
+      } catch (error) {
+        speed.profiles.push({ route, analysis: null, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    speed.skipped = Math.max(0, ids.length - MAX_SPEED_PROFILES);
+  }
   const scenarios = doc.scenarios.list().filter((s) => s.steps.length > 0);
   const testSpec = buildTestSpec(wanted.has('testSpec') ? scenarios : [], { diagramName: source.name });
   const appendix = wanted.has('appendix')
@@ -105,6 +133,7 @@ export async function collectReportData(source: ReportSource, wanted: ReadonlySe
     routes: wanted.has('routes') ? buildRouteTable(records, detectConflicts(records)) : empty(''),
     balises,
     checks,
+    speed,
     scenarios: wanted.has('scenarios') ? scenarios : [],
     testSpec,
     appendix,

@@ -144,6 +144,7 @@ export function tabTarget(tab: TabData, tabManager: TabManager): AiTarget {
     },
     setTitleBlock: async (input) => (await import('../print/ui/ai-sheets')).aiSetTitleBlock(tab, input),
     exportSheets: async (pages) => (await import('../print/ui/ai-sheets')).aiExportSheets(tab, pages),
+    exportDesignReport: async (sections, lang) => (await import('../ui/design-report/ai-report')).aiExportDesignReport(tab, sections, lang),
     exportScenario: async (scenarioId, format, options) => {
       const handle = installedScenarios();
       if (!handle) throw new Error('scenario export is not available');

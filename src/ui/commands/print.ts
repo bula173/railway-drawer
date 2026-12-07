@@ -1,7 +1,7 @@
 /**
  * @file print.ts
  * @brief Print sheet commands (src/print): File > Page Setup… / Title Block… / Revisions… /
- *        Print…, File > Export > Sheets…, View > Show Sheet Border / Pages… / Next Page /
+ *        Print…, File > Export > Sheets… / Design Report (PDF)…, View > Show Sheet Border / Pages… / Next Page /
  *        Previous Page / Insert Sheet Reference…. Dialogs and exports load on first use.
  */
 import { isSheetBorderShown, setSheetBorderShown } from '../../print/ui/sheet-overlay';
@@ -28,6 +28,11 @@ export const printCommands: readonly Command[] = [
   { id: 'pageSetup', label: 'Page Setup…', run: withTab((tab) => dialogs().then((m) => m.openSheetSetupDialog(tab))) },
   { id: 'titleBlock', label: 'Title Block…', run: withTab((tab) => dialogs().then((m) => m.openTitleBlockDialog(tab))) },
   { id: 'revisions', label: 'Revisions…', run: withTab((tab) => dialogs().then((m) => m.openRevisionsDialog(tab))) },
+  {
+    id: 'exportDesignReport',
+    label: 'Design Report (PDF)…',
+    run: withTab((tab) => import('../design-report/design-report-dialog').then((m) => m.openDesignReportDialog(tab))),
+  },
   { id: 'exportSheets', label: 'Sheets (PDF / SVG / PNG)…', run: withTab((tab) => exporter().then((m) => m.openExportSheetsDialog(tab, 'export'))) },
   {
     id: 'toggleSheetBorder',

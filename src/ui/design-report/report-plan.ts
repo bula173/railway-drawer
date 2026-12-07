@@ -5,7 +5,7 @@
  *        and the contents' page numbers once the sections are laid out.
  */
 
-export type ReportSectionId = 'cover' | 'toc' | 'sheets' | 'interlocking' | 'routes' | 'balises' | 'checks' | 'scenarios' | 'testSpec' | 'appendix';
+export type ReportSectionId = 'cover' | 'toc' | 'sheets' | 'interlocking' | 'routes' | 'balises' | 'checks' | 'speed' | 'scenarios' | 'testSpec' | 'appendix';
 export type ReportLang = 'pl' | 'en';
 
 export interface ReportSectionDef {
@@ -15,6 +15,8 @@ export interface ReportSectionDef {
   hint: string;
   /** Cover and contents stay first (not movable). */
   fixed?: boolean;
+  /** Off unless chosen (stored choice without `disabled`: these are off). */
+  defaultOff?: boolean;
 }
 
 /** The sections in their default order. */
@@ -26,6 +28,7 @@ export const REPORT_SECTIONS: readonly ReportSectionDef[] = [
   { id: 'routes', title: { pl: 'Zestawienie przebiegów', en: 'Route table' }, hint: 'Routes, paths and conflicts' },
   { id: 'balises', title: { pl: 'Dane balis (ETCS)', en: 'Balise data (ETCS)' }, hint: 'Summary per balise group' },
   { id: 'checks', title: { pl: 'Wyniki sprawdzeń reguł', en: 'Rule check results' }, hint: 'Errors, warnings and notes with counts' },
+  { id: 'speed', title: { pl: 'Profile prędkości', en: 'Speed profiles' }, hint: 'Speed / gradient profile and braking curves per route (simplified model)', defaultOff: true },
   { id: 'scenarios', title: { pl: 'Scenariusze', en: 'Scenarios' }, hint: 'Every scenario step: drawing, UML, text' },
   { id: 'testSpec', title: { pl: 'Specyfikacja testów', en: 'Test specification' }, hint: 'Test cases derived from the scenarios' },
   { id: 'appendix', title: { pl: 'Załącznik: wykazy obiektów', en: 'Appendix: object lists' }, hint: 'Signals, points, track sections with km' },
@@ -56,6 +59,10 @@ export const REPORT_TEXT: Record<ReportLang, Record<string, string>> = {
     noIssues: 'Brak błędów i ostrzeżeń.',
     noScenarios: 'Brak scenariuszy z krokami.',
     noSheets: 'Brak stron rysunku.',
+    noSpeed: 'Brak profili prędkości (rysunek nie zawiera przebiegów).',
+    keyPoints: 'Punkty charakterystyczne',
+    speedModel: 'Uproszczony model hamowania (podobny do ETCS), nie certyfikowana implementacja SUBSET-026 §3.13.',
+    moreRoutes: 'Pominięto dalsze przebiegi',
     errors: 'Błędy',
     warnings: 'Ostrzeżenia',
     notes: 'Uwagi',
@@ -73,6 +80,11 @@ export const REPORT_TEXT: Record<ReportLang, Record<string, string>> = {
     sections: 'Odcinki torowe',
     conflictPairs: 'Pary konfliktowe',
     summary: 'Zestawienie',
+    title: 'Tytuł',
+    stepCount: 'Kroki',
+    requirements: 'Wymagania',
+    result: 'Wynik (OK/NOK)',
+    testId: 'ID testu',
   },
   en: {
     report: 'Design report',
@@ -91,6 +103,10 @@ export const REPORT_TEXT: Record<ReportLang, Record<string, string>> = {
     noIssues: 'No errors or warnings.',
     noScenarios: 'No scenario with steps.',
     noSheets: 'No drawing pages.',
+    noSpeed: 'No speed profiles (the drawing has no routes).',
+    keyPoints: 'Key points',
+    speedModel: 'Simplified ETCS-like braking model, not a certified SUBSET-026 §3.13 implementation.',
+    moreRoutes: 'Further routes left out',
     errors: 'Errors',
     warnings: 'Warnings',
     notes: 'Notes',
@@ -108,6 +124,11 @@ export const REPORT_TEXT: Record<ReportLang, Record<string, string>> = {
     sections: 'Track sections',
     conflictPairs: 'Conflicting pairs',
     summary: 'Summary',
+    title: 'Title',
+    stepCount: 'Steps',
+    requirements: 'Requirements',
+    result: 'Result (Pass/Fail)',
+    testId: 'Test ID',
   },
 };
 
@@ -133,7 +154,7 @@ export function normalizeChoice(raw: unknown): ReportChoice {
   for (const id of DEFAULT_ORDER) if (!seen.has(id)) order.push(id);
   const fixed = order.filter((id) => sectionDef(id).fixed);
   const movable = order.filter((id) => !sectionDef(id).fixed);
-  const disabled = (Array.isArray(r.disabled) ? r.disabled : []).filter((id): id is ReportSectionId => typeof id === 'string' && known.has(id));
+  const disabled = (Array.isArray(r.disabled) ? r.disabled : REPORT_SECTIONS.filter((d) => d.defaultOff).map((d) => d.id)).filter((id): id is ReportSectionId => typeof id === 'string' && known.has(id));
   return { order: [...fixed.sort((a, b) => DEFAULT_ORDER.indexOf(a) - DEFAULT_ORDER.indexOf(b)), ...movable], disabled: [...new Set(disabled)] };
 }
 
@@ -160,6 +181,8 @@ export interface ReportInputs {
   scenarios: string[];
   testCases: string[];
   appendix: string[];
+  /** Speed profiles (one per route). */
+  speed?: string[];
 }
 
 export interface TocEntry {
@@ -184,7 +207,7 @@ export function planReport(sections: ReportSectionId[], inputs: ReportInputs, la
   const body = sections.filter((id) => id !== 'cover' && id !== 'toc');
   return body.map((id, i) => {
     const number = String(i + 1);
-    const sub = id === 'sheets' ? inputs.sheets : id === 'scenarios' ? inputs.scenarios : id === 'testSpec' ? inputs.testCases : id === 'appendix' ? inputs.appendix : [];
+    const sub = id === 'sheets' ? inputs.sheets : id === 'scenarios' ? inputs.scenarios : id === 'testSpec' ? inputs.testCases : id === 'appendix' ? inputs.appendix : id === 'speed' ? inputs.speed ?? [] : [];
     return {
       id,
       number,

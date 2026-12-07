@@ -323,13 +323,15 @@ test.describe('scenario as a document', () => {
     const menu = panel.locator('.rd-scn-menu:not([hidden])');
     await exportBtn.focus();
     await page.keyboard.press('Enter');
-    await expect(menu.locator('[role="menuitem"]')).toHaveText(['PDF…', 'Slides (HTML)…', 'HTML document…']);
+    await expect(menu.locator('[role="menuitem"]')).toHaveText(['PDF…', 'Slides (HTML)…', 'HTML document…', 'Test specification…']);
     await expect(menu.locator('.rd-scn-export-menu-pdf')).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(menu.locator('.rd-scn-export-menu-slides')).toBeFocused();
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowUp');
-    await expect(menu.locator('.rd-scn-export-menu-html')).toBeFocused();
+    // wraps to the last item
+    await expect(menu.locator('[role="menuitem"]').last()).toHaveText('Test specification…');
+    await expect(menu.locator('[role="menuitem"]').last()).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     await expect(exportBtn).toBeFocused();

@@ -78,6 +78,8 @@ step** per call, compact JSON result + a one-line summary for the visible log.
 | `export_scenario` | `pdf` / `slides` / `html` (+ `orientation`, `showChanges`), saved in the browser without the options dialog (not in headless mode). |
 | `set_title_block` | Title block fields (project, title, drawing number, designed / checked / approved, date, revision, company, status, `lang` pl/en), the revision table, and with `sheet` the shown page's sheet (A0–A4, orientation, `scale` n of 1:n or 0 = fit, sheet title / number). |
 | `export_sheets` | The drawing sheets as one PDF (frame, title block, revisions, legend), saved in the browser; `pages` = 1-based page numbers (default all). |
+| `generate_test_spec` | Test cases from scenarios (Given / When / Then per step, requirement IDs set in one undo step); optional file `xlsx` / `csv` / `md` / `pdf` saved in the browser. |
+| `export_design_report` | The design report as one PDF saved in the browser: `sections` in the given order (cover, toc, sheets, interlocking, routes, balises, checks, speed, scenarios, testSpec, appendix; default all but speed), `lang` pl / en; returns file name, page count and contents. |
 | `get_railway_script` | The tab's Railway Script as YAML text or a JSON object (`format: json`), ids by kind, errors, in sync with the drawing. |
 | `validate_railway_script` | `script` / `data` / `patch` checked without drawing: errors and warnings with `line:col`, ids, what an apply would add / remove. |
 | `describe_railway_script` | Grammar, keys per list, units (km in kilometres, lengths in metres), defaults, patch syntax, 2 worked examples. |

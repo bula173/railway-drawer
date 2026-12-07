@@ -425,6 +425,14 @@ const exportSheetsTool: Executor = async (target, input) => {
   return ok(`Exported ${out.sheets} sheet(s) as ${out.fileName}`, out);
 };
 
+const exportDesignReportTool: Executor = async (target, input) => {
+  if (!target.exportDesignReport) fail('the design report is not available here');
+  const sections = Array.isArray(input.sections) ? (input.sections as string[]) : [];
+  const lang = input.lang === 'pl' || input.lang === 'en' ? input.lang : undefined;
+  const out = await target.exportDesignReport!(sections, lang);
+  return ok(`Exported the design report (${out.pages} pages) as ${out.fileName}`, out);
+};
+
 const EXECUTORS: Record<AiToolName, Executor> = {
   get_drawing: getDrawing,
   apply_railway_script: applyRailwayScript,
@@ -473,6 +481,7 @@ const EXECUTORS: Record<AiToolName, Executor> = {
   set_title_block: setTitleBlock,
   export_sheets: exportSheetsTool,
   generate_test_spec: generateTestSpec,
+  export_design_report: exportDesignReportTool,
 };
 
 /**
