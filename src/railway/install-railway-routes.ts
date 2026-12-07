@@ -2,7 +2,7 @@
  * @file install-railway-routes.ts
  * @brief Wires the railway engineering tools into the main editor (called once from
  *        main-editor.ts after installRailwayData): the route tool (toolbar `#btn-route-tool`,
- *        Extras > Route Tool), route and interlocking tables, the conflict matrix, Rule settings…,
+ *        Extras > Route Tool), route and interlocking tables, the conflict matrix, Rule settings…, Speed Profile…,
  *        Update Route Paths, Recalculate km, View > Snap to Track / Show Routes / km Ruler.
  *
  * Menu items carry `data-action="railwayRoute:<command>"`; MenuController dispatches the window
@@ -38,6 +38,7 @@ export type RouteCommand =
   | 'conflictMatrix'
   | 'ruleSettings'
   | 'renumber'
+  | 'speedProfile'
   | 'updateRoutes'
   | 'recalcKm'
   | 'toggleSnap'
@@ -220,6 +221,14 @@ export function installRailwayRoutes(tabManager: TabManager, notify: RailwayNoti
           .catch((error: unknown) => {
             if (reportLoadFailure('error', 'Railway', 'renumber dialog could not be loaded', error)) notify.error('Could not open Renumber Objects');
           });
+        break;
+      }
+      case 'speedProfile': {
+        if (!graph) break;
+        // speed-profile/: the dialog, profile, braking curves and chart are a separate chunk
+        import('./speed-profile/speed-profile-dialog')
+          .then(({ openSpeedProfileDialog }) => openSpeedProfileDialog({ graph, notify, download, baseName: fileBaseName(tabManager.getActiveTab()?.name ?? '') }))
+          .catch((error: unknown) => reportLoadFailure('error', 'Railway', 'speed profile could not be loaded', error));
         break;
       }
       case 'updateRoutes': {

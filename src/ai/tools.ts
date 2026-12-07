@@ -48,6 +48,7 @@ import type { Executor, Input, ToolOutcome } from './tool-kit';
 import { getToolDef } from './tool-defs';
 import type { AiToolName } from './tool-defs';
 import { simulateTrainRun } from './train-run-tool';
+import { getSpeedProfile } from './speed-profile-tool';
 import { getBaliseData, recomputeBaliseData, setBalisePackets } from './etcs-tools';
 
 /** Most characters of text a tool returns (exports, scripts). */
@@ -467,6 +468,7 @@ const EXECUTORS: Record<AiToolName, Executor> = {
   view_scenario: viewScenario,
   export_scenario: exportScenario,
   simulate_train_run: simulateTrainRun,
+  get_speed_profile: getSpeedProfile,
   set_title_block: setTitleBlock,
   export_sheets: exportSheetsTool,
 };

@@ -210,7 +210,9 @@ describe('rule: points without detection', () => {
 describe('rule settings', () => {
   it('defaults: every rule enabled with its documented thresholds', () => {
     const s = defaultRuleSettings();
-    expect(Object.keys(s)).toHaveLength(17);
+    expect(Object.keys(s)).toHaveLength(19);
+    expect(s['overlap-braking'].enabled).toBe(false); // braking rules: off by default
+    expect(s['indication-before-signal'].enabled).toBe(false);
     expect(s['etcs-linking-distance']).toEqual({ enabled: true, severity: 'warning', params: { tolerance: 5 } });
     expect(s['etcs-duplicate-nid-bg'].severity).toBe('error');
     expect(s['bg-signal-distance']).toEqual({ enabled: true, severity: 'warning', params: { min: 0, max: 50 } });
@@ -218,7 +220,7 @@ describe('rule settings', () => {
     expect(s['overlap-length'].params).toEqual({ min: 50 });
     expect(s['signal-spacing'].params).toEqual({ min: 200 });
     expect(s['signal-side']).toEqual({ enabled: false, severity: 'warning', params: { side: 'right' } }); // off by default (drawing conventions differ)
-    expect(RULE_DEFS.filter((d) => !s[d.id].enabled).map((d) => d.id)).toEqual(['signal-side']);
+    expect(RULE_DEFS.filter((d) => !s[d.id].enabled).map((d) => d.id)).toEqual(['signal-side', 'overlap-braking', 'indication-before-signal']);
     for (const d of RULE_DEFS) expect(d.label.pl && d.label.en && d.help.pl && d.help.en).toBeTruthy();
   });
 

@@ -188,6 +188,12 @@
   step; selected route preselected, "Create scenario from run" -> Scenarios panel "6 steps" with names, ▶ Present
   shows text + UML (position report), saved project = drawing unchanged + 6 step pages; Keep final state = one Ctrl+Z.
   Screenshots `test-results/train-run/`.
+- `tests/e2e/speed-profile.spec.ts` (any port; TC1-TC4 200 m with speed limits 100/60/80/40 and gradients, S1-S3,
+  R1/R2, BG1, via `tab.document.load`): Railway > Speed Profile… with R1 + R2 selected: SSP steps, gradient bars,
+  markers (S1, BG1, S2, S3, EoA, SvL 800 m), the six curves, the indication warning; preset freight moves the
+  curves, a hand-edited value -> custom; Profile / Curves CSV parsed, SVG (inlined colours) and PNG downloads;
+  Save train in diagram -> `rdTrainParams`, one undo step; two selected signals; unknown route -> error; the two
+  braking rules listed (off) in Rule Settings. `test.slow()`. Screenshots `test-results/speed-profile/`.
 - `tests/e2e/ai-scenarios.spec.ts` (any port, Anthropic API mocked with `page.route`, no key/network): "Przygotuj scenariusz
   wjazdu pociągu…" -> mocked list_templates / insert_template (newTab, "Level transition L1 → L2") / build_scenario (3 steps
   with states) / view_scenario -> friendly tool-log lines, new active tab, incremental step states, the scenario view steps

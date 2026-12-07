@@ -62,6 +62,7 @@ export type AiToolName =
   | 'view_scenario'
   | 'export_scenario'
   | 'simulate_train_run'
+  | 'get_speed_profile'
   | 'set_title_block'
   | 'export_sheets';
 
@@ -793,6 +794,33 @@ export const AI_TOOLS: readonly AiToolDef[] = [
       ['routes', 'speedKmh', 'lengthM']
     ),
     mutating: true,
+  },
+  {
+    name: 'get_speed_profile',
+    title: 'Get speed profile',
+    description:
+      'Speed profile of a route, a chain of consecutive routes or the track between two signals (from/to) of the active tab, in metres from the first entry signal: static speed profile steps (rdSpeedLimit on points/sections/tracks, ETCS packet 27 where a balise group on the path has one for the travel direction), gradient steps (rdGradient, packet 21; + = uphill in the travel direction), markers (signals, balise groups, points, EoA, SvL = end of the overlap) with km, and SIMPLIFIED ETCS-like braking curves (not a certified SUBSET-026 3.13 implementation) for a train (preset etcs | passenger | freight, or values; default: the train stored in the diagram, else etcs): key points (indication / permitted / SBI / EBI start at line speed, EB stopping distance, release speed vs overlap) and warnings (indication point before the previous signal, overlap too short for the release speed, cannot stop before the SvL at line speed, missing data). curvePoints > 0 also returns that many sampled curve points. Read-only.',
+    input_schema: obj({
+      routes: { type: 'array', maxItems: 20, items: str('Route id, e.g. R1.', 80), description: 'Route ids in travel order (one route or consecutive routes).' },
+      from: str('Start signal id (when no routes are given).', 80),
+      to: str('End signal id (when no routes are given).', 80),
+      train: obj({
+        preset: { type: 'string', enum: ['etcs', 'passenger', 'freight'], description: 'Train preset (the other fields override it).' },
+        vMaxKmh: { type: 'number', minimum: 5, maximum: 500, description: 'Max train speed km/h.' },
+        brakeModel: { type: 'string', enum: ['decel', 'lambda'], description: 'Constant A_brake or brake percentage λ.' },
+        aBrake: { type: 'number', minimum: 0.1, maximum: 3, description: 'Emergency deceleration m/s² (decel model).' },
+        lambda: { type: 'number', minimum: 10, maximum: 250, description: 'Brake percentage % (lambda model).' },
+        serviceRatio: { type: 'number', minimum: 0.3, maximum: 1, description: 'Service / emergency deceleration.' },
+        tTraction: { type: 'number', minimum: 0, maximum: 30, description: 'T_traction s.' },
+        tBe: { type: 'number', minimum: 0, maximum: 60, description: 'T_be s.' },
+        tBs: { type: 'number', minimum: 0, maximum: 60, description: 'T_bs s.' },
+        tDriver: { type: 'number', minimum: 0, maximum: 30, description: 'T_driver s.' },
+        releaseKmh: { type: 'number', minimum: 0, maximum: 60, description: 'Release speed km/h (0 none).' },
+        gradientCorrection: { type: 'boolean', description: 'Correct the deceleration by the gradient (default true).' },
+      }),
+      curvePoints: { type: 'integer', minimum: 0, maximum: 200, description: 'Number of sampled curve points to return (default 0).' },
+    }),
+    mutating: false,
   },
   {
     name: 'set_title_block',
