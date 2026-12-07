@@ -58,8 +58,9 @@ export const viewCommands: readonly Command[] = [
   {
     id: 'fitWindow',
     label: 'Fit',
-    shortcut: { mod: true, key: '1' },
-    keys: zoomKey('1'),
+    // draw.io: Ctrl/Cmd+Shift+H (Ctrl/Cmd+1 kept)
+    shortcut: { mod: true, shift: true, key: 'H' },
+    keys: [...zoomKey('1'), ...panelKey('h')],
     help: [{ section: 'View', order: 40, description: 'Fit to window' }],
     // View > Fit keeps a 10 px border, Ctrl/Cmd+1 20 px (as before)
     run: (ctx) => ctx.tab?.graph.fit(ctx.source === 'keyboard' ? 20 : 10),
@@ -67,6 +68,10 @@ export const viewCommands: readonly Command[] = [
   {
     id: 'showGrid',
     label: 'Grid',
+    // draw.io View > Grid
+    shortcut: { mod: true, shift: true, key: 'G' },
+    keys: panelKey('g'),
+    help: [{ section: 'View', order: 45, description: 'Grid on/off' }],
     // = the toolbar grid button and Properties > Canvas > Grid: grid shown + snapping
     isChecked: (ctx) => ctx.tab?.graph.gridEnabled ?? false,
     run: (ctx) => ctx.tab && setGridShown(ctx.tab.graph, !ctx.tab.graph.gridEnabled),
@@ -178,7 +183,7 @@ export const viewCommands: readonly Command[] = [
       else tab.graphCommandService.copyStyle();
     },
   },
-  // ---- pan mode while Space is held (pan.ts); label editing (edit.ts) gets Space first
+  // ---- pan mode while Space is held (pan.ts; draw.io: Space never starts label editing)
   {
     id: 'view.panStart',
     label: 'Pan Mode',

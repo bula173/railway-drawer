@@ -198,6 +198,46 @@ the Agents SDK `McpAgent` — the Agents docs mark `McpAgent` deprecated in favo
 own Durable Object), and the `agents` package would add a large dependency tree (esbuild, babel,
 rolldown plugins) to the build for nothing.
 
+### Setup script (Claude Desktop / Claude Code)
+
+AI panel > **Connect to AI assistant (MCP)** > **Setup script** generates a script for your computer
+instead of copying commands by hand:
+
+- **Operating system** (detected from the browser, can be changed): Windows → PowerShell
+  `railway-drawer-mcp-setup.ps1`, macOS → `railway-drawer-mcp-setup.command`, Linux →
+  `railway-drawer-mcp-setup.sh`. **Client**: Claude Desktop + Claude Code, Claude Desktop, or Claude Code.
+  **Connection**: *Remote* (this site's `/mcp` with this tab's pairing code; create the code first) or
+  *Local MCP server* (enter the absolute path of `tools/mcp-local/dist/railway-drawer-mcp.mjs`: the local
+  server is not published as a package, it needs a clone of this repository, Node.js 24 and
+  `npm ci && npm run build:mcp-local`).
+- **Copy** / **Download**, then run it:
+  `powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\Downloads\railway-drawer-mcp-setup.ps1"`,
+  `sh ~/Downloads/railway-drawer-mcp-setup.command` (or `chmod +x` and double-click), `sh ~/Downloads/railway-drawer-mcp-setup.sh`.
+- **Claude Code**: removes an existing `railway-drawer` entry (`claude mcp remove railway-drawer -s user`, errors
+  ignored), then `claude mcp add --transport http --scope user railway-drawer https://<site>/mcp --header
+  "Authorization: Bearer <code>"`. If `claude` is not on PATH it says so (install Claude Code / open a new terminal).
+- **Claude Desktop**: merges one entry into `claude_desktop_config.json` (macOS `~/Library/Application
+  Support/Claude/`, Windows `%APPDATA%\Claude\`, Linux `~/.config/Claude/` — Claude Desktop has no official
+  Linux build; that is where community builds read it). The file is created if missing; otherwise a
+  timestamped backup `claude_desktop_config.json.bak-YYYYMMDD-HHMMSS` is made and all other servers and
+  settings are kept; an unchanged entry is not rewritten. The JSON is edited with a JSON parser (PowerShell
+  `ConvertFrom-Json` / `ConvertTo-Json -Depth 20`; `node` on macOS / Linux), never with sed. The config file
+  only takes local (stdio) commands, so the remote server runs through
+  `npx -y mcp-remote https://<site>/mcp --header Authorization:${RAILWAY_DRAWER_AUTH}` with
+  `RAILWAY_DRAWER_AUTH=Bearer <code>` in the entry's `env` — this needs **Node.js** (the script checks
+  `node` / `npx`). Without Node.js use **Settings > Connectors > Add custom connector** in Claude Desktop
+  with the MCP URL (with the code) instead. Restart Claude Desktop afterwards (quit it completely).
+- Scripts are safe to run again (they replace only their own entry) and print every change; the exit code
+  is non-zero when a part could not be done.
+- **The script contains the pairing code (a secret).** Don't share or commit it; delete it after running. A
+  remote script stops by itself after the code's expiry (at most 12 h; New code / Disconnect revoke it
+  earlier): generate a new one then. Every value in the script (site origin, code, port, path) is validated
+  and quoted, so nothing in it can run as a command.
+- **Test connection** asks `https://<site>/mcp` like an MCP client (no cookies, redirects not followed): a
+  redirect (or 403) means **"MCP endpoint blocked by Cloudflare Access — ask the admin to add a Bypass policy
+  for /mcp"** (see "Cloudflare Access" below); the Worker's own 401 `pairing_required` answer means OK; any
+  other answer means this server has no MCP endpoint (a dev or static copy).
+
 ### Local (offline / LAN, `tools/mcp-local`)
 
 ```bash
@@ -289,6 +329,7 @@ page reload).
 
 - `src/ai/tool-defs.ts`, `schema-check.ts`, `tools.ts`, `target.ts`, `shape-search.ts`, `system-prompt.ts`
 - `src/ai/app-target.ts` (active tab), `src/ai/ai-panel.ts` + `.css`, `src/ai/install-ai.ts` (main chunk)
+- `src/ai/setup-script/` (setup script: `generate.ts`, `detect.ts`, `setup-ui.ts` + `.css`, lazy)
 - `src/ai/chat/chat-loop.ts`, `chat/settings.ts`
 - `src/ai/bridge/protocol.ts`, `relay.ts`, `client.ts`, `pairing.ts`; `src/ai/mcp/mcp-server.ts`, `mcp/http.ts`
 - `worker/index.ts`, `worker/ai-bridge.ts`, `worker/env.ts`, `worker/tsconfig.json`; `wrangler.jsonc`

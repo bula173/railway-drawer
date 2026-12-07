@@ -63,12 +63,14 @@ describe('app commands', () => {
     }
   });
 
-  it('Help keeps the sections and the menu hints keep the shortcuts of before', () => {
+  it('Help keeps the sections and the menu hints show the draw.io shortcuts', () => {
     const sections = helpSections(commandRegistry, false);
     expect(sections.map((s) => s.section)).toEqual([
       'File',
       'Edit',
       'View',
+      'Selection',
+      'Mouse',
       'Arrange',
       'Connection arrows (hover a shape)',
       'Object states (selected railway objects)',
@@ -81,25 +83,28 @@ describe('app commands', () => {
       'Ctrl+X',
       'Ctrl+C',
       'Ctrl+V',
-      'Ctrl+D',
+      'Ctrl+D / Ctrl+Enter',
       'Delete / Backspace',
       'Ctrl+A',
       'Ctrl+Shift+I',
       'Ctrl+Shift+E',
       'Ctrl+Shift+A',
       'Esc',
+      'Enter / F2',
       'Arrow keys',
       'Shift+Arrow keys',
+      'Ctrl+Arrow keys / Ctrl+Shift+Arrow keys',
     ]);
     const hints: Record<string, string> = {
       save: 'Ctrl+S',
       duplicate: 'Ctrl+D',
       group: 'Ctrl+G',
-      ungroup: 'Ctrl+Shift+G',
+      ungroup: 'Ctrl+Shift+U',
+      showGrid: 'Ctrl+Shift+G',
       zoomIn: 'Ctrl++',
       zoomOut: 'Ctrl+-',
       zoomActual: 'Ctrl+0',
-      fitWindow: 'Ctrl+1',
+      fitWindow: 'Ctrl+Shift+H',
       toggleConnectionArrows: 'Alt+Shift+A',
       toggleLeftPanel: 'Ctrl+Shift+K',
       toggleRightPanel: 'Ctrl+Shift+P',
