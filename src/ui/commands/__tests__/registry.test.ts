@@ -73,6 +73,7 @@ describe('app commands', () => {
       'Mouse',
       'Arrange',
       'Connection arrows (hover a shape)',
+      'Smart suggestions (hover a railway object)',
       'Object states (selected railway objects)',
       'Menus',
       'Help',
