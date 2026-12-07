@@ -49,7 +49,7 @@ registerProjectSection<ReviewStore, ReviewData>({
   key: REVIEW_SECTION,
   order: 40,
   create: () => new ReviewStore(),
-  mainPageAttributes: (store) => {
+  mainPageAttributes: (store): Record<string, string> => {
     const value = reviewAttributeValue(store.peek());
     return value ? { [REVIEW_ATTR]: value } : {};
   },

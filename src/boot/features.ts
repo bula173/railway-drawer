@@ -92,6 +92,8 @@ export function bootSharing(tabManager: TabManager): void {
    * opens as new tabs. Tabs opened from / saved to a provider save back there with Ctrl+S.
    */
   const sharing = installSharing(tabManager, globalNotificationManager);
+  // File > Compare… asks the remote session for the bound file's stored versions
+  ServiceRegistry.register('remoteSession', sharing.remoteSession);
 
   /**
    * @brief Top-bar email + Log out of Cloudflare Access (production only, see access-identity.ts)
