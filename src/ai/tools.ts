@@ -13,8 +13,10 @@ import { ROUTES_LAYER_ID, addRoute } from '../railway/route-store';
 import { describePath, detectConflicts, findRoutePaths, routeRecords } from '../railway/routes';
 import { buildInterlockingTable, computeInterlocking, conflictMatrix, formatAspect, formatFlank } from '../railway/interlocking';
 import { applyObjectStates, resetAllStates, resetObjectStates, runRouteCommand } from '../railway/state-apply';
-import { resolveStateItems } from './step-actions';
+import { applyMoves, resolveStateItems } from './step-actions';
 import { buildTopology } from '../railway/topology';
+import { lintLayout } from '../railway/layout-lint';
+import type { LayoutRule } from '../railway/layout-lint';
 import { collectObjects, validateModel } from '../railway/validation';
 import { applyNumbering, normalizeNumberingSettings, planNumbering, readNumberingSettings } from '../railway/numbering';
 import type { RailObject } from '../railway/validation';
@@ -49,6 +51,7 @@ import { getToolDef } from './tool-defs';
 import type { AiToolName } from './tool-defs';
 import { simulateTrainRun } from './train-run-tool';
 import { getSpeedProfile } from './speed-profile-tool';
+import { showEtcsState } from './etcs-overlay-tool';
 import { getBaliseData, recomputeBaliseData, setBalisePackets } from './etcs-tools';
 
 /** Most characters of text a tool returns (exports, scripts). */
@@ -209,19 +212,20 @@ const setStates: Executor = async (target, input) => {
   const items = (input.items as Input[] | undefined) ?? [];
   if (items.length === 0) fail('give items or resetAll=true');
   const objects = collectObjects(model);
-  const { stateItems, resetCells, problems, unknown } = resolveStateItems(objects, items);
+  const { stateItems, moves, resetCells, problems, unknown } = resolveStateItems(objects, items);
   let changed = 0;
   model.beginUpdate();
   try {
     if (resetCells.length > 0) changed += resetObjectStates(graph, resetCells).length;
     if (stateItems.length > 0) changed += applyObjectStates(graph, stateItems).length;
+    if (moves.length > 0) changed += applyMoves(graph, moves);
   } finally {
     model.endUpdate();
   }
   const okAll = problems.length === 0;
   return {
     ok: okAll || changed > 0,
-    summary: `Set states on ${stateItems.length + resetCells.length} object(s)${problems.length ? ` (${problems.length} problem(s))` : ''}`,
+    summary: `Set states on ${stateItems.length + resetCells.length + moves.length} object(s)${problems.length ? ` (${problems.length} problem(s))` : ''}`,
     result: { changedCells: changed, problems, ...(unknown.length > 0 ? { validIds: validIdsText(objects) } : {}) },
   };
 };
@@ -307,6 +311,12 @@ const checkDrawing: Executor = async (target) => {
   });
 };
 
+const checkLayout: Executor = async (target, input) => {
+  const skip = Array.isArray(input.skip) ? (input.skip as LayoutRule[]) : [];
+  const r = lintLayout(target.graph.getDataModel(), { skip, maxIssues: typeof input.maxIssues === 'number' ? input.maxIssues : 80, ...(typeof input.minSpacing === 'number' ? { minSpacing: input.minSpacing } : {}) });
+  const per = Object.entries(r.counts).map(([k, v]) => `${v} ${k}`).join(', ');
+  return ok(`Layout: ${r.total} issue(s)${per ? ` (${per})` : ''}`, { total: r.total, counts: r.counts, issues: r.issues, checked: r.checked });
+};
 function safeFileName(name: string): string {
   return (name || 'diagram').replace(/[\\/:*?"<>|]+/g, '_').trim().slice(0, 80) || 'diagram';
 }
@@ -343,6 +353,29 @@ const getRouteConflicts: Executor = async (target) => {
   });
 };
 
+/** A draw.io model XML without one layer and its cells. */
+export function withoutLayer(xml: string, layerId: string): string {
+  const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  const root = doc.getElementsByTagName('root')[0];
+  if (!root) return xml;
+  const parentOf = (el: Element): string | null => (el.nodeName === 'mxCell' ? el.getAttribute('parent') : (el.getElementsByTagName('mxCell')[0]?.getAttribute('parent') ?? null));
+  const drop = new Set([layerId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const el of Array.from(root.children)) {
+      const id = el.getAttribute('id') ?? '';
+      if (!drop.has(id) && drop.has(parentOf(el) ?? '')) {
+        drop.add(id);
+        changed = true;
+      }
+    }
+  }
+  if (drop.size === 1 && !Array.from(root.children).some((el) => el.getAttribute('id') === layerId)) return xml;
+  for (const el of Array.from(root.children)) if (drop.has(el.getAttribute('id') ?? '')) root.removeChild(el);
+  return new XMLSerializer().serializeToString(doc);
+}
+
 const exportDrawing: Executor = async (target, input) => {
   const format = String(input.format);
   const base = safeFileName(target.tabName());
@@ -351,16 +384,19 @@ const exportDrawing: Executor = async (target, input) => {
   let text: string;
   let mime: string;
   let ext: string;
+  // the route overlay (thick translucent arrows on the Routes layer) hides the layout under it:
+  // left out of images unless asked for
+  const imageXml = (): string => (input.showRoutes === true ? target.modelXml() : withoutLayer(target.modelXml(), ROUTES_LAYER_ID));
   if (format === 'png') {
     if (!target.renderPng) fail('PNG export is not available here');
-    const data = await target.renderPng!(target.modelXml());
+    const data = await target.renderPng!(imageXml());
     if (download) target.download!(`${base}.png`, base64ToBlob(data, 'image/png'), 'image/png');
     return ok(`Exported PNG${download ? ' (downloaded)' : ''}`, { format, ...(download ? { downloaded: `${base}.png` } : {}) }, { mediaType: 'image/png', data });
   }
   switch (format) {
     case 'svg':
       if (!target.renderSvg) fail('SVG export is not available here');
-      text = await target.renderSvg!(target.modelXml());
+      text = await target.renderSvg!(imageXml());
       mime = 'image/svg+xml';
       ext = 'svg';
       break;
@@ -449,6 +485,7 @@ const EXECUTORS: Record<AiToolName, Executor> = {
   describe_template: describeTemplate,
   insert_template: insertTemplateTool,
   check_drawing: checkDrawing,
+  check_layout: checkLayout,
   renumber_objects: renumberObjects,
   get_interlocking_table: getInterlockingTable,
   get_route_conflicts: getRouteConflicts,
@@ -469,6 +506,7 @@ const EXECUTORS: Record<AiToolName, Executor> = {
   export_scenario: exportScenario,
   simulate_train_run: simulateTrainRun,
   get_speed_profile: getSpeedProfile,
+  show_etcs_state: showEtcsState,
   set_title_block: setTitleBlock,
   export_sheets: exportSheetsTool,
 };

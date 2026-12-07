@@ -81,7 +81,9 @@ function signalForward(topo: Topology, s: Located): boolean | null {
 }
 
 /** All branches from `start` walking `forward`, until `stop` says so, a track end or the limit. */
-function walk(topo: Topology, on: Map<number, Located[]>, start: Located, forward: boolean, stop: (h: Hit) => boolean): Branch[] {
+function walk(topo: Topology, on: Map<number, Located[]>, start: Located, forward: boolean, stop: (h: Hit) => boolean, inclusive = false): Branch[] {
+  // inclusive: objects at the start position itself count as ahead (a detection point exactly at the signal)
+  const firstGap = inclusive ? -EPS : EPS;
   const out: Branch[] = [];
   let budget = 5000;
   const visit = (piece: number, fwd: boolean, enter: number, first: boolean, units: number, metres: number | null, hits: Hit[], pieces: number[], used: Set<number>): void => {
@@ -89,7 +91,7 @@ function walk(topo: Topology, on: Map<number, Located[]>, start: Located, forwar
     const p = topo.pieces[piece];
     const scale = p.metresPerUnit;
     const ahead = (on.get(piece) ?? [])
-      .filter((x) => x.o !== start.o && (fwd ? x.loc.along > enter + (first ? EPS : -EPS) : x.loc.along < enter - (first ? EPS : -EPS)))
+      .filter((x) => x.o !== start.o && (fwd ? x.loc.along > enter + (first ? firstGap : -EPS) : x.loc.along < enter - (first ? firstGap : -EPS)))
       .sort((a, b) => (fwd ? a.loc.along - b.loc.along : b.loc.along - a.loc.along));
     const route = [...pieces, piece];
     for (const x of ahead) {
@@ -309,7 +311,7 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
       const max = Number(c.params.max);
       const skipped: Array<{ name: string; cellId: string }> = [];
       for (const s of signals(isMainSignal)) {
-        const ends = walk(topo(), on(), s, s.forward, (h) => DETECTION_KINDS.has(h.o.kind.id) || readsTravel(topo(), h, h.forward))
+        const ends = walk(topo(), on(), s, s.forward, (h) => DETECTION_KINDS.has(h.o.kind.id) || readsTravel(topo(), h, h.forward), true)
           .map((b) => b.end)
           .filter((e): e is Hit => !!e && DETECTION_KINDS.has(e.o.kind.id))
           .sort((a, b) => a.units - b.units);

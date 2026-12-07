@@ -131,6 +131,19 @@ export function layoutScript(model: ScriptModel): Layout {
       issues.push({ severity: 'error', path: [...p.path, 'to'], message: `Points ${p.id}: track ${to.id} is drawn on the same lane as ${from.id}; give it another "lane"` });
       continue;
     }
+    // crossover: a partner points on the diverging track leading back to this track; each points
+    // draws half of the diagonal, the halves meet in the middle (one node of the topology)
+    const partner = points.find((q) => q !== p && q.km !== undefined && q.trackId === to.id && byId.get(q.to) === from);
+    if (partner) {
+      const q0 = pointAtKm(gt, partner.km!);
+      const mid = { x: (p0.x + q0.x) / 2, y: (p0.y + q0.y) / 2 };
+      legs.set(p, [p0, mid]);
+      if (Math.abs(q0.x - p0.x) < Math.abs(dy) * 0.5) {
+        issues.push({ severity: 'warning', path: [...p.path, 'at'], message: `Crossover ${p.id}–${partner.id}: the points are only ${Math.round(Math.abs(q0.x - p0.x))} drawing units apart along the line for ${Math.round(Math.abs(dy))} between the tracks; put them further apart (about one lane spacing) for a readable diagonal` });
+      }
+      if (!p.hand) p.values.hand = handFromGeometry({ x: -(Math.sign(mid.x - p0.x) || 1), y: 0 }, { x: mid.x - p0.x, y: mid.y - p0.y });
+      continue;
+    }
     const useStart = Math.abs(gt.start.x - p0.x) <= Math.abs(gt.end.x - p0.x);
     const endPt = useStart ? gt.start : gt.end;
     const other = useStart ? gt.end : gt.start;

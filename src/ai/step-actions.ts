@@ -10,16 +10,27 @@ import type { StateItem } from '../railway/state-apply';
 import { schemeDimensions, stateOption } from '../railway/states';
 import type { StateDimension } from '../railway/states';
 import type { RailObject } from '../railway/validation';
+import { parseNumber } from '../railway/catalogue';
+import { kmScaleOf } from '../railway/km';
+import { readAttr } from '../railway/object-data';
 import { findObject, validIdsText } from './tool-kit';
 import type { Input } from './tool-kit';
 
 export const STATE_DIMENSIONS: StateDimension[] = ['state', 'aspect', 'position'];
 
 /** Kinds that carry runtime states (named in "valid ids" messages). */
-const STATE_KINDS = ['trackSection', 'track', 'points', 'signal', 'route', 'levelCrossing', 'balise', 'baliseGroup', 'leu', 'axleCounter', 'insulatedJoint'] as const;
+const STATE_KINDS = ['train', 'trackSection', 'track', 'points', 'signal', 'route', 'levelCrossing', 'balise', 'baliseGroup', 'leu', 'axleCounter', 'insulatedJoint'] as const;
+
+/** A train moved to a new front km (state item `at`). */
+export interface TrainMove {
+  cell: Cell;
+  km: number;
+  x: number;
+}
 
 export interface ResolvedStates {
   stateItems: StateItem[];
+  moves: TrainMove[];
   resetCells: Cell[];
   problems: string[];
   /** Ids that match no object. */
@@ -28,7 +39,7 @@ export interface ResolvedStates {
 
 /** Resolves `[{id, kind?, state?, aspect?, position?, reset?}]` against the drawing's objects. */
 export function resolveStateItems(objects: RailObject[], items: Input[]): ResolvedStates {
-  const out: ResolvedStates = { stateItems: [], resetCells: [], problems: [], unknown: [] };
+  const out: ResolvedStates = { stateItems: [], moves: [], resetCells: [], problems: [], unknown: [] };
   for (const item of items) {
     const found = findObject(objects, String(item.id), item.kind as string | undefined);
     if (found.length === 0) {
@@ -40,6 +51,12 @@ export function resolveStateItems(objects: RailObject[], items: Input[]): Resolv
       if (item.reset === true) {
         out.resetCells.push(o.cell);
         continue;
+      }
+      if (item.at !== undefined && item.at !== null && item.at !== '') {
+        const move = resolveMove(objects, o, item.at);
+        if (typeof move === 'string') out.problems.push(move);
+        else out.moves.push(move);
+        if (!STATE_DIMENSIONS.some((d) => typeof item[d] === 'string')) continue;
       }
       const scheme = cellSchemeId(o.cell);
       if (!scheme) {
@@ -63,6 +80,57 @@ export function resolveStateItems(objects: RailObject[], items: Input[]): Resolv
     }
   }
   return out;
+}
+
+/** Where a train goes for `at` (km on its own track), or the problem. */
+function resolveMove(objects: RailObject[], o: RailObject, at: unknown): TrainMove | string {
+  if (o.kind.id !== 'train') return `${o.id}: only trains can be moved with "at" (move other objects in the Railway Script)`;
+  const km = typeof at === 'number' ? at : parseNumber(String(at), 'km');
+  if (km === null) return `${o.id}: at "${String(at)}" is not a km`;
+  const trackId = o.values.trackId || readAttr(o.cell, 'rdTrackId');
+  const track = findObject(objects, trackId, 'track')[0];
+  const scale = track ? kmScaleOf(track) : null;
+  if (!scale) return `${o.id}: the train is not on a track with a km range (give it track and at in the Railway Script)`;
+  const lo = Math.min(scale.kmStart, scale.kmEnd);
+  const hi = Math.max(scale.kmStart, scale.kmEnd);
+  if (km < lo - 1e-9 || km > hi + 1e-9) return `${o.id}: km ${km} is outside its track ${track!.id} (${lo}–${hi})`;
+  const t = scale.kmEnd === scale.kmStart ? 0 : (km - scale.kmStart) / (scale.kmEnd - scale.kmStart);
+  let rest = t * scale.length;
+  let x = scale.line[0].x;
+  for (let i = 1; i < scale.line.length; i++) {
+    const a = scale.line[i - 1];
+    const b = scale.line[i];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (rest <= len || i === scale.line.length - 1) {
+      x = a.x + (b.x - a.x) * (len === 0 ? 0 : Math.min(1, rest / len));
+      break;
+    }
+    rest -= len;
+  }
+  return { cell: o.cell, km, x };
+}
+
+/** Moves trains (centre x on the km, rdKm updated), inside the caller's update. */
+export function applyMoves(graph: Graph, moves: TrainMove[]): number {
+  const model = graph.getDataModel();
+  let n = 0;
+  for (const m of moves) {
+    const geo = m.cell.getGeometry();
+    if (!geo) continue;
+    const g = geo.clone();
+    g.x = Math.round((m.x - geo.width / 2) * 100) / 100;
+    if (g.x !== geo.x) {
+      model.setGeometry(m.cell, g);
+      n++;
+    }
+    const value = m.cell.getValue() as unknown;
+    if (value instanceof Element && value.getAttribute('rdKm') !== String(m.km)) {
+      const v = value.cloneNode(true) as Element;
+      v.setAttribute('rdKm', String(m.km));
+      model.setValue(m.cell, v);
+    }
+  }
+  return n;
 }
 
 export interface StepActions {
@@ -116,6 +184,7 @@ export function prepareStepActions(graph: Graph, objects: RailObject[], actions:
         for (const r of routeCalls) changed += runRouteCommand(graph, r.cell, r.action).changed.length;
         if (states.resetCells.length > 0) changed += resetObjectStates(graph, states.resetCells).length;
         if (states.stateItems.length > 0) changed += applyObjectStates(graph, states.stateItems).length;
+        if (states.moves.length > 0) changed += applyMoves(graph, states.moves);
       } finally {
         model.endUpdate();
       }

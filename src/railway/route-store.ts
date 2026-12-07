@@ -23,8 +23,9 @@ export const ROUTE_COLOR = '#ff8f00';
 
 export function routeEdgeStyle(): CellStyle {
   const style = parseStyleString(
-    `edgeStyle=none;rounded=1;html=1;endArrow=block;endFill=1;startArrow=oval;startFill=1;strokeColor=${ROUTE_COLOR};strokeWidth=5;opacity=60;` +
-      `fontColor=#b35c00;fontStyle=1;labelBackgroundColor=#ffffff;`
+    `edgeStyle=none;rounded=1;html=1;endArrow=block;endFill=1;startArrow=oval;startFill=1;strokeColor=${ROUTE_COLOR};strokeWidth=3;opacity=45;` +
+      // thin and translucent over the tracks; the ID near the entry, clear of the section IDs in the middle
+      `fontColor=#b35c00;fontStyle=1;fontSize=9;labelBackgroundColor=none;textOpacity=100;`
   ) as Record<string, unknown>;
   Object.assign(style, { movable: false, bendable: false, editable: false, resizable: false, connectable: false, rdRoute: 1 });
   return style as CellStyle;
@@ -75,6 +76,9 @@ export function routeGeometry(line: Pt[]): Geometry {
   geo.setTerminalPoint(new Point(round(first.x), round(first.y)), true);
   geo.setTerminalPoint(new Point(round(last.x), round(last.y)), false);
   geo.points = pts.slice(1, -1).map((p) => new Point(round(p.x), round(p.y)));
+  // the label near the entry signal, below the line (section IDs sit above the middle of their line)
+  geo.x = -0.8;
+  geo.offset = new Point(0, 9);
   return geo;
 }
 

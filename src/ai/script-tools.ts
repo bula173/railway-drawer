@@ -9,6 +9,7 @@
  *        worked examples). A patch edits the YAML document in place, so comments and the layout
  *        of untouched items are kept.
  */
+import { lintLayout } from '../railway/layout-lint';
 import { Document, isSeq, parseDocument } from 'yaml';
 import type { KindId } from '../railway/catalogue';
 import { collectObjects, validateModel } from '../railway/validation';
@@ -250,6 +251,12 @@ function checksSummary(target: AiTarget): Record<string, unknown> {
   };
 }
 
+/** check_layout in short: the count per rule and the first findings (the full list: check_layout). */
+function layoutSummary(target: AiTarget): Record<string, unknown> {
+  const r = lintLayout(target.graph.getDataModel(), { maxIssues: 5 });
+  return { issues: r.total, ...(r.total > 0 ? { counts: r.counts, first: r.issues.map((i) => i.message) } : {}) };
+}
+
 // ---- tools ----------------------------------------------------------------------------------------
 
 export const applyRailwayScript: Executor = async (target, input) => {
@@ -291,6 +298,7 @@ export const applyRailwayScript: Executor = async (target, input) => {
     ids: idsByKind(collectObjects(target.graph.getDataModel())),
     warnings: diagnosticsOut(out.diagnostics, 'warning', 10),
     checks: checksSummary(target),
+    layout: layoutSummary(target),
     ...patchInfo,
   });
 };

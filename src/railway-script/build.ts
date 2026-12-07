@@ -19,7 +19,6 @@ import { buildTopology } from '../railway/topology';
 import { collectObjects, indexObjects } from '../railway/validation';
 import type { LibraryEntry } from '../drawio-shapes/engine';
 import { BALISE_GROUP_STYLE, ModelBuilder, SECTION_LINE_STYLE, Symbols, defaultSize, fallbackStyle } from '../railway/schematic';
-import { BOARD_SIGNAL_TYPES } from '../railway/symbol-sizes';
 import { importDrawioXmlIntoModel, registerDrawioCodecs } from '../services/drawio-xml';
 import type { Layout, LayoutIssue } from './layout';
 import { centreOnTrack, layoutScript } from './layout';
@@ -60,6 +59,23 @@ function count(counts: Partial<Record<KindId, number>>, k: KindId): void {
   counts[k] = (counts[k] ?? 0) + 1;
 }
 
+/** Track line colour of generated layouts (light / dark theme). */
+export const NEUTRAL_LINE = 'light-dark(#3a3a3a, #b8b8b8)';
+/** Points legs: a lighter grey, so the leg reads as the diverging route. */
+export const NEUTRAL_LEG = 'light-dark(#8a8a8a, #8f8f8f)';
+const POINTS_LABEL_STYLE = 'fontSize=9;labelBackgroundColor=none;fontColor=light-dark(#202020, #e0e0e0);';
+
+function withStroke(style: string, color: string): string {
+  return /strokeColor=[^;]*/.test(style) ? style.replace(/strokeColor=[^;]*/, `strokeColor=${color}`) : `${style.replace(/;?$/, ';')}strokeColor=${color};`;
+}
+
+/** Where a signal's ID label goes: away from the track (nominal below, reverse above). */
+export function signalLabelStyle(direction: string): string {
+  return direction === 'reverse'
+    ? 'labelPosition=center;verticalLabelPosition=top;align=center;verticalAlign=bottom;spacingBottom=-2;fontSize=9;'
+    : 'labelPosition=center;verticalLabelPosition=bottom;align=center;verticalAlign=top;spacingTop=-2;fontSize=9;';
+}
+
 export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): BuildResult {
   const layout = layoutScript(model);
   const issues = [...layout.issues];
@@ -70,7 +86,8 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
   // tracks
   for (const t of model.tracks) {
     const g = layout.tracks.get(t)!;
-    let style = symbols.trackStyle();
+    // a neutral line: red / orange / blue are the state colours (occupied, reserved, sections)
+    let style = withStroke(symbols.trackStyle(), NEUTRAL_LINE);
     if (t.siding) style = style.replace(/strokeWidth=[\d.]+/, 'strokeWidth=3');
     b.useId(scriptCellId(t.key));
     b.edge(dataAttrs(t, t.siding ? 'track:siding' : 'track'), style, [g.start, g.end]);
@@ -82,7 +99,10 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
       const leg = layout.legs.get(o as never);
       if (!leg) continue;
       b.useId(scriptCellId(o.key));
-      b.edge(dataAttrs(o, 'points'), symbols.pointsStyle(), leg);
+      // the ID beside the junction, on the other side of the track than the leg
+      const dirX = Math.sign(leg[leg.length - 1].x - leg[0].x) || 1;
+      const dirY = Math.sign(leg[leg.length - 1].y - leg[0].y) || 1;
+      b.edge({ ...dataAttrs(o, 'points'), label: ID_PLACEHOLDER, placeholders: '1' }, `${withStroke(symbols.pointsStyle(), NEUTRAL_LEG)}${POINTS_LABEL_STYLE}`, leg, { x: -1, offset: { x: dirX * 12, y: -dirY * 11 } });
       count(counts, 'points');
     } else if (o.kind === 'trackSection') {
       const line = layout.sections.get(o as never);
@@ -112,10 +132,13 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
   function place(o: ScriptObject, c: Pt, sym: ReturnType<Symbols['forItem']>, size: { w: number; h: number }): void {
     b.useId(scriptCellId(o.key));
     if (sym) {
-      const board = o.kind === 'signal' && BOARD_SIGNAL_TYPES.has(o.values.signalType ?? '');
-      // a marker board shows its ID above (as the former plain marker shape)
-      const label: Record<string, string> = board ? { label: ID_PLACEHOLDER, placeholders: '1' } : {};
-      b.symbol(sym, { ...dataAttrs(o, `symbol:${symbols.titleFor(o) ?? ''}`), ...label }, c, o.id);
+      // signals and marker boards show their ID on the side away from the track (a nominal signal
+      // stands below a left-to-right track: ID below; a reverse one above: ID above)
+      const signal = o.kind === 'signal';
+      // a train shows its ID and its direction of travel (the library text says only "ETCS L2")
+      const trainLabel = o.kind === 'train' ? (o.values.direction === 'reverse' ? `◀ ${ID_PLACEHOLDER}` : `${ID_PLACEHOLDER} ▶`) : null;
+      const label: Record<string, string> = signal ? { label: ID_PLACEHOLDER, placeholders: '1' } : trainLabel ? { label: trainLabel, placeholders: '1' } : {};
+      b.symbol(sym, { ...dataAttrs(o, `symbol:${symbols.titleFor(o) ?? ''}`), ...label }, c, o.id, signal ? signalLabelStyle(o.values.direction ?? '') : '');
     } else {
       b.vertex(dataAttrs(o, `shape:${o.kind}:${o.values.signalType ?? ''}`), fallbackStyle(o.kind), c, size, true);
     }
@@ -145,9 +168,23 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
     count(counts, 'baliseGroup');
   }
   // objects without a place: a row below the drawing
-  if (parking.length > 0) {
+  // RBCs: in a row above the layout, centred over it (the radio block centre "over" its line)
+  const rbcs = parking.filter((o) => o.kind === 'rbc');
+  if (rbcs.length > 0) {
+    const geos = [...layout.tracks.values()];
+    const top = geos.length > 0 ? Math.min(...geos.map((g) => Math.min(g.start.y, g.end.y))) : model.page.originY;
+    const left = geos.length > 0 ? Math.min(...geos.map((g) => Math.min(g.start.x, g.end.x))) : model.page.originX;
+    const right = geos.length > 0 ? Math.max(...geos.map((g) => Math.max(g.start.x, g.end.x))) : left;
+    rbcs.forEach((o, i) => {
+      const sym = symbols.forItem(o);
+      const size = sym ? { w: sym.w, h: sym.h } : (([w, h]) => ({ w, h }))(defaultSize(o.kind, o.values.signalType));
+      place(o, { x: (left + right) / 2 + (i - (rbcs.length - 1) / 2) * 120, y: Math.max(size.h / 2 + 4, top - 70) }, sym, size);
+    });
+  }
+  const others = parking.filter((o) => o.kind !== 'rbc');
+  if (others.length > 0) {
     const y = b.maxY() + 80;
-    parking.forEach((o, i) => {
+    others.forEach((o, i) => {
       const sym = symbols.forItem(o);
       const size = sym ? { w: sym.w, h: sym.h } : (([w, h]) => ({ w, h }))(defaultSize(o.kind, o.values.signalType));
       place(o, { x: model.page.originX + 30 + i * 80, y }, sym, size);
