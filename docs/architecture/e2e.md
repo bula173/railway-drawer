@@ -147,7 +147,7 @@
   kept), the next Escape deselects; Ctrl/Cmd+Enter commits a label; editing then a click on another object selects it;
   Properties / Data panel field + canvas click deselects, Escape blurs the field and a second Escape deselects; a click in
   a draw.io group's gap selects the group; the scroll padding and the canvas edge deselect (also ending an edit first);
-  a pan drag keeps the selection; the > 10 cells selection box lets background clicks through. Each test prints its
+  a pan drag (right button) keeps the selection and opens no menu; the > 10 cells selection box lets background clicks through. Each test prints its
   scenario table. In CI.
 - `tests/e2e/print-sheets.spec.ts` (any port; `PRINT_SHEETS_SHOTS=<dir>` keeps the screenshots and the PDF): File >
   Page Setup… A3 landscape + Title Block… + Revisions… (Polish text) -> the sheet border overlay (format, title block
@@ -164,9 +164,15 @@
   clickable (also at 400 %); grid lines (pixel checks) in all four far corners at 400 %, at 200 %, after enlarging the
   window and after Fit, scrollbar thumb/track pixels (light, dark); hover arrows and the km ruler stay on their shapes
   after zoom + scroll; the State Legend stays fixed above the scrollbar; dragging a shape / Shift+drag rubber band at the
-  edge autoscrolls; a drag on the empty background pans (no selection change, nothing moves, also purely horizontal),
-  Shift+drag rubber-bands, a click on the background clears the selection, a press on a shape still moves it;
-  Space+drag and middle-drag pan; a tab keeps zoom and scroll across a tab switch.
+  edge autoscrolls; a right-drag pans (no selection change, nothing moves, no context menu, also starting on a shape),
+  a right click opens the context menu; a plain drag on the background draws the rubber band (selects A and B, no
+  scroll), Ctrl/Cmd+drag adds, Shift+drag too, a click on the background clears the selection, a press on a shape still
+  moves it; Space+drag and middle-drag pan; a tab keeps zoom and scroll across a tab switch.
+- `tests/e2e/drawio-mechanics.spec.ts` (any port, real input): the draw.io mechanics of docs/architecture/interaction.md
+  — rubber band (plain, Shift adds, Alt over a shape), right-drag pan + right-click menu, Space pan, Alt / Ctrl+wheel
+  zoom, wheel scroll; Shift / Ctrl+click toggle, group then child, Ctrl/Cmd+Shift+U ungroup, Ctrl/Cmd+drag clone;
+  Enter / F2 edit (Space does not), arrows move, Ctrl/Cmd(+Shift)+arrows resize (one undo step), Ctrl/Cmd+Enter
+  duplicate, Ctrl/Cmd+Shift+G grid, Ctrl/Cmd+Shift+H fit. In CI.
 - `tests/e2e/object-states.spec.ts` (any port, real right-clicks; layout with sections TC1-TC3, points W1, lamp-group
   signal S1, route R1 via `tab.document.load`): TC2 State ▸ Occupied -> rendered stroke red, File > Save has
   `rdState="occupied"` + `rdBaseStyle` + `strokeColor=#ff0000`, radio check, Reset State restores, one Ctrl+Z step each;

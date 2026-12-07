@@ -62,10 +62,10 @@
   zoom select uses `zoomTo(s, true)`; Shift+wheel scrolls horizontally, a plain wheel scrolls natively. `resetCanvasScroll` after
   `DiagramDocument.load` (origin at the top-left, or the content's top-left when it reaches into negative
   coordinates); a hidden tab gets its scroll position back when shown (ResizeObserver). Arrow-key nudges scroll the
-  selection into view. Pan (`src/ui/pan.ts`, PanningHandler plugin): a left drag on the EMPTY background pans like a map
-  (grab / grabbing cursor; `isPanningTrigger`: no cell state, no modifier; a press on a shape, edge, handle or a group's
-  gap still selects / moves; a click without a move still clears the selection; a pan never ends in a click);
-  Shift+drag (Alt+drag forced, Ctrl/Cmd+drag) on the background = rubber band; Space+drag (also over shapes) and
-  middle-drag pan via the force-panning path; right-drag stays the context menu. Overlays positioned in view coordinates as absolute children of
+  selection into view. Pan (`src/ui/pan.ts`, PanningHandler plugin; draw.io rules, docs/architecture/interaction.md):
+  a left drag on the empty background draws the rubber band (Shift / Ctrl/Cmd+drag adds, Alt+drag also over a shape),
+  never pans; a right-drag pans anywhere (beyond the 4 px click tolerance; grabbing cursor; a right click without a move
+  opens the context menu on the release); Space+drag (also over shapes) and middle-drag pan via the force-panning path;
+  a pan never ends in a click. Overlays positioned in view coordinates as absolute children of
   the graph div (hover arrows, previews) or in the overlay pane (`GraphOverlay`: km ruler, route tool) scroll with it;
   fixed-position editors subtract `scrollLeft/Top`.
