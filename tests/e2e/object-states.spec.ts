@@ -161,12 +161,14 @@ test('track section, signal, points: right-click states, save, reset, undo', asy
   expect(await attr(page, 'tc2', 'rdState')).toBe('');
   expect(await styleKey(page, 'tc2', 'strokeColor')).toBe('#000000');
 
-  // Signal S1 (lamp group): Aspect ▸ Proceed paints both lamps green, the mast keeps its colour
+  // Signal S1 (lamp group): Aspect ▸ Proceed lights the head lamp (farthest from the mast) green,
+  // the other lamp is unlit, the mast keeps its colour
   await rightClick(page, 52, 121);
   await expect(page.locator('#context-menu .rd-ctx-sub[data-state-submenu="state"]')).toHaveCount(0);
   await pickState(page, 'aspect', 'proceed');
   expect(await attr(page, 's1', 'rdAspect')).toBe('proceed');
-  for (const lamp of ['s1a', 's1b']) expect((await rendered(page, lamp)).fill).toBe('#00c853');
+  expect((await rendered(page, 's1b')).fill).toBe('#00c853');
+  expect((await rendered(page, 's1a')).fill).toBe('#ffffff');
   expect((await rendered(page, 's1m')).stroke).toBe('#404040');
 
   // Points W1: Position ▸ Normal fades the diverging leg, Reverse draws it
@@ -245,7 +247,7 @@ test('route Set / Occupy / Release, Railway menu, legend, scenario diff, dark th
   expect(await attr(page, 's1', 'rdAspect')).toBe('proceed');
   expect((await rendered(page, 'tc1')).stroke).toBe('#009e00');
   expect((await rendered(page, 'r1')).stroke).toBe('#009e00');
-  expect((await rendered(page, 's1a')).fill).toBe('#00c853');
+  expect((await rendered(page, 's1b')).fill).toBe('#00c853');
   await page.locator('#graph-container').screenshot({ path: 'test-results/object-states/light-route-set.png' });
 
   // Railway > Object State > Occupy Route (route still selected)

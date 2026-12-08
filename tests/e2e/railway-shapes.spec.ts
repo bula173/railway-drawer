@@ -84,16 +84,17 @@ test('railway libraries: sections, Polish semafor with lamp aspects, search, tur
     await expect(section(page, id).locator('.rd-dp-caption').first()).toBeVisible();
   }
 
-  // Polish semafor: signal, nominal, 3 aspects, generated ID; Proceed paints its 3 lamps
+  // Polish semafor: signal, nominal, 3 aspects, generated ID; Proceed lights its head lamp (the others unlit)
   const [sem] = await insert(page, 'rail-pl', 'Semafor 3-komorowy prawy');
   const before = await info(page, sem);
   expect(before).toMatchObject({ kind: 'signal', attrs: { rdId: 'S1', rdSignalType: 'main', rdDirection: 'nominal', rdAspects: '3' } });
   expect(before.lamps).toHaveLength(3);
   await clickMenuItem(page, 'railway', 'railwayState:aspect:proceed');
   await expect.poll(async () => (await info(page, sem)).attrs.rdAspect).toBe('proceed');
-  expect((await info(page, sem)).lamps).toEqual(['#00c853', '#00c853', '#00c853']);
+  const lit = (lamps: string[], colour: string): number[] => [lamps.filter((c) => c === colour).length, lamps.filter((c) => c === '#ffffff').length];
+  expect(lit((await info(page, sem)).lamps, '#00c853')).toEqual([1, 2]);
   await clickMenuItem(page, 'railway', 'railwayState:aspect:stop');
-  await expect.poll(async () => (await info(page, sem)).lamps).toEqual(['#ff0000', '#ff0000', '#ff0000']);
+  await expect.poll(async () => lit((await info(page, sem)).lamps, '#ff0000')).toEqual([1, 2]);
   // a second one gets the next ID
   const [sem2] = await insert(page, 'rail-pl', 'Semafor wjazdowy lewy');
   expect((await info(page, sem2)).attrs).toMatchObject({ rdId: 'S2', rdDirection: 'reverse', rdAspects: '5' });
