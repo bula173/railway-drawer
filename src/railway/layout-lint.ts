@@ -16,7 +16,12 @@
  *   Normalize Symbol Sizes fixes it);
  * - `edge-through-symbol`: a connector (not a track) runs through a shape that is not its end;
  * - `too-close`: two railway symbols on the same track closer than `minSpacing` drawing units
- *   (they read as one).
+ *   (they read as one);
+ * - `label-crossed`: a connector or a drawn line (not a track / points / section line, not a dotted
+ *   leader "dashPattern=1 3") runs through a label that is not its own or its end shapes'.
+ *
+ * A train is drawn ON its track line: it may cover the balises, axle counters, joints, level
+ * crossings and section / points labels under it (the occupied section shows the state).
  *
  * Label boxes are ESTIMATED (characters x font size, draw.io label position / align semantics):
  * the result is the same everywhere and needs no rendering; it errs on the generous side.
@@ -29,9 +34,9 @@ import { getCellKind, isElementValue, readAttr } from './object-data';
 import { ROUTES_LAYER_ID } from './route-store';
 import { normalisedSize, symbolClassOf } from './symbol-sizes';
 
-export type LayoutRule = 'symbol-overlap' | 'label-overlap' | 'label-on-track' | 'off-page' | 'not-on-track' | 'non-standard-size' | 'edge-through-symbol' | 'too-close';
+export type LayoutRule = 'symbol-overlap' | 'label-overlap' | 'label-on-track' | 'off-page' | 'not-on-track' | 'non-standard-size' | 'edge-through-symbol' | 'too-close' | 'label-crossed';
 
-export const LAYOUT_RULES: readonly LayoutRule[] = ['symbol-overlap', 'label-overlap', 'label-on-track', 'off-page', 'not-on-track', 'non-standard-size', 'edge-through-symbol', 'too-close'];
+export const LAYOUT_RULES: readonly LayoutRule[] = ['symbol-overlap', 'label-overlap', 'label-on-track', 'off-page', 'not-on-track', 'non-standard-size', 'edge-through-symbol', 'too-close', 'label-crossed'];
 
 export interface LayoutIssue {
   rule: LayoutRule;
@@ -60,7 +65,7 @@ export interface LayoutLintResult {
   checked: { shapes: number; labels: number; lines: number };
 }
 
-interface Rect {
+export interface Rect {
   x: number;
   y: number;
   w: number;
@@ -94,6 +99,17 @@ interface Line {
 
 /** Kinds drawn ON a track line (centred or beside it). */
 const ON_TRACK: ReadonlySet<KindId> = new Set(['signal', 'balise', 'axleCounter', 'insulatedJoint', 'leu', 'bufferStop', 'levelCrossing']);
+/**
+ * Kinds a train runs over: a train is drawn ON its track line, so it covers the detection points,
+ * balises and section labels under it (the occupied section shows the state); not a layout fault.
+ */
+const UNDER_TRAIN: ReadonlySet<KindId> = new Set(['balise', 'baliseGroup', 'axleCounter', 'insulatedJoint', 'levelCrossing', 'trackSection', 'points', 'track']);
+/** A train and something it runs over. */
+function trainOver(a: Cell, b: Cell): boolean {
+  const ka = getCellKind(a);
+  const kb = getCellKind(b);
+  return (ka === 'train' && kb !== null && UNDER_TRAIN.has(kb)) || (kb === 'train' && ka !== null && UNDER_TRAIN.has(ka));
+}
 /** Line-like railway kinds (their labels / lines are the track picture). */
 const LINE_KINDS: ReadonlySet<KindId> = new Set(['track', 'points', 'trackSection', 'route']);
 
@@ -154,8 +170,10 @@ export function vertexLabelBox(b: Rect, style: Record<string, string>, text: str
   const align = style.align ?? 'center';
   const valign = style.verticalAlign ?? 'middle';
   const pad = 2;
-  const x = align === 'left' ? rx + pad : align === 'right' ? rx + b.w - t.w - pad : rx + (b.w - t.w) / 2;
-  const y = valign === 'top' ? ry + pad : valign === 'bottom' ? ry + b.h - t.h - pad : ry + (b.h - t.h) / 2;
+  // draw.io spacing keys move the text away from the side it is aligned to
+  const sp = (k: string): number => Number(style[k]) || 0;
+  const x = align === 'left' ? rx + pad + sp('spacingLeft') : align === 'right' ? rx + b.w - t.w - pad - sp('spacingRight') : rx + (b.w - t.w) / 2;
+  const y = valign === 'top' ? ry + pad + sp('spacingTop') : valign === 'bottom' ? ry + b.h - t.h - pad - sp('spacingBottom') : ry + (b.h - t.h) / 2;
   return { x, y, w: t.w, h: t.h };
 }
 
@@ -195,18 +213,18 @@ function edgePlace(cell: Cell): EdgeLabelPlace {
   return { x: g?.relative ? Number(g.x) || 0 : 0, offset: { x: Number(g?.offset?.x) || 0, y: Number(g?.offset?.y) || 0 } };
 }
 
-function overlapArea(a: Rect, b: Rect): number {
+export function overlapArea(a: Rect, b: Rect): number {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
   // boxes that only touch (estimated label boxes are approximate) do not count
   return w > 2 && h > 2 ? w * h : 0;
 }
 
-function contains(outer: Rect, inner: Rect, tol = 1): boolean {
+export function contains(outer: Rect, inner: Rect, tol = 1): boolean {
   return inner.x >= outer.x - tol && inner.y >= outer.y - tol && inner.x + inner.w <= outer.x + outer.w + tol && inner.y + inner.h <= outer.y + outer.h + tol;
 }
 
-function shrink(r: Rect, by: number): Rect {
+export function shrink(r: Rect, by: number): Rect {
   return { x: r.x + by, y: r.y + by, w: Math.max(0, r.w - 2 * by), h: Math.max(0, r.h - 2 * by) };
 }
 
@@ -231,7 +249,7 @@ function segmentHitsRect(a: Pt, b: Pt, r: Rect): boolean {
   return clip(-dx, a.x - r.x) && clip(dx, r.x + r.w - a.x) && clip(-dy, a.y - r.y) && clip(dy, r.y + r.h - a.y) && t1 - t0 > 1e-9;
 }
 
-function lineHitsRect(pts: Pt[], r: Rect): boolean {
+export function lineHitsRect(pts: Pt[], r: Rect): boolean {
   for (let i = 1; i < pts.length; i++) if (segmentHitsRect(pts[i - 1], pts[i], r)) return true;
   return false;
 }
@@ -321,7 +339,7 @@ export function lintLayout(model: GraphDataModel, opts: LayoutLintOptions = {}):
     for (let j = i + 1; j < shapes.length; j++) {
       const a = shapes[i];
       const b = shapes[j];
-      if (related(a.cell, b.cell) || a.family.has(b.cell) || b.family.has(a.cell)) continue;
+      if (related(a.cell, b.cell) || a.family.has(b.cell) || b.family.has(a.cell) || trainOver(a.cell, b.cell)) continue;
       if (contains(a.box, b.box) || contains(b.box, a.box)) continue;
       const area = overlapArea(shrink(a.box, 1), shrink(b.box, 1));
       if (area <= 4) continue;
@@ -335,11 +353,11 @@ export function lintLayout(model: GraphDataModel, opts: LayoutLintOptions = {}):
     const ab = shrink(a.box, 0.5);
     for (let j = i + 1; j < labels.length; j++) {
       const b = labels[j];
-      if (related(a.owner, b.owner)) continue;
+      if (related(a.owner, b.owner) || trainOver(a.owner, b.owner)) continue;
       if (overlapArea(ab, shrink(b.box, 0.5)) > 2) add('label-overlap', `label "${clip(a.text)}" (${a.name}) overlaps label "${clip(b.text)}" (${b.name})`, [a.owner, b.owner], centre(a.box));
     }
     for (const u of shapes) {
-      if (related(a.owner, u.cell)) continue;
+      if (related(a.owner, u.cell) || trainOver(a.owner, u.cell)) continue;
       // a label written inside a bigger shape on purpose (text in a box, a note on a container)
       if (contains(u.box, a.box)) continue;
       if (overlapArea(ab, shrink(u.box, 0.5)) > 4) add('label-overlap', `label "${clip(a.text)}" (${a.name}) covers ${desc(u)}`, [a.owner, u.cell], centre(a.box));
@@ -350,7 +368,7 @@ export function lintLayout(model: GraphDataModel, opts: LayoutLintOptions = {}):
   const trackLines = lines.filter((l) => l.track);
   for (const l of labels) {
     for (const t of trackLines) {
-      if (t.cell === l.owner || related(t.cell, l.owner)) continue;
+      if (t.cell === l.owner || related(t.cell, l.owner) || getCellKind(l.owner) === 'train') continue;
       // a section label belongs above its own line, which lies on the track: the section line's own track is fine
       if (getCellKind(l.owner) === 'trackSection' && lineOnLine(l.owner, t.pts)) continue;
       if (lineHitsRect(t.pts, shrink(l.box, 1))) add('label-on-track', `label "${clip(l.text)}" (${l.name}) lies across ${getCellKind(t.cell) ?? 'line'} ${t.name}`, [l.owner, t.cell], centre(l.box));
@@ -414,12 +432,36 @@ export function lintLayout(model: GraphDataModel, opts: LayoutLintOptions = {}):
     for (const end of [l.cell.getTerminal(true), l.cell.getTerminal(false)]) for (let c: Cell | null = end; c; c = c.getParent()) ends.add(c);
     const a = l.pts[0];
     const z = l.pts[l.pts.length - 1];
+    const trainEnd = [l.cell.getTerminal(true), l.cell.getTerminal(false)].find((t) => t && getCellKind(t) === 'train') ?? null;
+    const endBoxes = shapes.filter((u) => u.cell === l.cell.getTerminal(true) || u.cell === l.cell.getTerminal(false)).map((u) => u.box);
     for (const u of shapes) {
       if (ends.has(u.cell) || related(u.cell, l.cell)) continue;
+      // a connector reaching its end shape crosses what that shape lies on (a train over a balise group)
+      if (endBoxes.some((e) => overlapArea(e, u.box) > 0)) continue;
       const inner = shrink(u.box, 2);
+      // a link to a train on its track line meets the track symbols next to the train just before its end
+      if (trainEnd && u.kind && UNDER_TRAIN.has(u.kind) && !lineHitsRect(trimEnd(l.pts, trainEnd, 30), inner)) continue;
       // an end point inside the shape is a loose end drawn onto it, not a crossing
       if (inside(a, inner) || inside(z, inner)) continue;
       if (lineHitsRect(l.pts, inner)) add('edge-through-symbol', `connector ${l.name} runs through ${desc(u)}`, [l.cell, u.cell], centre(u.box));
+    }
+  }
+
+  // label-crossed
+  for (const l of lines) {
+    if (l.track || getCellKind(l.cell) || styleOf(l.cell).dashPattern === '1 3') continue;
+    const ends = [l.cell.getTerminal(true), l.cell.getTerminal(false)].filter((c): c is Cell => !!c);
+    const toTrain = ends.find((e) => getCellKind(e) === 'train');
+    // a link coming down onto a train on its track crosses the IDs written just above the track there
+    const nearTrain = toTrain ? trimEnd(l.pts, toTrain, 40) : null;
+    for (const lab of labels) {
+      if (lab.owner === l.cell || related(lab.owner, l.cell) || ends.some((e) => related(e, lab.owner)) || getCellKind(lab.owner) === 'train') continue;
+      // one composed diagram (a UML group: lifelines cross the message texts by design)
+      const top = topOf(l.cell);
+      if (top !== l.cell && top === topOf(lab.owner)) continue;
+      const kind = getCellKind(lab.owner);
+      const pts = nearTrain && kind && UNDER_TRAIN.has(kind) ? nearTrain : l.pts;
+      if (lineHitsRect(pts, shrink(lab.box, 1))) add('label-crossed', `${l.cell.getTerminal(true) || l.cell.getTerminal(false) ? 'connector' : 'line'} ${l.name} runs through label "${clip(lab.text)}" (${lab.name})`, [l.cell, lab.owner], centre(lab.box));
     }
   }
 
@@ -427,17 +469,45 @@ export function lintLayout(model: GraphDataModel, opts: LayoutLintOptions = {}):
   return { issues: issues.slice(0, max), counts, total: issues.length, checked: { shapes: shapes.length, labels: labels.length, lines: lines.length } };
 }
 
+/** The polyline without its last `by` units at the end attached to `end` (the other end kept). */
+function trimEnd(pts: Pt[], end: Cell, by: number): Pt[] {
+  const b = absoluteBounds(end);
+  const c = b ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : pts[pts.length - 1];
+  const atStart = Math.hypot(pts[0].x - c.x, pts[0].y - c.y) < Math.hypot(pts[pts.length - 1].x - c.x, pts[pts.length - 1].y - c.y);
+  const line = atStart ? [...pts].reverse() : pts;
+  const out = [line[0]];
+  let rest = line.slice(1).reduce((a, p, i) => a + Math.hypot(p.x - line[i].x, p.y - line[i].y), 0) - by;
+  for (let i = 1; i < line.length && rest > 0; i++) {
+    const len = Math.hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y);
+    if (len >= rest) {
+      const f = rest / (len || 1);
+      out.push({ x: line[i - 1].x + (line[i].x - line[i - 1].x) * f, y: line[i - 1].y + (line[i].y - line[i - 1].y) * f });
+      break;
+    }
+    out.push(line[i]);
+    rest -= len;
+  }
+  return out.length > 1 ? out : [line[0], line[0]];
+}
+
+/** The ancestor of `cell` directly under its layer (the cell itself for a top cell). */
+function topOf(cell: Cell): Cell {
+  let c = cell;
+  while (c.getParent()?.getParent()?.getParent()) c = c.getParent()!;
+  return c;
+}
+
 function inside(p: Pt, r: Rect): boolean {
   return p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h;
 }
 
-function textBoxInside(box: Rect, style: Record<string, string>, text: string): Rect {
+export function textBoxInside(box: Rect, style: Record<string, string>, text: string): Rect {
   // a text shape: the text in its own box (align / verticalAlign inside the box)
   const t = vertexLabelBox(box, { ...style, labelPosition: 'center', verticalLabelPosition: 'middle' }, text);
   return { x: Math.max(box.x, t.x), y: Math.max(box.y, t.y), w: Math.min(box.w, t.w), h: Math.min(box.h, t.h) };
 }
 
-function lineOnLine(cell: Cell, track: Pt[]): boolean {
+export function lineOnLine(cell: Cell, track: Pt[]): boolean {
   const pts = edgePolyline(cell);
   if (!pts) return false;
   return pts.every((p) => projectOnPolyline(p, track).distance < 3);

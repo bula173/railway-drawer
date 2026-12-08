@@ -13,6 +13,7 @@ import type { GraphDataModel } from '@maxgraph/core';
 import type { KindId } from '../railway/catalogue';
 import { getKind, parseNumber, splitRefList } from '../railway/catalogue';
 import type { Pt } from '../railway/geometry';
+import { RBC_BAND } from './layout';
 import { centerOf, trackPolyline } from '../railway/geometry';
 import { kmAtPoint, kmScaleOf } from '../railway/km';
 import { readAttr } from '../railway/object-data';
@@ -300,7 +301,9 @@ export function generateScript(model: GraphDataModel, name = ''): GenerateResult
   if (first) {
     const startX = first.kmStart <= first.kmEnd ? first.line[0].x : first.line[first.line.length - 1].x;
     const ox = Math.round(startX * 10) / 10;
-    const oy = Math.round(y0 * 10) / 10;
+    // RBCs are written without x/y: layout.ts adds RBC_BAND above the tracks for them again
+    const band = objects.some((o) => o.kind.id === 'rbc') ? RBC_BAND : 0;
+    const oy = Math.round((y0 - band) * 10) / 10;
     if (ox !== DEFAULT_PAGE.originX || oy !== DEFAULT_PAGE.originY) page.origin = { x: ox, y: oy };
   }
   if (Object.keys(page).length > 0) root.page = page;

@@ -31,7 +31,7 @@
   Code skill (`claude-skill.ts`, written by the setup script). MCP `instructions` are the short `MCP_INSTRUCTIONS`
   (the long chat system prompt is no longer sent to MCP clients); the chat system prompt names the skills and
   points to `get_skill`. `layout-lint.ts` `lintLayout(model)` = `check_layout` (label boxes from text + label
-  position, placeholders resolved; routes layer, invisible anchors, containment and symbol internals skipped).
+  position, placeholders resolved; routes layer, invisible anchors, containment and symbol internals skipped; rule `label-crossed` = a connector or drawn line through a label). `label-placement.ts` `placeLabels(model)` (run by the Railway Script build) moves railway labels to the free candidate place with the least overlap. Preset `radio` in `connect_cells` = the RBC–train link routed around labels (`radioWaypoints`, re-routed when a train moves).
   `etcs-overlay-tool.ts` `show_etcs_state` (layer `rd-etcs-overlay`, ids `rd-etcs-overlay-N`, confidence =
   Q_LOCACC + odometry % since the LRBG, MA from `buildSpeedProfile` / `analyseSpeedProfile`). Trains move via
   `applyMoves` (`step-actions.ts`) so route states survive. Tests: `skills.test.ts` (lint + every worked example

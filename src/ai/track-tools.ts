@@ -12,8 +12,8 @@ import type { KmScale } from '../railway/km';
 import type { Pt } from '../railway/geometry';
 import { collectObjects } from '../railway/validation';
 import { parseNumber } from '../railway/catalogue';
-import { absoluteBounds } from '../railway/geometry';
-import { displayedLabel, styleOf, vertexLabelBox } from '../railway/layout-lint';
+import { absoluteBounds, edgePolyline } from '../railway/geometry';
+import { displayedLabel, edgeLabelBox, styleOf, vertexLabelBox } from '../railway/layout-lint';
 import { withAttribute } from './cell-tools';
 import type { PaletteCells } from './cell-tools';
 import { prepareLibraryCells, resolveLibraryShape } from './library-tools';
@@ -77,9 +77,27 @@ interface Box {
 }
 
 /** Boxes of the railway symbols and their ID labels (what a trackside item must not cover). */
-function railwayBoxes(objects: ReturnType<typeof collectObjects>): Box[] {
-  const out: Box[] = [];
+function railwayBoxes(objects: ReturnType<typeof collectObjects>, extra: Box[] = []): Box[] {
+  const out: Box[] = [...extra];
   for (const o of objects) {
+    if (o.cell.isEdge()) {
+      const pts = edgePolyline(o.cell);
+      if (!pts || pts.length < 2) continue;
+      const text = displayedLabel(o.cell);
+      const g = o.cell.getGeometry();
+      if (text) out.push(edgeLabelBox(pts, styleOf(o.cell), text, { x: g?.relative ? Number(g.x) || 0 : 0, offset: { x: Number(g?.offset?.x) || 0, y: Number(g?.offset?.y) || 0 } }));
+      // a points leg runs diagonally away from the track: small boxes along it
+      if (o.kind.id === 'points') {
+        for (let i = 1; i < pts.length; i++) {
+          const len = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+          for (let d = 0; d <= len; d += 6) {
+            const f = len ? d / len : 0;
+            out.push({ x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * f - 2, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * f - 2, w: 4, h: 4 });
+          }
+        }
+      }
+      continue;
+    }
     if (!o.cell.isVertex()) continue;
     const b = absoluteBounds(o.cell);
     if (!b) continue;
@@ -133,6 +151,16 @@ export const makePlaceOnTrack = (palette: PaletteCells): Executor => async (targ
   const plans: Array<{ item: Input; cells: Cell[]; box: { x: number; y: number; w: number; h: number }; warnings: string[] }> = [];
   const warnings: string[] = [];
   let boxes: Box[] | undefined;
+  // trackside items already drawn (not re-placed by this call) are obstacles too
+  const replacing = new Set([...remove, ...items.map((i) => String(i.id ?? '').toUpperCase())]);
+  const keptItems: Box[] = [];
+  for (const [id, cells] of placed) {
+    if (replacing.has(id)) continue;
+    for (const c of cells) {
+      const b = c.isVertex() ? absoluteBounds(c) : null;
+      if (b) keptItems.push({ x: b.x, y: b.y, w: b.width, h: b.height });
+    }
+  }
   for (const item of items) {
     const id = String(item.id ?? '').trim();
     if (!id) fail('every item needs an id (e.g. "P1", "KM12")');
@@ -178,13 +206,13 @@ export const makePlaceOnTrack = (palette: PaletteCells): Executor => async (targ
     const h = geo.height;
     let y: number;
     // no offset given: clear of the signals / IDs standing beside the track there
-    const gapAt = (gx: number, gw: number, ty: number): number => (typeof item.offset === 'number' ? item.offset : clearGap((boxes ??= railwayBoxes(objects)), gx, gw, ty, side));
+    const gapAt = (gx: number, gw: number, ty: number): number => (typeof item.offset === 'number' ? item.offset : clearGap((boxes ??= railwayBoxes(objects, keptItems)), gx, gw, ty, side));
     if (at !== null) {
       const p = pointAtKm(scale, at);
       x = p.x - w / 2;
       let gap = gapAt(x, w, p.y);
       // side not given and this side is crowded (signals / IDs): the other side when it is freer
-      const all = (boxes ??= railwayBoxes(objects));
+      const all = (boxes ??= railwayBoxes(objects, keptItems));
       if (item.side === undefined && typeof item.offset !== 'number' && (gap > 10 || itemBlocked(all, x, w, p.y, side, gap, h))) {
         const other = side === 'above' ? 'below' : 'above';
         const g2 = clearGap(all, x, w, p.y, other);
@@ -194,6 +222,9 @@ export const makePlaceOnTrack = (palette: PaletteCells): Executor => async (targ
           side = other;
           gap = g2;
         }
+      }
+      if (item.side !== undefined && itemBlocked(all, x, w, p.y, side, gap, h)) {
+        warnings.push(`${item.id ?? type}: the ${side} side is crowded there (signals / IDs); leave out side to let place_on_track choose the freer side`);
       }
       y = side === 'above' ? p.y - gap - h : p.y + gap;
     } else {
@@ -213,6 +244,8 @@ export const makePlaceOnTrack = (palette: PaletteCells): Executor => async (targ
       else if (typeof st === 'string') top.setStyle(`${st.replace(/;?$/, ';')}verticalLabelPosition=top;verticalAlign=bottom;` as never);
     }
     plans.push({ item, cells: clones, box: { x, y, w, h }, warnings: [] });
+    // the next items of this call keep clear of this one (and of its text: chainage, label)
+    (boxes ??= railwayBoxes(objects, keptItems)).push({ x: x - 2, y: side === 'above' ? y - 14 : y, w: w + 4, h: h + 14 });
   }
   const ids: Array<Record<string, unknown>> = [];
   const removed: string[] = [];

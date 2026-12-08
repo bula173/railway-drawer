@@ -124,15 +124,16 @@ export class Symbols {
       case 'insulatedJoint':
         return this.get('tc') ? 'tc' : null;
       case 'train':
-        return this.get('train') ? 'train' : null;
+        return `train ${dir === 'reverse' ? 'left' : 'right'}`;
       default:
         return null;
     }
   }
 
-  /** The symbol of an object: an ERTMS library entry, a marker board built in the board box. */
+  /** The symbol of an object: an ERTMS library entry, a marker board built in the board box, a train. */
   forItem(it: { kind: KindId; values: Record<string, string> }): LibrarySymbol | null {
     if (it.kind === 'signal' && BOARD_SIGNAL_TYPES.has(it.values.signalType ?? '')) return markerBoardSymbol(it.values.signalType, it.values.direction ?? '');
+    if (it.kind === 'train') return trainSymbol(it.values.direction ?? '');
     const t = this.titleFor(it);
     return t ? this.get(t) : null;
   }
@@ -170,6 +171,34 @@ export function markerBoardSymbol(signalType: string, direction: string): Librar
     `<mxGeometry x="${r2(X(fx, fw))}" y="${r2(fy)}" width="${fw}" height="${fh}" as="geometry"/></mxCell>` +
     '</root></mxGraphModel>';
   return { title: `marker board ${signalType} ${reverse ? 'left' : 'right'}`, xml, w: B.w, h: B.h };
+}
+
+/** Box of a generated train symbol (drawing units): drawn ON the track line, so it is lower than the train class box. */
+export const TRAIN_SYMBOL = { w: 50, h: 12, nose: 10 } as const;
+/** Fill of a generated train (diagram content: the same in both themes, white ID on it). */
+const TRAIN_FILL = 'fillColor=#1565c0;strokeColor=#0d47a1;';
+
+/**
+ * A train as drawn by the Railway Script: a group (the railway data and the ID label, white on the
+ * body) with a rounded body and a nose pointing in the direction of travel, both plain draw.io
+ * shapes (rectangle, triangle), so the file stays draw.io compatible. Placed on the track with the
+ * nose tip at the train's km (its front), like the ETCS overlay's front marker.
+ */
+export function trainSymbol(direction: string): LibrarySymbol {
+  const { w, h, nose } = TRAIN_SYMBOL;
+  const reverse = direction === 'reverse';
+  const bodyX = reverse ? nose - 1 : 0;
+  const noseX = reverse ? 0 : w - nose;
+  const xml =
+    '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
+    `<mxCell id="2" value="" style="group;html=1;fontSize=8;fontStyle=1;fontColor=#ffffff;labelBackgroundColor=none;align=center;verticalAlign=middle;" vertex="1" parent="1">` +
+    `<mxGeometry width="${w}" height="${h}" as="geometry"/></mxCell>` +
+    `<mxCell id="3" value="" style="rounded=1;arcSize=30;whiteSpace=wrap;html=1;${TRAIN_FILL}" vertex="1" parent="2">` +
+    `<mxGeometry x="${bodyX}" y="0" width="${w - nose + 1}" height="${h}" as="geometry"/></mxCell>` +
+    `<mxCell id="4" value="" style="triangle;whiteSpace=wrap;html=1;direction=${reverse ? 'west' : 'east'};${TRAIN_FILL}" vertex="1" parent="2">` +
+    `<mxGeometry x="${noseX}" y="1" width="${nose}" height="${h - 2}" as="geometry"/></mxCell>` +
+    '</root></mxGraphModel>';
+  return { title: `train ${reverse ? 'left' : 'right'}`, xml, w, h };
 }
 
 // ---------------------------------------------------------------------------------------------

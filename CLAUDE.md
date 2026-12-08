@@ -92,6 +92,7 @@ tests (a test that passes only on a retry fails) and on CSP violations; all spec
 | draw.io shapes (engine, palettes, stencils) | `src/drawio-shapes`, `src/ui/drawio-palette`, `scripts/drawio-palettes` | [drawio-shapes.md](docs/architecture/drawio-shapes.md) |
 | All draw.io libraries, More shapes, user libraries | `src/ui/drawio-palette` | [drawio-libraries.md](docs/architecture/drawio-libraries.md) |
 | Railway symbol size standard (library generators, schematic builder, Normalize Symbol Sizes) | `src/railway/symbol-sizes.{json,ts}`, `scripts/ertms-library`, `scripts/railway-libraries` | [symbol-sizes.md](docs/architecture/symbol-sizes.md) |
+| Drawing quality rounds (mass generated schematics / scenarios scored with check_drawing + check_layout, PNG review) | `scripts/quality` | [drawing-quality.md](docs/architecture/drawing-quality.md) |
 | Templates | `src/ui/templates` | [templates.md](docs/architecture/templates.md) |
 | Railway object data, Data / Checks panels | `src/railway` | [railway-data.md](docs/architecture/railway-data.md) |
 | Renumber Objects (numbering conventions, batch ID renames) | `src/railway/{numbering,numbering-dialog,rename-id}.ts` | [numbering.md](docs/architecture/numbering.md) |

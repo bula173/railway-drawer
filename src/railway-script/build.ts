@@ -20,8 +20,9 @@ import { collectObjects, indexObjects } from '../railway/validation';
 import type { LibraryEntry } from '../drawio-shapes/engine';
 import { BALISE_GROUP_STYLE, ModelBuilder, SECTION_LINE_STYLE, Symbols, defaultSize, fallbackStyle } from '../railway/schematic';
 import { importDrawioXmlIntoModel, registerDrawioCodecs } from '../services/drawio-xml';
+import { placeLabels } from '../railway/label-placement';
 import type { Layout, LayoutIssue } from './layout';
-import { centreOnTrack, layoutScript } from './layout';
+import { RBC_BAND, centreOnTrack, layoutScript } from './layout';
 import type { BaliseGroupObject, ScriptModel, ScriptObject } from './model';
 
 /** Attribute naming the script object a generated cell belongs to. */
@@ -54,6 +55,9 @@ function dataAttrs(o: ScriptObject, shape: string): Record<string, string> {
   attrs[SCRIPT_SHAPE_ATTR] = shape;
   return attrs;
 }
+
+/** Half height of a balise group frame around the track (BALISE_GROUP size: balise box + margin). */
+const BALISE_FRAME_HALF = 12;
 
 function count(counts: Partial<Record<KindId, number>>, k: KindId): void {
   counts[k] = (counts[k] ?? 0) + 1;
@@ -128,12 +132,28 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
   const reverseSignals = signalPoints('reverse');
   const nominalSignals = signalPoints('nominal');
   const near = (pts: Pt[], p: Pt): boolean => pts.some((q) => Math.abs(q.x - p.x) < 30 && Math.abs(q.y - p.y) < 5);
+  // balise group frames (around their balises on the track): a signal beside the track at the same
+  // place stands a little further off, so the frame does not run through its mast and lamps
+  const frames: Array<{ x0: number; x1: number; y: number; track: string }> = [];
+  for (const o of model.objects) {
+    if (o.kind !== 'baliseGroup' || !o.trackId) continue;
+    const pts = [layout.onTrack.get(o)?.point, ...(o as BaliseGroupObject).members.map((m) => layout.onTrack.get(m)?.point)].filter((p): p is Pt => !!p);
+    if (pts.length === 0) continue;
+    const xs = pts.map((p) => p.x);
+    frames.push({ x0: Math.min(...xs) - BALISE_FRAME_HALF, x1: Math.max(...xs) + BALISE_FRAME_HALF, y: pts[0].y, track: o.trackId });
+  }
   for (const o of model.objects) {
     if (o.kind === 'points' || o.kind === 'trackSection' || o.kind === 'baliseGroup') continue;
     const at = layout.onTrack.get(o);
     const sym = symbols.forItem(o);
     const size = sym ? { w: sym.w, h: sym.h } : (([w, h]) => ({ w, h }))(defaultSize(o.kind, o.values.signalType));
     let c: Pt | null = at ? centreOnTrack(o.kind, o.values.direction ?? o.attrs.rdDirection ?? '', at, size, model.page.laneSpacing) : null;
+    if (c && at && o.kind === 'signal' && Math.abs(at.dir.y) < 0.2) {
+      const side = Math.sign(c.y - at.point.y);
+      const near = frames.some((f) => f.track === o.trackId && Math.abs(f.y - at.point.y) < 1 && f.x0 < c!.x + size.w / 2 - 2 && f.x1 > c!.x - size.w / 2 + 2);
+      const inner = side > 0 ? c.y - size.h / 2 - at.point.y : at.point.y - (c.y + size.h / 2);
+      if (side !== 0 && near && inner < BALISE_FRAME_HALF + 1) c = { x: c.x, y: c.y + side * (BALISE_FRAME_HALF + 1 - inner) };
+    }
     if (o.x !== undefined || o.y !== undefined) c = { x: o.x ?? c?.x ?? 0, y: o.y ?? c?.y ?? 0 };
     if (!c) {
       parking.push(o);
@@ -193,7 +213,7 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
     rbcs.forEach((o, i) => {
       const sym = symbols.forItem(o);
       const size = sym ? { w: sym.w, h: sym.h } : (([w, h]) => ({ w, h }))(defaultSize(o.kind, o.values.signalType));
-      place(o, { x: (left + right) / 2 + (i - (rbcs.length - 1) / 2) * 120, y: Math.max(size.h / 2 + 4, top - 70) }, sym, size);
+      place(o, { x: (left + right) / 2 + (i - (rbcs.length - 1) / 2) * 120, y: Math.max(size.h / 2 + 4, top - 70 - RBC_BAND) }, sym, size);
     });
   }
   const others = parking.filter((o) => o.kind !== 'rbc');
@@ -209,6 +229,13 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
   registerDrawioCodecs();
   const scratch = new GraphDataModel();
   importDrawioXmlIntoModel(b.toXml(), scratch);
+  // the IDs free to place (sections, axle counters, points, balise groups...) clear of the rest
+  scratch.beginUpdate();
+  try {
+    placeLabels(scratch);
+  } finally {
+    scratch.endUpdate();
+  }
 
   // routes through the drawn topology
   if (model.routes.length > 0) {

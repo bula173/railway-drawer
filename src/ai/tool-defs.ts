@@ -81,7 +81,7 @@ export type AiToolName =
 export const AI_KIND_IDS = ['signal', 'balise', 'baliseGroup', 'track', 'trackSection', 'points', 'levelCrossing', 'bufferStop', 'rbc', 'leu', 'axleCounter', 'insulatedJoint', 'train', 'route'] as const;
 
 /** check_layout rules (layout-lint.ts LAYOUT_RULES; a test keeps them equal). */
-export const LAYOUT_RULE_IDS = ['symbol-overlap', 'label-overlap', 'label-on-track', 'off-page', 'not-on-track', 'non-standard-size', 'edge-through-symbol', 'too-close'] as const;
+export const LAYOUT_RULE_IDS = ['symbol-overlap', 'label-overlap', 'label-on-track', 'off-page', 'not-on-track', 'non-standard-size', 'edge-through-symbol', 'too-close', 'label-crossed'] as const;
 
 /** Largest Railway Script a tool accepts (characters). */
 export const MAX_SCRIPT_CHARS = 200_000;
@@ -129,7 +129,7 @@ const STEP_UML = str('PlantUML source shown beside the drawing (usually a sequen
 const STEP_TEXT = str('Markdown text of the step (explanation for the reader). Optional.', 20_000);
 const num = (description: string): ToolSchema => ({ type: 'number', description, minimum: -1_000_000, maximum: 1_000_000 });
 /** Connector presets of connect_cells (cell-tools.ts CONNECTOR_PRESETS; a test keeps them equal). */
-export const CONNECTOR_PRESET_IDS = ['connector', 'orthogonal', 'rounded', 'straight', 'curved', 'dashed', 'line', 'bidirectional', 'track', 'uml-message', 'uml-return', 'uml-async', 'uml-association', 'uml-dependency', 'uml-inheritance', 'uml-realization', 'uml-composition', 'uml-aggregation'] as const;
+export const CONNECTOR_PRESET_IDS = ['connector', 'orthogonal', 'rounded', 'straight', 'curved', 'dashed', 'line', 'bidirectional', 'track', 'radio', 'uml-message', 'uml-return', 'uml-async', 'uml-association', 'uml-dependency', 'uml-inheritance', 'uml-realization', 'uml-composition', 'uml-aggregation'] as const;
 /** place_on_track item types (track-tools.ts TRACKSIDE_TYPES; a test keeps them equal). */
 export const TRACKSIDE_TYPE_IDS = ['platform', 'kmPost', 'speedBoard', 'gradientBoard', 'bridge', 'tunnel', 'label', 'other'] as const;
 const SCRIPT_PATCH: ToolSchema = obj(
@@ -298,7 +298,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     title: 'Connect cells',
     description:
       'Draws connectors between existing cells (cell ids, railway object ids, or add_shapes keys are not kept between calls: use the returned ids) in ONE undo step. preset: ' +
-      'connector (default, orthogonal with arrow), rounded, straight, curved, dashed, line (no arrow), bidirectional, track (a drawn track line; railway topology belongs in apply_railway_script), uml-message, uml-return, uml-async, uml-association, uml-dependency, uml-inheritance, uml-realization, uml-composition, uml-aggregation. fromPort/toPort: left|right|top|bottom|center or "x,y" fractions. Returns edge ids. Example: {"connections": [{"from": "4", "to": "7", "preset": "dashed", "label": "GSM-R", "fromPort": "right", "toPort": "left"}]}',
+      'connector (default, orthogonal with arrow), rounded, straight, curved, dashed, line (no arrow), bidirectional, track (a drawn track line; railway topology belongs in apply_railway_script), radio (dashed radio link from an RBC to a train: down from the RBC, across above the layout, down onto the train; follows the train when it moves), uml-message, uml-return, uml-async, uml-association, uml-dependency, uml-inheritance, uml-realization, uml-composition, uml-aggregation. fromPort/toPort: left|right|top|bottom|center or "x,y" fractions. Returns edge ids. Example: {"connections": [{"from": "4", "to": "7", "preset": "dashed", "label": "GSM-R", "fromPort": "right", "toPort": "left"}]}',
     input_schema: obj({ connections: { type: 'array', minItems: 1, maxItems: MAX_EDGES, items: CONNECTION } }, ['connections']),
     mutating: true,
   },
@@ -529,9 +529,9 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'check_layout',
     title: 'Check layout (visual)',
     description:
-      'Visual quality check of the SHOWN page (what check_drawing cannot see): symbol-overlap (shapes on top of each other), label-overlap (a label covering another label or a symbol), label-on-track (a label across a track line), off-page (negative coordinates), not-on-track (a signal / balise / axle counter far from its track), non-standard-size (railway symbol not in its standard box), edge-through-symbol (a connector crossing a shape that is not its end), too-close (two symbols of a kind on a track that read as one). Label boxes are estimated from the text and the label position. Run it with check_drawing after every larger change and fix what it reports (move / respace objects: km in the Railway Script, x/y or place for shapes; arrange_cells), then export_drawing png to look. Read-only. Example: {"skip": ["non-standard-size"]}',
+      'Visual quality check of the SHOWN page (what check_drawing cannot see): symbol-overlap (shapes on top of each other), label-overlap (a label covering another label or a symbol), label-on-track (a label across a track line), off-page (negative coordinates), not-on-track (a signal / balise / axle counter far from its track), non-standard-size (railway symbol not in its standard box), edge-through-symbol (a connector crossing a shape that is not its end), too-close (two symbols of a kind on a track that read as one), label-crossed (a connector or drawn line, not a track, running through a label). Label boxes are estimated from the text and the label position. Run it with check_drawing after every larger change and fix what it reports (move / respace objects: km in the Railway Script, x/y or place for shapes; arrange_cells), then export_drawing png to look. Read-only. Example: {"skip": ["non-standard-size"]}',
     input_schema: obj({
-      skip: { type: 'array', maxItems: 8, items: { type: 'string', enum: [...LAYOUT_RULE_IDS] }, description: 'Rules not to check.' },
+      skip: { type: 'array', maxItems: 9, items: { type: 'string', enum: [...LAYOUT_RULE_IDS] }, description: 'Rules not to check.' },
       minSpacing: { type: 'number', minimum: 0, maximum: 200, description: 'too-close: minimum distance in drawing units (default 6).' },
       maxIssues: { type: 'integer', minimum: 1, maximum: 300, description: 'Most issues returned (default 80).' },
     }),

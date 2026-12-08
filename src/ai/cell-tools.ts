@@ -12,11 +12,12 @@ import { Point } from '@maxgraph/core';
 import type { Cell, CellStyle, Graph } from '@maxgraph/core';
 import type { PaletteEntry } from '../drawio-shapes/palettes';
 import { parseDrawioStyle, parseStyleString } from '../format/drawio-xml';
-import { absoluteBounds } from '../railway/geometry';
-import type { Box } from '../railway/geometry';
+import { absoluteBounds, edgePolyline } from '../railway/geometry';
+import type { Box, Pt } from '../railway/geometry';
 import { getCellKind } from '../railway/object-data';
 import { normalizeSymbolSizes } from '../railway/normalize-sizes';
 import { ROUTES_LAYER_ID } from '../railway/route-store';
+import { displayedLabel, edgeLabelBox, styleOf, vertexLabelBox } from '../railway/layout-lint';
 import { collectObjects } from '../railway/validation';
 import type { RailObject } from '../railway/validation';
 import { prepareLibraryCells, resolveLibraryShape } from './library-tools';
@@ -27,6 +28,86 @@ import type { Executor, Input } from './tool-kit';
 export const DEFAULT_GAP = 40;
 
 const r1 = (n: number): number => Math.round(n * 10) / 10;
+
+/** Style key marking a radio link (preset radio): applyMoves (step-actions.ts) re-routes it to the moved train. */
+export const RADIO_STYLE_KEY = 'rdRadio';
+
+/**
+ * Waypoints of a radio link from `source` (the RBC) to `target` (the train): down from the RBC,
+ * across above the layout at the height where the fewest shapes are in the way (km posts, boards,
+ * labels standing above the track), then down onto the train; a straight line to a train far along
+ * the line would run along the track through its symbols.
+ */
+export function radioWaypoints(source: Cell, target: Cell): Pt[] | null {
+  const s = absoluteBounds(source);
+  const t = absoluteBounds(target);
+  if (!s || !t) return null;
+  const sx = r1(s.x + s.width / 2);
+  const tx = r1(t.x + t.width / 2);
+  const yMin = s.y + s.height + 6;
+  const yMax = t.y - 6;
+  // obstacles: the other vertices of the page (and their text), not the link's own ends
+  const root = (() => {
+    let c: Cell | null = source;
+    while (c?.getParent()?.getParent()) c = c.getParent();
+    return c?.getParent() ?? null;
+  })();
+  const boxes: Box[] = [];
+  const ends = new Set<Cell>([source, target]);
+  const walk = (cell: Cell): void => {
+    for (const c of cell.getChildren?.() ?? []) {
+      if (ends.has(c)) continue;
+      if (c.isVertex()) {
+        const b = absoluteBounds(c);
+        if (b && b.width > 0 && b.height > 0) {
+          boxes.push({ x: b.x, y: b.y, width: b.width, height: b.height } as Box);
+          const text = displayedLabel(c);
+          if (text) {
+            const l = vertexLabelBox({ x: b.x, y: b.y, w: b.width, h: b.height }, styleOf(c), text);
+            boxes.push({ x: l.x, y: l.y, width: l.w, height: l.h } as Box);
+          }
+        }
+        if (!getCellKind(c)) walk(c);
+      } else if (c.isEdge()) {
+        // edge text (track section IDs above the track)
+        const text = displayedLabel(c);
+        const pts = text ? edgePolyline(c) : null;
+        if (text && pts) {
+          const g = c.getGeometry();
+          const l = edgeLabelBox(pts, styleOf(c), text, { x: g?.relative ? Number(g.x) || 0 : 0, offset: { x: Number(g?.offset?.x) || 0, y: Number(g?.offset?.y) || 0 } });
+          boxes.push({ x: l.x, y: l.y, width: l.w, height: l.h } as Box);
+        }
+      }
+    }
+  };
+  if (root) for (const layer of root.getChildren?.() ?? []) if (layer.getId() !== ROUTES_LAYER_ID) walk(layer);
+  const hits = (y: number): number => {
+    const x0 = Math.min(sx, tx);
+    const x1 = Math.max(sx, tx);
+    let n = 0;
+    for (const b of boxes) {
+      const horizontal = b.y < y && b.y + b.height > y && b.x < x1 && b.x + b.width > x0;
+      const down = b.x < tx && b.x + b.width > tx && b.y + b.height > y && b.y < yMax;
+      const up = b.x < sx && b.x + b.width > sx && b.y < y && b.y + b.height > yMin;
+      if (horizontal || down || up) n++;
+    }
+    return n;
+  };
+  let best = yMin;
+  let bestHits = Infinity;
+  for (let y = yMin; y <= Math.max(yMin, yMax); y += 3) {
+    const h = hits(y);
+    if (h < bestHits) {
+      bestHits = h;
+      best = y;
+    }
+  }
+  const y = r1(Math.min(best, Math.max(yMin, yMax)));
+  return [
+    { x: sx, y },
+    { x: tx, y },
+  ];
+}
 
 /** Connector presets of connect_cells / add_shapes edges (draw.io styles). */
 export const CONNECTOR_PRESETS: Readonly<Record<string, string>> = {
@@ -40,6 +121,8 @@ export const CONNECTOR_PRESETS: Readonly<Record<string, string>> = {
   bidirectional: 'edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;startArrow=classic;endArrow=classic;',
   // a drawn track line (Track layout library look); railway topology belongs in the Railway Script
   track: 'endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=6;',
+  // RBC -> train radio link: waypoints (radioWaypoints) keep it above the layout, then straight down
+  radio: `endArrow=none;html=1;rounded=0;dashed=1;${RADIO_STYLE_KEY}=1;`,
   'uml-message': 'html=1;verticalAlign=bottom;endArrow=block;endFill=1;',
   'uml-return': 'html=1;verticalAlign=bottom;endArrow=open;dashed=1;endSize=8;',
   'uml-async': 'html=1;verticalAlign=bottom;endArrow=open;endSize=8;',
@@ -196,10 +279,13 @@ function insertConnector(graph: Graph, refs: CellRefs, e: EdgeSpec): Cell {
   const base = custom && !preset ? custom : mergeStyle(preset || CONNECTOR_PRESETS.connector, custom);
   const style = mergeStyle(mergeStyle(base, portStyle(e.fromPort, 'exit')), portStyle(e.toPort, 'entry'));
   const edge = graph.insertEdge(graph.getDefaultParent(), null, typeof e.label === 'string' ? e.label : '', source, target, parseDrawioStyle(style));
-  if (Array.isArray(e.waypoints) && e.waypoints.length > 0) {
+  // a radio link starts at the RBC (the end that is not a train)
+  const radio = e.preset === 'radio' && !Array.isArray(e.waypoints) ? (getCellKind(source) === 'train' ? radioWaypoints(target, source)?.reverse() : radioWaypoints(source, target)) : null;
+  const waypoints = radio ?? e.waypoints;
+  if (Array.isArray(waypoints) && waypoints.length > 0) {
     const geo = edge.getGeometry()?.clone();
     if (geo) {
-      geo.points = (e.waypoints as Array<{ x: number; y: number }>).map((p) => new Point(Number(p.x), Number(p.y)));
+      geo.points = (waypoints as Array<{ x: number; y: number }>).map((p) => new Point(Number(p.x), Number(p.y)));
       graph.getDataModel().setGeometry(edge, geo);
     }
   }

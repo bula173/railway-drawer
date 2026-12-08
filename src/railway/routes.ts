@@ -125,7 +125,9 @@ export function findRoutePaths(topo: Topology, entry: RailObject, exit: RailObje
     if (found.length >= maxPaths * 4 || ++iterations > MAX_ITERATIONS) return;
     const p = topo.pieces[piece];
     if (piece === end.piece) {
-      const ahead = forward ? end.along >= enter : end.along <= enter;
+      // with a tolerance: an exit signal at a piece end (a section boundary) is located a rounding
+      // error beyond the piece length
+      const ahead = forward ? end.along >= enter - EPS : end.along <= enter + EPS;
       if (ahead && !(steps.length === 0 && Math.abs(end.along - enter) < EPS) && readsFor(topo, exit, end, forward)) {
         if (!blockedBySignal(piece, forward, enter, end.along)) {
           found.push([...steps, { piece, forward, from: enter, to: end.along }]);

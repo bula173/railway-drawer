@@ -4,7 +4,10 @@
  *        states / route actions of a scenario step (add_scenario_step, build_scenario). Resolving is
  *        separate from applying, so a step with an unknown id changes nothing.
  */
+import { Point } from '@maxgraph/core';
 import type { Cell, Graph } from '@maxgraph/core';
+import { styleOf } from '../railway/layout-lint';
+import { RADIO_STYLE_KEY, radioWaypoints } from './cell-tools';
 import { applyObjectStates, cellSchemeId, readStates, resetAllStates, resetObjectStates, runRouteCommand } from '../railway/state-apply';
 import type { StateItem } from '../railway/state-apply';
 import { schemeDimensions, stateOption } from '../railway/states';
@@ -110,7 +113,7 @@ function resolveMove(objects: RailObject[], o: RailObject, at: unknown): TrainMo
   return { cell: o.cell, km, x };
 }
 
-/** Moves trains (centre x on the km, rdKm updated), inside the caller's update. */
+/** Moves trains (front at the km, rdKm updated), inside the caller's update. */
 export function applyMoves(graph: Graph, moves: TrainMove[]): number {
   const model = graph.getDataModel();
   let n = 0;
@@ -118,10 +121,23 @@ export function applyMoves(graph: Graph, moves: TrainMove[]): number {
     const geo = m.cell.getGeometry();
     if (!geo) continue;
     const g = geo.clone();
-    g.x = Math.round((m.x - geo.width / 2) * 100) / 100;
+    // the front of the train at the km (as the Railway Script and the train run draw it): the body behind
+    const reverse = readAttr(m.cell, 'rdDirection') === 'reverse';
+    g.x = Math.round((reverse ? m.x : m.x - geo.width) * 100) / 100;
     if (g.x !== geo.x) {
       model.setGeometry(m.cell, g);
       n++;
+      // radio links (preset radio) come down onto the train where it now is
+      for (const edge of m.cell.getEdges?.() ?? []) {
+        if (styleOf(edge)[RADIO_STYLE_KEY] !== '1') continue;
+        const eg = edge.getGeometry();
+        const rbc = edge.getTerminal(true) === m.cell ? edge.getTerminal(false) : edge.getTerminal(true);
+        const way = rbc ? radioWaypoints(rbc, m.cell) : null;
+        if (!eg || !way) continue;
+        const ng = eg.clone();
+        ng.points = (edge.getTerminal(true) === m.cell ? way.reverse() : way).map((p) => new Point(p.x, p.y));
+        model.setGeometry(edge, ng);
+      }
     }
     const value = m.cell.getValue() as unknown;
     if (value instanceof Element && value.getAttribute('rdKm') !== String(m.km)) {
