@@ -153,6 +153,12 @@ const LINE_BODY = `
 - Signals every 1 to 2 km (block), axle counters at signals, section ids along the km.
 - Short sections (under about 150 m at scale 0.5) give overlapping labels: lengthen the loop or
   use a smaller scale.
+- Two RBCs (RBC-RBC handover): list both in rbcs without x / y; the script parks each over its
+  share of the line (RBC1 left, RBC2 right). Put the interlocking box leftOf RBC1 (add_shapes
+  place: a box asked rightOf RBC1 would sit on the NRBC link and is moved, the result says so),
+  connect RBC1-RBC2 with preset bidirectional (label NRBC) and give EACH RBC its own radio link
+  to the train (preset radio: a second link takes another lane / drop point). check_layout reports
+  a link through a label (label-crossed) or a symbol (edge-through-symbol).
 `;
 
 const REVIEW_BODY = `

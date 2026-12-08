@@ -81,31 +81,53 @@ export function radioWaypoints(source: Cell, target: Cell): Pt[] | null {
     }
   };
   if (root) for (const layer of root.getChildren?.() ?? []) if (layer.getId() !== ROUTES_LAYER_ID) walk(layer);
-  const hits = (y: number): number => {
-    const x0 = Math.min(sx, tx);
-    const x1 = Math.max(sx, tx);
+  // other radio links to the same train (a second RBC: RBC-RBC handover): their lane and drop are taken
+  const taken = { lanes: [] as number[], drops: [] as number[] };
+  for (const edge of target.getEdges?.() ?? []) {
+    if (styleOf(edge)[RADIO_STYLE_KEY] !== '1') continue;
+    const other = edge.getTerminal(true) === target ? edge.getTerminal(false) : edge.getTerminal(true);
+    if (!other || other === source) continue;
+    const pts = edge.getGeometry()?.points ?? [];
+    if (pts.length < 2) continue;
+    const fromTrain = edge.getTerminal(true) === target;
+    const drop = fromTrain ? pts[0] : pts[pts.length - 1];
+    taken.lanes.push(Number(drop.y));
+    taken.drops.push(Number(drop.x));
+  }
+  const hits = (y: number, dx: number): number => {
+    const x0 = Math.min(sx, dx);
+    const x1 = Math.max(sx, dx);
     let n = 0;
     for (const b of boxes) {
       const horizontal = b.y < y && b.y + b.height > y && b.x < x1 && b.x + b.width > x0;
-      const down = b.x < tx && b.x + b.width > tx && b.y + b.height > y && b.y < yMax;
+      const down = b.x < dx && b.x + b.width > dx && b.y + b.height > y && b.y < yMax;
       const up = b.x < sx && b.x + b.width > sx && b.y < y && b.y + b.height > yMin;
       if (horizontal || down || up) n++;
     }
+    // a lane or a drop of another RBC's link: the two links would read as one line
+    if (taken.lanes.some((l) => Math.abs(l - y) < 8)) n += 2;
+    if (taken.drops.some((d) => Math.abs(d - dx) < 8)) n += 2;
     return n;
   };
-  let best = yMin;
+  // the drop onto the train: its centre, else another point of its body clear of the IDs above it
+  const half = Math.max(0, t.width / 2 - 4);
+  const drops = [0, ...Array.from({ length: Math.floor(half / 3) }, (_, i) => [(i + 1) * 3, -(i + 1) * 3]).flat()].map((d) => r1(tx + d));
+  let best = { y: yMin, x: tx };
   let bestHits = Infinity;
-  for (let y = yMin; y <= Math.max(yMin, yMax); y += 3) {
-    const h = hits(y);
-    if (h < bestHits) {
-      bestHits = h;
-      best = y;
+  for (const dx of drops) {
+    for (let y = yMin; y <= Math.max(yMin, yMax); y += 3) {
+      const h = hits(y, dx);
+      if (h < bestHits) {
+        bestHits = h;
+        best = { y, x: dx };
+      }
     }
+    if (bestHits === 0) break;
   }
-  const y = r1(Math.min(best, Math.max(yMin, yMax)));
+  const y = r1(Math.min(best.y, Math.max(yMin, yMax)));
   return [
     { x: sx, y },
-    { x: tx, y },
+    { x: best.x, y },
   ];
 }
 
@@ -246,6 +268,46 @@ function placeRelative(ref: Box, place: Placement, w: number, h: number): { x: n
   return { x: ref.x + ref.width / 2 - w / 2, y: ref.y + ref.height + gap };
 }
 
+const PLACE_SIDES = ['rightOf', 'leftOf', 'below', 'above'] as const;
+const OPPOSITE: Record<(typeof PLACE_SIDES)[number], (typeof PLACE_SIDES)[number]> = { rightOf: 'leftOf', leftOf: 'rightOf', above: 'below', below: 'above' };
+
+/**
+ * A relative place whose box AND the straight corridor from the reference to it are free of other
+ * shapes (a connector ref -> new shape would otherwise run through them, e.g. an interlocking placed
+ * right of RBC1 behind RBC2): the asked side, else the opposite one, below, above (off-page sides
+ * skipped); when every side is taken, the asked one with a note.
+ */
+function freePlacement(graph: Graph, ref: Cell, own: Cell[], refBox: Box, place: Placement, w: number, h: number): { at: { x: number; y: number }; note?: string } {
+  const asked = PLACE_SIDES.find((k) => place[k]) ?? 'below';
+  const mine = new Set<Cell>([ref, ...own]);
+  const others: Box[] = [];
+  const rbcs: Box[] = [];
+  for (const c of graph.getDefaultParent().getChildren?.() ?? []) {
+    if (!c.isVertex() || mine.has(c)) continue;
+    const b = absoluteBounds(c);
+    if (b && b.width > 0 && b.height > 0) others.push({ x: b.x, y: b.y, width: b.width, height: b.height } as Box);
+    if (b && getCellKind(c) === 'rbc') rbcs.push({ x: b.x, y: b.y, width: b.width, height: b.height } as Box);
+  }
+  const hit = (r: { x: number; y: number; w: number; h: number }): Box | undefined => others.find((o) => o.x < r.x + r.w && o.x + o.width > r.x && o.y < r.y + r.h && o.y + o.height > r.y);
+  const tryAt = (side: (typeof PLACE_SIDES)[number]): { x: number; y: number } | null => {
+    const at = placeRelative(refBox, { [side]: 'ref', gap: place.gap }, w, h);
+    if (at.x < 0 || at.y < 0) return null;
+    const corridor = side === 'rightOf' || side === 'leftOf' ? { x: side === 'rightOf' ? refBox.x + refBox.width : at.x, y: at.y, w: side === 'rightOf' ? at.x + w - refBox.x - refBox.width : refBox.x - at.x, h } : { x: at.x, y: side === 'below' ? refBox.y + refBox.height : at.y, w, h: side === 'below' ? at.y + h - refBox.y - refBox.height : refBox.y - at.y };
+    if (hit(corridor)) return null;
+    // another RBC further along the same row (two RBCs: the NRBC link runs between them): a shape
+    // put in between would sit on that link
+    const row = (o: Box): boolean => o.y < at.y + h && o.y + o.height > at.y;
+    if (side === 'rightOf' && rbcs.some((o) => row(o) && o.x >= at.x + w)) return null;
+    if (side === 'leftOf' && rbcs.some((o) => row(o) && o.x + o.width <= at.x)) return null;
+    return at;
+  };
+  for (const side of [asked, OPPOSITE[asked], ...PLACE_SIDES.filter((k) => k !== asked && k !== OPPOSITE[asked] && (k === 'below' || k === 'above'))]) {
+    const at = tryAt(side);
+    if (at) return side === asked ? { at } : { at, note: `placed ${side} the reference: ${asked} it, the shape or its connector would cover another shape` };
+  }
+  return { at: placeRelative(refBox, place, w, h), note: `${asked}: another shape lies in the way on every side` };
+}
+
 interface EdgeSpec {
   from: unknown;
   to: unknown;
@@ -322,6 +384,7 @@ export const makeAddShapes = (palette: PaletteCells): Executor => async (target,
   const parent = graph.getDefaultParent();
   const content = contentBounds(graph);
   let previous: Box | null = null;
+  const notes = new Map<Cell, string>();
   model.beginUpdate();
   try {
     for (const { s, entry, library } of resolved) {
@@ -356,7 +419,9 @@ export const makeAddShapes = (palette: PaletteCells): Executor => async (target,
       else if (place && (place.rightOf || place.leftOf || place.above || place.below)) {
         const refCell = refs.require(place.rightOf ?? place.leftOf ?? place.above ?? place.below, 'place');
         const refBox = boundsOf(graph, [refCell]) ?? fail(`place: cell ${String(place.rightOf ?? place.leftOf ?? place.above ?? place.below)} has no geometry`);
-        at = placeRelative(refBox, place, box.width, box.height);
+        const free = freePlacement(graph, refCell, inserted, refBox, place, box.width, box.height);
+        at = free.at;
+        if (free.note) notes.set(top, free.note);
       } else if (previous) at = placeRelative(previous, { rightOf: 'previous' }, box.width, box.height);
       else at = content ? { x: content.x, y: content.y + content.height + DEFAULT_GAP } : { x: 40, y: 80 };
       if (typeof s.x === 'number' && typeof s.y !== 'number') at.x = s.x;
@@ -376,6 +441,7 @@ export const makeAddShapes = (palette: PaletteCells): Executor => async (target,
         y: r1(at.y),
         w: r1(box.width),
         h: r1(box.height),
+        ...(top && notes.has(top) ? { note: notes.get(top) } : {}),
       });
     }
     for (const e of edges) edgeIds.push(insertConnector(graph, refs, e).getId() ?? '');

@@ -14,7 +14,7 @@ import type { Geometry } from '@maxgraph/core';
 import type { KindId } from './catalogue';
 import { absoluteBounds, edgePolyline } from './geometry';
 import type { Pt } from './geometry';
-import { contains, displayedLabel, edgeLabelBox, lineHitsRect, lineOnLine, overlapArea, shrink, styleOf, vertexLabelBox } from './layout-lint';
+import { contains, displayedLabel, edgeLabelBox, labelCoversShape, lineHitsRect, lineOnLine, overlapArea, shrink, styleOf, vertexLabelBox } from './layout-lint';
 import type { Rect } from './layout-lint';
 import { getCellKind } from './object-data';
 
@@ -33,9 +33,13 @@ const place = (labelPosition: string, verticalLabelPosition: string, align: stri
   verticalAlign,
   spacingTop: verticalAlign === 'top' ? String(lift) : '0',
   spacingBottom: verticalAlign === 'bottom' ? String(lift) : '0',
+  spacingLeft: '0',
+  spacingRight: '0',
 });
 /** Lift of a raised label: clear of a balise group frame around the track (half height 12). */
 const LIFT = 8;
+/** Side spacing of a label pushed past a wider symbol on the same km (marker board half width 15 - axle counter half width 6 + 3). */
+const FAR = 12;
 const VERTEX_PLACES: Record<string, Record<string, string>> = {
   rightTop: place('right', 'top', 'left', 'bottom'),
   leftTop: place('left', 'top', 'right', 'bottom'),
@@ -51,6 +55,12 @@ const VERTEX_PLACES: Record<string, Record<string, string>> = {
   bottomLow: place('center', 'bottom', 'center', 'top', LIFT),
   right: place('right', 'middle', 'left', 'middle'),
   left: place('left', 'middle', 'right', 'middle'),
+  // beside a wider symbol standing on the same km (an axle counter under a marker board of the other
+  // direction): out past the symbol's side
+  rightTopFar: { ...place('right', 'top', 'left', 'bottom'), spacingLeft: String(FAR) },
+  leftTopFar: { ...place('left', 'top', 'right', 'bottom'), spacingRight: String(FAR) },
+  rightBottomFar: { ...place('right', 'bottom', 'left', 'top'), spacingLeft: String(FAR) },
+  leftBottomFar: { ...place('left', 'bottom', 'right', 'top'), spacingRight: String(FAR) },
 };
 
 function vertexCandidates(kind: KindId, current: Record<string, string>): Candidate[] {
@@ -63,7 +73,7 @@ function vertexCandidates(kind: KindId, current: Record<string, string>): Candid
       ? ['bottom', 'top', 'rightBottom', 'leftBottom', 'rightTop', 'leftTop', 'bottomLow', 'topHigh']
       : kind === 'levelCrossing'
         ? ['rightTop', 'leftTop', 'rightBottom', 'leftBottom', 'rightTopHigh', 'leftTopHigh']
-        : ['rightTop', 'leftTop', 'rightBottom', 'leftBottom', 'top', 'bottom', 'rightTopHigh', 'leftTopHigh', 'rightBottomLow', 'leftBottomLow', 'topHigh', 'bottomLow'];
+        : ['rightTop', 'leftTop', 'rightBottom', 'leftBottom', 'top', 'bottom', 'rightTopHigh', 'leftTopHigh', 'rightBottomLow', 'leftBottomLow', 'topHigh', 'bottomLow', 'rightTopFar', 'leftTopFar', 'rightBottomFar', 'leftBottomFar'];
   // the generated place first (it is the convention), then the others
   const out: Candidate[] = [{ style: {} }];
   for (const name of order) {
@@ -226,8 +236,10 @@ export function placeLabels(model: GraphDataModel): number {
       let s = 0;
       const lb = shrink(box, 0.5);
       for (const o of nearShapes) {
-        if (contains(o.box, box)) continue;
-        s += overlapArea(lb, shrink(o.box, 0.5));
+        const k = getCellKind(o.cell);
+        if (!k && contains(o.box, box)) continue;
+        // a railway symbol never hosts another object's label (inside it or touching it counts)
+        s += k ? overlapArea(lb, shrink(o.box, 0.5)) + (labelCoversShape(box, o.box, k) ? 50 : 0) : overlapArea(lb, shrink(o.box, 0.5));
       }
       for (const o of nearLabels) s += overlapArea(lb, shrink(o.box, 0.5));
       for (const l of nearLines) if (lineHitsRect(l.pts, shrink(box, 1))) s += 300;

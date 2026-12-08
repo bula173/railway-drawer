@@ -18,7 +18,9 @@
  * - `too-close`: two railway symbols on the same track closer than `minSpacing` drawing units
  *   (they read as one);
  * - `label-crossed`: a connector or a drawn line (not a track / points / section line, not a dotted
- *   leader "dashPattern=1 3") runs through a label that is not its own or its end shapes'.
+ *   leader "dashPattern=1 3") runs through a label that is not its own or its end shapes';
+ * - `ma-label`: the ETCS on-board overlay (show_etcs_state, layer `rd-etcs-overlay`) writes its
+ *   "MA → EoA …" text beyond the SvL marker (the text belongs between the train front and the SvL).
  *
  * A train is drawn ON its track line: it may cover the balises, axle counters, joints, level
  * crossings and section / points labels under it (the occupied section shows the state).
@@ -34,9 +36,9 @@ import { getCellKind, isElementValue, readAttr } from './object-data';
 import { ROUTES_LAYER_ID } from './route-store';
 import { normalisedSize, symbolClassOf } from './symbol-sizes';
 
-export type LayoutRule = 'symbol-overlap' | 'label-overlap' | 'label-on-track' | 'off-page' | 'not-on-track' | 'non-standard-size' | 'edge-through-symbol' | 'too-close' | 'label-crossed';
+export type LayoutRule = 'symbol-overlap' | 'label-overlap' | 'label-on-track' | 'off-page' | 'not-on-track' | 'non-standard-size' | 'edge-through-symbol' | 'too-close' | 'label-crossed' | 'ma-label';
 
-export const LAYOUT_RULES: readonly LayoutRule[] = ['symbol-overlap', 'label-overlap', 'label-on-track', 'off-page', 'not-on-track', 'non-standard-size', 'edge-through-symbol', 'too-close', 'label-crossed'];
+export const LAYOUT_RULES: readonly LayoutRule[] = ['symbol-overlap', 'label-overlap', 'label-on-track', 'off-page', 'not-on-track', 'non-standard-size', 'edge-through-symbol', 'too-close', 'label-crossed', 'ma-label'];
 
 export interface LayoutIssue {
   rule: LayoutRule;
@@ -213,6 +215,21 @@ function edgePlace(cell: Cell): EdgeLabelPlace {
   return { x: g?.relative ? Number(g.x) || 0 : 0, offset: { x: Number(g?.offset?.x) || 0, y: Number(g?.offset?.y) || 0 } };
 }
 
+/**
+ * How much a label covers a shape (0 = not at all). A label written inside a bigger plain shape is
+ * on purpose (text in a box, a note on a container); a railway symbol never hosts another object's
+ * label, so a label inside a marker board or a balise group frame counts, and so does a label that
+ * just touches one (the estimated boxes err by a pixel or two, the symbol strokes do not).
+ */
+export function labelCoversShape(label: Rect, shape: Rect, shapeKind: KindId | null): number {
+  if (!shapeKind) return contains(shape, label) ? 0 : overlapArea(shrink(label, 0.5), shrink(shape, 0.5)) > 4 ? 1 : 0;
+  return overlapArea(grow(label, 1.5), shape) > 0 ? 1 : 0;
+}
+
+function grow(r: Rect, by: number): Rect {
+  return { x: r.x - by, y: r.y - by, w: r.w + 2 * by, h: r.h + 2 * by };
+}
+
 export function overlapArea(a: Rect, b: Rect): number {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
@@ -358,9 +375,7 @@ export function lintLayout(model: GraphDataModel, opts: LayoutLintOptions = {}):
     }
     for (const u of shapes) {
       if (related(a.owner, u.cell) || trainOver(a.owner, u.cell)) continue;
-      // a label written inside a bigger shape on purpose (text in a box, a note on a container)
-      if (contains(u.box, a.box)) continue;
-      if (overlapArea(ab, shrink(u.box, 0.5)) > 4) add('label-overlap', `label "${clip(a.text)}" (${a.name}) covers ${desc(u)}`, [a.owner, u.cell], centre(a.box));
+      if (labelCoversShape(a.box, u.box, u.kind) > 0) add('label-overlap', `label "${clip(a.text)}" (${a.name}) covers ${desc(u)}`, [a.owner, u.cell], centre(a.box));
     }
   }
 
@@ -452,8 +467,10 @@ export function lintLayout(model: GraphDataModel, opts: LayoutLintOptions = {}):
     if (l.track || getCellKind(l.cell) || styleOf(l.cell).dashPattern === '1 3') continue;
     const ends = [l.cell.getTerminal(true), l.cell.getTerminal(false)].filter((c): c is Cell => !!c);
     const toTrain = ends.find((e) => getCellKind(e) === 'train');
-    // a link coming down onto a train on its track crosses the IDs written just above the track there
-    const nearTrain = toTrain ? trimEnd(l.pts, toTrain, 40) : null;
+    // a link coming down onto a train ends on the train's top edge: only that last bit (inside the
+    // train's own picture) may touch the IDs written just above the track; a drop through a section /
+    // axle counter ID next to the train is a crossing (radioWaypoints picks a free drop point)
+    const nearTrain = toTrain ? trimEnd(l.pts, toTrain, 4) : null;
     for (const lab of labels) {
       if (lab.owner === l.cell || related(lab.owner, l.cell) || ends.some((e) => related(e, lab.owner)) || getCellKind(lab.owner) === 'train') continue;
       // one composed diagram (a UML group: lifelines cross the message texts by design)
@@ -465,8 +482,40 @@ export function lintLayout(model: GraphDataModel, opts: LayoutLintOptions = {}):
     }
   }
 
+  // ma-label (ETCS overlay)
+  for (const issue of maLabelIssues(root)) add('ma-label', issue.message, issue.cells, issue.at);
+
   const max = opts.maxIssues ?? 200;
   return { issues: issues.slice(0, max), counts, total: issues.length, checked: { shapes: shapes.length, labels: labels.length, lines: lines.length } };
+}
+
+/** Layer of the ETCS on-board overlay (src/ai/etcs-overlay-tool.ts ETCS_OVERLAY_LAYER_ID). */
+export const ETCS_OVERLAY_LAYER = 'rd-etcs-overlay';
+
+/**
+ * The overlay's MA text must stay between the train front and the SvL marker: the MA arrow (the
+ * edge with a block end arrow) gives the travel direction, the "SvL" text (else the "EoA" text) the
+ * limit. Overlays drawn before an SvL existed (no MA) have nothing to check.
+ */
+function maLabelIssues(root: Cell): Array<{ message: string; cells: Cell[]; at: Pt }> {
+  const layer = root.getChildren().find((l) => String(l.getId()) === ETCS_OVERLAY_LAYER);
+  if (!layer) return [];
+  const kids = layer.getChildren();
+  const texts = kids.filter((c) => c.isVertex()).map((c) => ({ cell: c, text: displayedLabel(c), b: absoluteBounds(c) }));
+  const ma = texts.find((t) => /^MA\s*(→|->)/.test(t.text));
+  const arrow = kids.find((c) => c.isEdge() && styleOf(c).endArrow === 'block');
+  const pts = arrow ? edgePolyline(arrow) : null;
+  if (!ma?.b || !pts || pts.length < 2) return [];
+  const dir = Math.sign(pts[pts.length - 1].x - pts[0].x) || 1;
+  const svl = texts.find((t) => t.text === 'SvL');
+  const eoa = texts.find((t) => t.text === 'EoA');
+  // SvL text: 3 units right of its marker; EoA text: right-aligned, ending 2 units before its marker
+  const limit = svl?.b ? svl.b.x - 3 : eoa?.b ? eoa.b.x + eoa.b.width + 2 : null;
+  if (limit === null) return [];
+  const box = textBoxInside({ x: ma.b.x, y: ma.b.y, w: ma.b.width, h: ma.b.height }, styleOf(ma.cell), ma.text);
+  const beyond = dir > 0 ? box.x + box.w - limit : limit - box.x;
+  if (beyond <= 2) return [];
+  return [{ message: `ETCS overlay: the text "${clip(ma.text)}" reaches ${Math.round(beyond)} units beyond the ${svl ? 'SvL' : 'EoA'} marker (write it between the train front and the SvL)`, cells: [ma.cell], at: { x: box.x + box.w / 2, y: box.y + box.h / 2 } }];
 }
 
 /** The polyline without its last `by` units at the end attached to `end` (the other end kept). */

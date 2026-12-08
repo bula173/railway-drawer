@@ -81,7 +81,7 @@ export type AiToolName =
 export const AI_KIND_IDS = ['signal', 'balise', 'baliseGroup', 'track', 'trackSection', 'points', 'levelCrossing', 'bufferStop', 'rbc', 'leu', 'axleCounter', 'insulatedJoint', 'train', 'route'] as const;
 
 /** check_layout rules (layout-lint.ts LAYOUT_RULES; a test keeps them equal). */
-export const LAYOUT_RULE_IDS = ['symbol-overlap', 'label-overlap', 'label-on-track', 'off-page', 'not-on-track', 'non-standard-size', 'edge-through-symbol', 'too-close', 'label-crossed'] as const;
+export const LAYOUT_RULE_IDS = ['symbol-overlap', 'label-overlap', 'label-on-track', 'off-page', 'not-on-track', 'non-standard-size', 'edge-through-symbol', 'too-close', 'label-crossed', 'ma-label'] as const;
 
 /** Largest Railway Script a tool accepts (characters). */
 export const MAX_SCRIPT_CHARS = 200_000;
@@ -529,9 +529,9 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'check_layout',
     title: 'Check layout (visual)',
     description:
-      'Visual quality check of the SHOWN page (what check_drawing cannot see): symbol-overlap (shapes on top of each other), label-overlap (a label covering another label or a symbol), label-on-track (a label across a track line), off-page (negative coordinates), not-on-track (a signal / balise / axle counter far from its track), non-standard-size (railway symbol not in its standard box), edge-through-symbol (a connector crossing a shape that is not its end), too-close (two symbols of a kind on a track that read as one), label-crossed (a connector or drawn line, not a track, running through a label). Label boxes are estimated from the text and the label position. Run it with check_drawing after every larger change and fix what it reports (move / respace objects: km in the Railway Script, x/y or place for shapes; arrange_cells), then export_drawing png to look. Read-only. Example: {"skip": ["non-standard-size"]}',
+      'Visual quality check of the SHOWN page (what check_drawing cannot see): symbol-overlap (shapes on top of each other), label-overlap (a label covering another label or a symbol; a label inside or touching a railway symbol counts: a marker board on an axle counter ID, a balise group frame on a section ID), label-on-track (a label across a track line), off-page (negative coordinates), not-on-track (a signal / balise / axle counter far from its track), non-standard-size (railway symbol not in its standard box), edge-through-symbol (a connector crossing a shape that is not its end), too-close (two symbols of a kind on a track that read as one), label-crossed (a connector or drawn line, not a track, running through a label; a radio link coming down onto a train through a section / axle counter ID counts), ma-label (the show_etcs_state "MA →" text written beyond the SvL marker). Label boxes are estimated from the text and the label position. Run it with check_drawing after every larger change and fix what it reports (move / respace objects: km in the Railway Script, x/y or place for shapes; arrange_cells), then export_drawing png to look. Read-only. Example: {"skip": ["non-standard-size"]}',
     input_schema: obj({
-      skip: { type: 'array', maxItems: 9, items: { type: 'string', enum: [...LAYOUT_RULE_IDS] }, description: 'Rules not to check.' },
+      skip: { type: 'array', maxItems: LAYOUT_RULE_IDS.length, items: { type: 'string', enum: [...LAYOUT_RULE_IDS] }, description: 'Rules not to check.' },
       minSpacing: { type: 'number', minimum: 0, maximum: 200, description: 'too-close: minimum distance in drawing units (default 6).' },
       maxIssues: { type: 'integer', minimum: 1, maximum: 300, description: 'Most issues returned (default 80).' },
     }),

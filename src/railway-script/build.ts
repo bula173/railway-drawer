@@ -213,7 +213,10 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
     rbcs.forEach((o, i) => {
       const sym = symbols.forItem(o);
       const size = sym ? { w: sym.w, h: sym.h } : (([w, h]) => ({ w, h }))(defaultSize(o.kind, o.values.signalType));
-      place(o, { x: (left + right) / 2 + (i - (rbcs.length - 1) / 2) * 120, y: Math.max(size.h / 2 + 4, top - 70 - RBC_BAND) }, sym, size);
+      // several RBCs (RBC-RBC handover): each over its share of the line, far enough apart that an
+      // interlocking or an NRBC link fits between them and their radio links stay apart
+      const spacing = Math.max(120, (right - left) / rbcs.length);
+      place(o, { x: (left + right) / 2 + (i - (rbcs.length - 1) / 2) * spacing, y: Math.max(size.h / 2 + 4, top - 70 - RBC_BAND) }, sym, size);
     });
   }
   const others = parking.filter((o) => o.kind !== 'rbc');
