@@ -77,7 +77,10 @@ framed by any page (`frame-ancestors *`, no `X-Frame-Options`) and sends `Access
 - `dist-embed/railway-drawer-embed-<version>.zip`: the same files at the zip root (deflate), for hosts that serve the
   editor from a zip (ReqManTool's `drawio.zip`).
 
-`dist-embed/` is not committed. The editor chunk budget is unchanged: the embed code is its own chunk, loaded only
+`embed.json` `build` is `git describe --dirty` (`<commit>-dirty` when packed from uncommitted changes). A host pins
+the released zip by its sha256 (ReqManTool `view/bundled-licences.json`) and a rebuild differs (`builtAt`), so the
+script refuses to replace an existing zip of the same version: bump `package.json` `version` for a new release
+(`--force`, i.e. `npm run build:embed -- --force`, only for a local throwaway build). `dist-embed/` is not committed. The editor chunk budget is unchanged: the embed code is its own chunk, loaded only
 with `?embed=1`.
 
 ## Tests

@@ -10,7 +10,8 @@
  * - railway-drawer-embed-<version>.zip: the same files at the zip's root (deflated), the way ReqManTool
  *   serves its editor from a zip (drawio.zip).
  *
- * Usage: node scripts/embed/package.ts   (after npm run build; Node >= 22.18 strips TypeScript types)
+ * Usage: node scripts/embed/package.ts [--force]   (after npm run build; Node >= 22.18 strips TypeScript types)
+ * An existing zip of the same version is kept (hosts pin its hash) unless --force; older versions' zips stay.
  */
 import { execFileSync, execSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -100,7 +101,8 @@ function thirdPartyLicences(): string {
 
 function buildId(): string {
   try {
-    return execSync('git rev-parse --short HEAD', { cwd: ROOT }).toString().trim();
+    // `-dirty`: packed from uncommitted changes, so the commit alone does not reproduce it
+    return execSync('git describe --always --dirty --abbrev=7 --exclude=*', { cwd: ROOT }).toString().trim();
   } catch {
     return 'dev';
   }
@@ -180,7 +182,14 @@ function main(): void {
     process.exit(1);
   }
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string; license?: string };
-  fs.rmSync(OUT, { recursive: true, force: true });
+  // A host pins the released zip by its hash (ReqManTool view/bundled-licences.json): a rebuilt zip of the same version
+  // differs (builtAt), so it is never replaced silently. Bump the version, or pass --force for a local throwaway build.
+  const zipPath = path.join(OUT, `${NAME}-${pkg.version}.zip`);
+  if (fs.existsSync(zipPath) && !process.argv.includes('--force')) {
+    console.error(`${path.relative(ROOT, zipPath)} exists (a host may pin its hash): bump the version or pass --force.`);
+    process.exit(1);
+  }
+  fs.rmSync(PACKAGE_DIR, { recursive: true, force: true });
   fs.mkdirSync(PACKAGE_DIR, { recursive: true });
 
   for (const name of files(DIST)) if (!DROPPED.test(name)) copy(path.join(DIST, name), path.join(PACKAGE_DIR, name));
@@ -217,7 +226,6 @@ function main(): void {
   };
   fs.writeFileSync(path.join(PACKAGE_DIR, 'embed.json'), JSON.stringify(manifest, null, 2) + '\n');
 
-  const zipPath = path.join(OUT, `${NAME}-${pkg.version}.zip`);
   const count = writeZip(zipPath, PACKAGE_DIR);
   const mb = (n: number): string => `${(n / 1024 / 1024).toFixed(1)} MB`;
   const size = files(PACKAGE_DIR).reduce((n, f) => n + fs.statSync(path.join(PACKAGE_DIR, f)).size, 0);
