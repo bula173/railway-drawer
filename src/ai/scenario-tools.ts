@@ -339,9 +339,36 @@ export const exportScenario: Executor = async (target, input) => {
   if (scenario.steps.length === 0) fail(`"${scenario.name}" has no steps to export`);
   if (!target.exportScenario) fail('scenario export is not available here');
   const format = String(input.format) as 'html' | 'pdf' | 'slides';
-  const fileName = await target.exportScenario!(scenario.id, format, {
+  const exported = await target.exportScenario!(scenario.id, format, {
     ...(input.orientation === 'portrait' || input.orientation === 'landscape' ? { orientation: input.orientation } : {}),
     ...(typeof input.showChanges === 'boolean' ? { showChanges: input.showChanges } : {}),
   });
-  return ok(`Exported scenario "${scenario.name}" as ${format.toUpperCase()} (downloaded ${fileName})`, { scenario: scenario.id, format, downloaded: fileName });
+  const fileName = typeof exported === 'string' ? exported : exported.fileName;
+  const result: Record<string, unknown> = { scenario: scenario.id, format, downloaded: fileName };
+  if (input.returnContent === true) {
+    if (typeof exported === 'string') result.content = { note: 'the document is not available here (only downloaded)' };
+    else result.content = await scenarioContent(exported.blob, format);
+  }
+  return ok(`Exported scenario "${scenario.name}" as ${format.toUpperCase()} (downloaded ${fileName})`, result);
 };
+
+/** Largest document export_scenario returns (characters of text / base64; the bridge frame limit is 2 MB). */
+export const MAX_SCENARIO_CONTENT_CHARS = 1_500_000;
+
+/** Base64 of bytes, in chunks (no spread of a huge array into String.fromCharCode). */
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+/** The exported document for an MCP client: html / slides as text, pdf as base64; too large: a note. */
+export async function scenarioContent(blob: Blob, format: 'html' | 'pdf' | 'slides'): Promise<Record<string, unknown>> {
+  const mimeType = format === 'pdf' ? 'application/pdf' : 'text/html';
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const data = format === 'pdf' ? bytesToBase64(bytes) : new TextDecoder().decode(bytes);
+  if (data.length > MAX_SCENARIO_CONTENT_CHARS) {
+    return { mimeType, bytes: bytes.length, omitted: `the document is too large to return (${data.length} characters > ${MAX_SCENARIO_CONTENT_CHARS}); export fewer steps or use html` };
+  }
+  return { mimeType, encoding: format === 'pdf' ? 'base64' : 'utf-8', bytes: bytes.length, data };
+}

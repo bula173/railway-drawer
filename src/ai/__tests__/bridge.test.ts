@@ -4,6 +4,8 @@ import {
   CLOSE_AUTH,
   CLOSE_EXPIRED,
   CLOSE_REPLACED,
+  LOCAL_MAX_CALLS_PER_MINUTE,
+  MAX_CALLS_PER_MINUTE,
   MAX_PAIRING_TTL_S,
   formatPairingToken,
   hashSecret,
@@ -118,8 +120,11 @@ describe('BridgeRelay', () => {
     limited.onBrowserMessage(s, hello(auth));
     const p1 = limited.call(auth, 'undo', {}).catch(() => 'x');
     const p2 = limited.call(auth, 'undo', {}).catch(() => 'x');
-    await expect(limited.call(auth, 'undo', {})).rejects.toMatchObject({ code: 'rate-limited' });
+    await expect(limited.call(auth, 'undo', {})).rejects.toMatchObject({ code: 'rate-limited', message: expect.stringContaining('limit 2 per minute') });
     await Promise.all([p1, p2]);
+    // the local bridge (loopback, pairing secret) allows a real drawing session's pace
+    expect(LOCAL_MAX_CALLS_PER_MINUTE).toBeGreaterThanOrEqual(300);
+    expect(LOCAL_MAX_CALLS_PER_MINUTE).toBeGreaterThan(MAX_CALLS_PER_MINUTE);
     relay.onBrowserMessage(browser, '{"t":"bogus"}');
     expect(browser.closed?.code).toBe(4400);
   });

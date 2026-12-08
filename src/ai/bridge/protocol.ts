@@ -27,8 +27,14 @@ export const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 export const MAX_MCP_BODY_BYTES = 512 * 1024;
 /** A relayed call waits this long for the browser (confirm mode included). */
 export const CALL_TIMEOUT_MS = 180_000;
-/** Tool calls per minute per pairing. */
+/** Tool calls per minute per pairing through the Worker (remote MCP; the Worker also limits per IP). */
 export const MAX_CALLS_PER_MINUTE = 60;
+/**
+ * Tool calls per minute per pairing through the local bridge (loopback only, guarded by the pairing
+ * secret; the browser runs calls one at a time anyway). A drawing session of a fresh MCP client
+ * easily makes 60+ calls a minute (read, apply, check, export per step), so 60 throttled it.
+ */
+export const LOCAL_MAX_CALLS_PER_MINUTE = 300;
 
 /** WebSocket close codes. */
 export const CLOSE_AUTH = 4401;

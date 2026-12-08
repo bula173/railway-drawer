@@ -60,7 +60,8 @@ export const MCP_INSTRUCTIONS = `Railway Drawer: a draw.io-compatible editor for
 - Order of preference: templates (list_templates, insert_template) → Railway Script (apply_railway_script: semantic layout in km; the app does the geometry with the standard symbols) → library shapes (search_shapes, add_shapes) only for what the script cannot express. Never compute pixel positions for railway objects.
 - Positions are km chainages; nominal direction = increasing km = left to right.
 - Guided workflows: list the prompts (draw-station, draw-line-section, etcs-l2-section, build-scenario, etcs-train-movement-scenario, subset026-procedure-scenario, scenario-from-description, interlocking-review, uml-message-flow, pkp-numbering) or call get_skill {name}. Reference texts are resources (railway-drawer://docs/railway-script, symbols, glossary, etcs-glossary, lessons) or get_skill {resource}.
-- Verify every drawing: check_drawing (data) + check_layout (overlaps, labels, off-page) + export_drawing {format: "png"} and look at the image.`;
+- Verify every drawing: check_drawing (data) + check_layout (overlaps, labels, off-page) + export_drawing {format: "png"} and look at the image.
+- Limits per pairing: 300 tool calls/min over the local bridge, 60/min over the remote endpoint; a "rate-limited" error means wait a minute and retry.`;
 
 /** Prompt arguments as a Standard Schema (string properties, as MCP prompt arguments are strings). */
 function promptArgs(args: { name: string; description: string; required?: boolean }[]): StandardSchemaWithJSON<Record<string, unknown>> {

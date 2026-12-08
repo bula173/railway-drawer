@@ -610,7 +610,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'set_balise_packets',
     title: 'Set balise packets',
     description:
-      'Stores ETCS packets (and optionally header values) on a balise group, validated against the packet schema (SUBSET-026 v3.6.0: packets 5, 12, 21, 27, 41, 44, 46, 65, 66, 72, 79, 132, 136, 137; 255 is added automatically). Packet = {nid, vars, pig?}: vars hold Q_DIR (0 reverse, 1 nominal, 2 both), Q_SCALE (0 10 cm, 1 1 m, 2 10 m) and the variables by name with physical values; iterations as arrays under their key (5: links, 12: sections, 21/27: steps, 27 diff, 41/46: levels, 79: positions). Missing variables that have a schema default take it. NID_C / NID_BG / N_TOTAL / N_PIG come from the drawing. mode replace (default) or append. Refused with the errors when invalid; one undo step. Use recompute_balise_data to fill distances from the drawing.',
+      'Stores ETCS packets (and optionally header values) on a balise group, validated against the packet schema (SUBSET-026 v3.6.0: packets 5, 12, 21, 27, 41, 42 session management, 44, 46, 65, 66, 72, 79, 80 mode profile OS/SH/LS, 131 RBC transition order, 132, 136, 137, 138 reversing area, 139 reversing supervision; 255 is added automatically). Packet = {nid, vars, pig?}: vars hold Q_DIR (0 reverse, 1 nominal, 2 both), Q_SCALE (0 10 cm, 1 1 m, 2 10 m) and the variables by name with physical values; iterations as arrays under their key (5: links, 12: sections, 21/27: steps, 27 diff, 41/46: levels, 79: positions, 80: profiles); NID_RADIO = up to 16 hex digits (padded with F). Missing variables that have a schema default take it. NID_C / NID_BG / N_TOTAL / N_PIG come from the drawing. mode replace (default) or append. Refused with the errors when invalid; one undo step. Use recompute_balise_data to fill distances from the drawing.',
     input_schema: obj(
       {
         group: str('Balise group id, e.g. BG1.', 80),
@@ -634,7 +634,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
           maxItems: 40,
           items: obj(
             {
-              nid: { type: 'integer', enum: [5, 12, 21, 27, 41, 44, 46, 65, 66, 72, 79, 132, 136, 137] },
+              nid: { type: 'integer', enum: [5, 12, 21, 27, 41, 42, 44, 46, 65, 66, 72, 79, 80, 131, 132, 136, 137, 138, 139] },
               vars: { type: 'object', description: 'Variables by name (physical values), iterations as arrays of objects.' },
               pig: { type: 'array', maxItems: 8, items: { type: 'integer', minimum: 0, maximum: 7 }, description: 'N_PIG of the balises carrying the packet (default all).' },
               auto: { type: 'array', maxItems: 200, items: { type: 'string', maxLength: 80 } },
@@ -651,7 +651,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'recompute_balise_data',
     title: 'Recompute balise data',
     description:
-      'Computes packet values from the drawing (packet 5 D_LINK / NID_BG / Q_LINKORIENTATION to the groups ahead, 12 L_ENDSECTION to the end of authority, 21 gradient from rdGradient, 27 static speed profile from rdSpeedLimit) for one group or all groups with ETCS data. create=[5, 21, 27] first adds those packets where a group has none (the fastest way to give fresh balise groups their data). Values set by hand are kept and reported as mismatches. apply=true stores the result (one undo step); otherwise the computed packets are returned only. Example: {"create": [5, 21, 27], "apply": true}',
+      'Computes packet values from the drawing (packet 5 D_LINK / NID_BG / Q_LINKORIENTATION to the groups ahead, 12 L_ENDSECTION to the end of authority and V_MAIN = lowest line speed (rdSpeedLimit) of the MA, never 0, 21 gradient from rdGradient, 27 static speed profile from rdSpeedLimit) for one group or all groups with ETCS data. create=[5, 21, 27] first adds those packets where a group has none (the fastest way to give fresh balise groups their data). Values set by hand are kept and reported as mismatches. apply=true stores the result (one undo step); otherwise the computed packets are returned only. Example: {"create": [5, 21, 27], "apply": true}',
     input_schema: obj({
       group: str('Balise group id (omit for all groups with ETCS data, or all groups with create).', 80),
       apply: { type: 'boolean' },
@@ -811,13 +811,15 @@ export const AI_TOOLS: readonly AiToolDef[] = [
   {
     name: 'export_scenario',
     title: 'Export scenario',
-    description: 'Exports a scenario as a document and saves it in the user\'s browser: pdf (A4, one page per step), slides (HTML slideshow) or html (one page). showChanges highlights the changes between steps.',
+    description:
+      'Exports a scenario as a document and saves it in the user\'s browser: pdf (A4, one page per step), slides (HTML slideshow) or html (one page). showChanges highlights the changes between steps. MCP clients: returnContent=true also returns the document in `content` (html / slides: utf-8 text in data, pdf: base64 in data, with mimeType and bytes; documents over 1.5 M characters come back with `omitted` instead). Example: {"scenario": "SoM L2", "format": "html", "returnContent": true}',
     input_schema: obj(
       {
         scenario: SCENARIO_REF,
         format: { type: 'string', enum: ['pdf', 'slides', 'html'] },
         orientation: { type: 'string', enum: ['portrait', 'landscape'] },
         showChanges: { type: 'boolean' },
+        returnContent: { type: 'boolean', description: 'Also return the document (text or base64) in the result (default false: only downloaded in the browser).' },
       },
       ['format']
     ),

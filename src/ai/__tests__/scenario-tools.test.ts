@@ -180,6 +180,9 @@ describe('scenario tools', { timeout: 30_000 }, () => {
     const exp = await executeAiTool(t, 'export_scenario', { format: 'pdf' });
     expect(exp.ok).toBe(true);
     expect(t.exported).toEqual([{ scenarioId: id, format: 'pdf' }]);
+    // a target without the document (headless) says so instead of failing
+    const noDoc = await executeAiTool(t, 'export_scenario', { format: 'html', returnContent: true });
+    expect((noDoc.result as { content: { note: string } }).content.note).toMatch(/not available/);
     const ren = await executeAiTool(t, 'update_scenario', { scenario: id, name: 'Renamed' });
     expect(ren.summary).toBe('Updated scenario "Renamed"');
     const gone = await executeAiTool(t, 'update_scenario', { scenario: 'Renamed', delete: true });
@@ -255,4 +258,18 @@ describe('template tools', { timeout: 30_000 }, () => {
     expect(tab.summary).toBe('Inserted template "Level transition L1 → L2" as new tab (S2, S4_Exit, S6)');
     expect((await executeAiTool(t, 'describe_template', { id: 'nope' })).result.error).toMatch(/template nope not found/);
   }, 30_000);
+});
+
+describe('export_scenario content for MCP clients', () => {
+  it('returns html as text and pdf as base64, and omits documents that are too large', async () => {
+    const { scenarioContent, bytesToBase64, MAX_SCENARIO_CONTENT_CHARS } = await import('../scenario-tools');
+    const html = await scenarioContent(new Blob(['<html>ż</html>'], { type: 'text/html' }), 'html');
+    expect(html).toMatchObject({ mimeType: 'text/html', encoding: 'utf-8', data: '<html>ż</html>' });
+    const pdf = await scenarioContent(new Blob([new Uint8Array([37, 80, 68, 70])]), 'pdf');
+    expect(pdf).toMatchObject({ mimeType: 'application/pdf', encoding: 'base64', data: 'JVBERg==', bytes: 4 });
+    expect(bytesToBase64(new Uint8Array(70_000).fill(65))).toBe(btoa('A'.repeat(70_000)));
+    const big = await scenarioContent(new Blob(['x'.repeat(MAX_SCENARIO_CONTENT_CHARS + 1)]), 'slides');
+    expect(big.omitted).toMatch(/too large/);
+    expect(big.data).toBeUndefined();
+  });
 });

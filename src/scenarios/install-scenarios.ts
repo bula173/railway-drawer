@@ -53,14 +53,14 @@ export interface ScenariosHandle {
   exportScenarioDoc(format: ScenarioDocFormat, scenarioId?: string): Promise<string | null>;
   /**
    * Exports scenario `scenarioId` of tab `tabId` without a dialog (AI tool export_scenario) and
-   * saves the file; resolves the file name, rejects on errors.
+   * saves the file; resolves the file name and the document (MCP clients get it back), rejects on errors.
    */
   exportScenarioFile(
     tabId: string,
     scenarioId: string,
     format: ScenarioDocFormat | 'html',
     options?: { orientation?: 'portrait' | 'landscape'; showChanges?: boolean }
-  ): Promise<string>;
+  ): Promise<{ fileName: string; blob: Blob }>;
   /** "Test specification…": the dialog (lazy) for the active tab; `scenarioId` checked at first. */
   exportTestSpec(scenarioId?: string): Promise<void>;
   /** Removes the view, the panel and the window listeners (tests). */
@@ -410,7 +410,7 @@ export function installScenarios(
     scenarioId: string,
     format: ScenarioDocFormat | 'html',
     options: { orientation?: 'portrait' | 'landscape'; showChanges?: boolean } = {}
-  ): Promise<string> => {
+  ): Promise<{ fileName: string; blob: Blob }> => {
     const tab = tabById(tabId);
     const scenario = tab?.document.scenarios.get(scenarioId);
     if (!tab || !scenario) throw new Error('scenario not found');
@@ -418,7 +418,7 @@ export function installScenarios(
     const { blob, fileName } = await buildDoc(scenario, tab.name, format, options);
     (installOptions.saveFile ?? downloadFile)(blob, fileName);
     notify.success(`Scenario "${scenario.name}" exported as ${fileName}`);
-    return fileName;
+    return { fileName, blob };
   };
 
   const handle: ScenariosHandle = { viewer, panel, handleKeydown, showPanel, exportScenario, exportScenarioDoc, exportScenarioFile, exportTestSpec, destroy };

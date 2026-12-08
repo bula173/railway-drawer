@@ -67,7 +67,7 @@ step** per call, compact JSON result + a one-line summary for the visible log.
 | `get_route_conflicts` | Conflicting route pairs with reason codes (S/O/P/F/D) and details, plus the conflict matrix. |
 | `get_balise_data` | ETCS data of the balise groups: all groups (NID_C / NID_BG / balises / orientation / packet numbers) or one group (header, packets with physical values, telegram bits, problems). |
 | `set_balise_packets` | Stores packets (+ header values) on a group, `mode` replace / append; validated against the packet schema (ranges, required, N_ITER), refused with the errors; missing variables with a default take it; one undo step. |
-| `recompute_balise_data` | D_LINK / L_ENDSECTION / gradient / SSP from the drawing for one or all groups; hand-set values kept and reported as mismatches; `apply: true` stores (one undo step). `create: [5, 12, 21, 27]` adds those packets to groups that lack them (fresh groups); a packet the drawing cannot fill (e.g. linking of the last group) is reported in `notCreated`. |
+| `recompute_balise_data` | D_LINK / L_ENDSECTION + V_MAIN (lowest line speed of the MA, never 0) / gradient / SSP from the drawing for one or all groups; hand-set values kept and reported as mismatches; `apply: true` stores (one undo step). `create: [5, 12, 21, 27]` adds those packets to groups that lack them (fresh groups); a packet the drawing cannot fill (e.g. linking of the last group) is reported in `notCreated`. |
 | `export_drawing` | png (returned as an image so the model can look at the drawing), svg, drawio, railML 3.2, Railway Script YAML/JSON; optional download. png / svg leave out the route overlay layer unless `showRoutes: true`. |
 | `undo` | Undo n steps of the tab. |
 | `list_scenarios` | The tab's scenarios (Scenarios panel): ids, names, descriptions, steps (number, id, name, has UML / text). |
@@ -80,7 +80,7 @@ step** per call, compact JSON result + a one-line summary for the visible log.
 | `suggest_next_objects` | `{cellId}` (cell or railway id) or `{trackId, km, side?: below\|above}`: the editor's smart suggestions (next signal, route from here, overlap, balise group, marker board, TC joint, train before a balise group, MA curve, position confidence, protecting signal, route via, crossover partner, axle counters, objects at a km of a track); `[{id, label, description, creates}]`. Read-only. |
 | `apply_suggestion` | `{suggestionId}`: applies one of them on the current drawing (same placement by topology / km, symbols, rd data, numbering conventions) as one undoable edit. |
 | `view_scenario` | Opens the read-only scenario view at a step for the user (not in headless mode). |
-| `export_scenario` | `pdf` / `slides` / `html` (+ `orientation`, `showChanges`), saved in the browser without the options dialog (not in headless mode). |
+| `export_scenario` | `pdf` / `slides` / `html` (+ `orientation`, `showChanges`), saved in the browser without the options dialog (not in headless mode). `returnContent: true` also returns the document to the client in `content` (html / slides as utf-8 text, pdf as base64; over 1.5 M characters: `omitted`). |
 | `set_title_block` | Title block fields (project, title, drawing number, designed / checked / approved, date, revision, company, status, `lang` pl/en), the revision table, and with `sheet` the shown page's sheet (A0–A4, orientation, `scale` n of 1:n or 0 = fit, sheet title / number). |
 | `export_sheets` | The drawing sheets as one PDF (frame, title block, revisions, legend), saved in the browser; `pages` = 1-based page numbers (default all). |
 | `generate_test_spec` | Test cases from scenarios (Given / When / Then per step, requirement IDs set in one undo step); optional file `xlsx` / `csv` / `md` / `pdf` saved in the browser. |
@@ -448,7 +448,9 @@ page reload).
   (<= 12 h, alarm cleanup), one paired browser window per pairing (a new window replaces the old),
   at most 4 sockets per pairing, same-origin WebSocket only, frames <= 2 MB, MCP bodies <= 512 KB,
   60 tool calls/min, 180 s per call, every input validated against its schema.
-- Local server: 127.0.0.1 only, origin allow-list, token secret required, stdout reserved for MCP
+- Local server: 127.0.0.1 only, origin allow-list, token secret required, at most 300 tool calls/min per
+  pairing (a drawing session makes 60+ a minute; a rejected call says `rate-limited` with the limit: wait
+  a minute and retry), stdout reserved for MCP
   (logs on stderr).
 
 ## Files

@@ -9,7 +9,7 @@
 import type { IncomingMessage } from 'node:http';
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
-import { MAX_FRAME_BYTES, hashSecret } from '../../../src/ai/bridge/protocol';
+import { LOCAL_MAX_CALLS_PER_MINUTE, MAX_FRAME_BYTES, hashSecret } from '../../../src/ai/bridge/protocol';
 import type { PairingToken } from '../../../src/ai/bridge/protocol';
 import { BridgeRelay } from '../../../src/ai/bridge/relay';
 
@@ -48,7 +48,7 @@ export function originAllowed(origin: string | undefined, patterns: string[]): b
 
 export function startBridgeServer(options: BridgeServerOptions): Promise<BridgeServer> {
   const auth = hashSecret(options.token.secret);
-  const relay = new BridgeRelay({ session: options.token.session, via: 'local', callTimeoutMs: options.callTimeoutMs });
+  const relay = new BridgeRelay({ session: options.token.session, via: 'local', callTimeoutMs: options.callTimeoutMs, maxCallsPerMinute: LOCAL_MAX_CALLS_PER_MINUTE });
   relay.restore(null, { auth, expiresAt: Number.MAX_SAFE_INTEGER });
   const origins = options.origins ?? DEFAULT_ORIGINS;
   const log = options.log ?? (() => undefined);

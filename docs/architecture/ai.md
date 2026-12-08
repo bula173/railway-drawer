@@ -17,7 +17,8 @@
   drawing changes + `ScenarioSetChange` (execute() swaps `ScenarioSet.captureState/restoreState` of the touched scenarios;
   others, e.g. made in the panel meanwhile, stay), so Ctrl+Z, Undo AI turn and confirm Discard revert both. App target:
   `scenariosChanged` flushes the tab cache, `showScenario`/`exportScenario` via `installedScenarios()` (install-scenarios
-  `exportScenarioFile`: no dialog). `etcs-tools.ts` (`get_balise_data`, `set_balise_packets`, `recompute_balise_data`: [etcs-data.md](etcs-data.md)). `speed-profile-tool.ts` `get_speed_profile` ([speed-profiles.md](speed-profiles.md)). `suggestion-tools.ts` `suggest_next_objects` / `apply_suggestion` (the smart suggestions engine, [suggestions.md](suggestions.md)). `train-run-tool.ts` `simulate_train_run` (train run events, optional scenario in one
+  `exportScenarioFile`: no dialog; resolves `{fileName, blob}`, and `returnContent` hands the document back to MCP clients
+  via `scenarioContent`: text / base64, capped at `MAX_SCENARIO_CONTENT_CHARS` below the 2 MB bridge frame). `etcs-tools.ts` (`get_balise_data`, `set_balise_packets`, `recompute_balise_data`: [etcs-data.md](etcs-data.md)). `speed-profile-tool.ts` `get_speed_profile` ([speed-profiles.md](speed-profiles.md)). `suggestion-tools.ts` `suggest_next_objects` / `apply_suggestion` (the smart suggestions engine, [suggestions.md](suggestions.md)). `train-run-tool.ts` `simulate_train_run` (train run events, optional scenario in one
   undoable edit via `scenarioEdit`; [train-run.md](train-run.md)). Headless MCP: scenarios from/to the step pages. Pure modules (no DOM at import): tool-defs,
   schema-check, system-prompt, bridge/protocol, bridge/relay, mcp/* — keep them so (the Worker bundles them).
 - Skills and visual checks (learned by drawing through MCP only; pitfalls in [ai-lessons.md](ai-lessons.md)):
@@ -71,7 +72,8 @@
   (Discard = `undoOwnEdits`). Assistant Markdown via scenarios/markdown.ts, images removed (no exfiltration via URLs).
 - Bridge/MCP: `bridge/protocol.ts` (token `rdp1.<session>.<secret>`, SHA-256 hash via the pure-JS sha256 of gitlab/pkce.ts,
   frames, limits), `bridge/relay.ts` `BridgeRelay` (hello/claim, constant-time auth, expiry <= 12 h, one browser,
-  60 calls/min, 180 s timeout), `bridge/client.ts` (browser WebSocket, sequential calls, backoff), `bridge/pairing.ts`
+  60 calls/min per pairing via the Worker, 300/min via the local bridge (`LOCAL_MAX_CALLS_PER_MINUTE`; the error names the
+  limit), 180 s timeout), `bridge/client.ts` (browser WebSocket, sequential calls, backoff), `bridge/pairing.ts`
   (sessionStorage `rd.ai.pairing`, localStorage `rd.ai.local`, client configs), `mcp/mcp-server.ts`
   (`@modelcontextprotocol/server` McpServer, JSON Schemas as Standard Schema), `mcp/http.ts` (stateless `createMcpHandler`,
   Bearer preferred, `?pair=` only for header-less clients — never logged, `redactUrl`, stripped before the handler; 512 KB

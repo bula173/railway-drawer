@@ -95,8 +95,12 @@ export interface AiTarget {
   scenariosChanged?(): void;
   /** Opens the read-only scenario view at step `index` (0-based) for the user. */
   showScenario?(scenarioId: string, index: number): void;
-  /** Builds a scenario document and saves it in the user's browser; resolves the file name. */
-  exportScenario?(scenarioId: string, format: ScenarioExportFormat, options: { orientation?: 'portrait' | 'landscape'; showChanges?: boolean }): Promise<string>;
+  /** Builds a scenario document and saves it in the user's browser; resolves the file name (and the document, when available). */
+  exportScenario?(
+    scenarioId: string,
+    format: ScenarioExportFormat,
+    options: { orientation?: 'portrait' | 'landscape'; showChanges?: boolean }
+  ): Promise<string | { fileName: string; blob: Blob }>;
   /** Print sheets (src/print): title block / revisions / sheet setup of the shown page; resolves what is set now. */
   setTitleBlock?(input: Record<string, unknown>): Promise<object>;
   /** Drawing pages of the tab; missing = one page only (headless mode). */

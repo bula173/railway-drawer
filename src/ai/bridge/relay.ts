@@ -191,8 +191,9 @@ export class BridgeRelay {
     if (!socket) return Promise.reject(new RelayError('not-connected', NOT_CONNECTED));
     const now = this.now();
     this.calls = this.calls.filter((t) => now - t < 60_000);
-    if (this.calls.length >= (this.options.maxCallsPerMinute ?? MAX_CALLS_PER_MINUTE)) {
-      return Promise.reject(new RelayError('rate-limited', 'Too many tool calls for this pairing; wait a minute.'));
+    const limit = this.options.maxCallsPerMinute ?? MAX_CALLS_PER_MINUTE;
+    if (this.calls.length >= limit) {
+      return Promise.reject(new RelayError('rate-limited', `Too many tool calls for this pairing (limit ${limit} per minute); wait a minute.`));
     }
     this.calls.push(now);
     const frame = { t: 'call' as const, id: `c${this.nextId++}`, tool, input };
