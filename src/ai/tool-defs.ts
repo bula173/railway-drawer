@@ -920,13 +920,44 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'show_etcs_state',
     title: 'Show ETCS on-board state',
     description:
-      'Draws what the ETCS on-board knows at one moment as an overlay strip UNDER the layout, x-aligned with the km (its own layer, so a scenario step captures it; calling again replaces it, clear=true removes it; ONE undo step): the train front with its position CONFIDENCE interval (min/max safe front = locAccuracyM + odometryPercent × distance since the last relevant balise group LRBG, which resets when the train passes a group; default nearest group in rear), the MOVEMENT AUTHORITY arrow to the EoA with EoA and SvL markers (routes of the MA, or eoa signal), a DMI-like box (mode, level, speed / permitted speed, message) and a speed-distance CHART (MRSP, permitted, SBI, EBI, EBD of the simplified braking model; chart=false omits it). Move the train first with set_states {id, at, follow: true} (or the step states), then call this, then add_scenario_step. Example: {"train": "TR1", "routes": ["R1"], "mode": "FS", "level": "2", "speedKmh": 100, "message": "MA received (M3)"}',
+      'Draws what the ETCS on-board knows at one moment as an overlay strip UNDER the layout, x-aligned with the km (its own layer, so a scenario step captures it; calling again replaces it, clear=true removes it; ONE undo step): the train front with its position CONFIDENCE interval (min/max safe front = locAccuracyM + odometryPercent × distance since the last relevant balise group LRBG, which resets when the train passes a group; default nearest group in rear), the MOVEMENT AUTHORITY arrow to the EoA with EoA and SvL markers (routes of the MA, or eoa signal), a DMI-like box (mode, level — default the level of the Railway Script borders at the front —, speed / permitted speed, message, radio sessions) and a speed-distance CHART (MRSP, permitted, SBI, EBI, EBD of the simplified braking model, km axis; chart=false omits it). SvL = EoA + overlapM. Also: level / RBC / NTC borders of the track, modeProfile (OS / SH / LS with acknowledgement window), srDistanceM, markers (trip / override / stop), other trains (trains: SL / NL / PS / joining), radio session per RBC (radio). Move the train first with set_states {id, at, follow: true} (or the step states), then call this, then add_scenario_step. Example: {"train": "TR1", "routes": ["R1"], "mode": "FS", "level": "2", "speedKmh": 100, "message": "MA received (M3)"}',
     input_schema: obj(
       {
         train: str('Train id (Railway Script trains), e.g. TR1.', 80),
         routes: { type: 'array', maxItems: 20, items: str('Route id.', 80), description: 'Routes of the movement authority in travel order (EoA = exit of the last). Omit for no MA (SB, SR, SH...).' },
-        eoa: str('EoA signal / marker board id when no routes are given (with from).', 80),
-        from: str('Start signal of the MA path when eoa is given.', 80),
+        eoa: str('EoA signal / marker board id when no routes are given, or "next" = the next signal / marker board ahead of the front facing the train (no route needed).', 80),
+        from: str('Start signal of the MA path when eoa is given (default: the signal in rear of the front).', 80),
+        overlapM: { type: 'number', minimum: 0, maximum: 2000, description: 'SvL = EoA + overlapM (default: the rule settings minimum overlap, else 50 m).' },
+        modeProfile: obj(
+          {
+            mode: { type: 'string', enum: ['OS', 'SH', 'LS'] },
+            startKm: { type: 'number', minimum: -100000, maximum: 100000, description: 'Start km (default: the from signal, else the EoA).' },
+            from: str('Signal / marker board where the profile starts.', 80),
+            lengthM: { type: 'number', minimum: 0, maximum: 100000, description: 'Length (default 300 m).' },
+            ackM: { type: 'number', minimum: 0, maximum: 5000, description: 'Acknowledgement window in rear of the start (L_ACKMAMODE).' },
+            speedKmh: { type: 'number', minimum: 0, maximum: 600, description: 'V_MAMODE.' },
+          },
+          ['mode']
+        ),
+        srDistanceM: { type: 'number', minimum: 0, maximum: 100000, description: 'SR: the distance the train may run in Staff Responsible (D_NVSTFF or M2 / packet 13), drawn from the front.' },
+        markers: {
+          type: 'array',
+          maxItems: 10,
+          description: 'Points to mark on the strip: trip (e.g. passing the EoA / a stop marker), override, stop, info.',
+          items: obj({ kind: { type: 'string', enum: ['trip', 'override', 'stop', 'info'] }, km: { type: 'number', minimum: -100000, maximum: 100000 }, at: str('Object id instead of km (signal, balise group...).', 80), label: str('Text.', 80) }),
+        },
+        trains: {
+          type: 'array',
+          maxItems: 6,
+          description: 'Other trains on the track to show with their mode (sleeping SL, non-leading NL, passive shunting PS, joining partner, train ahead).',
+          items: obj({ train: str('Train id.', 80), mode: str('Mode, e.g. SL.', 10), label: str('Text.', 80), frontKm: { type: 'number', minimum: -100000, maximum: 100000 } }, ['train']),
+        },
+        radio: {
+          type: 'array',
+          maxItems: 4,
+          description: 'Radio session per RBC at this moment: the radio links (preset radio) of the train are restyled (open = drawn, closed / none = grey, establishing = dotted) and the DMI box names the state.',
+          items: obj({ rbc: str('RBC id (default: every radio link of the train).', 80), session: { type: 'string', enum: ['open', 'establishing', 'closed', 'none'] } }, ['session']),
+        },
         frontKm: { type: 'number', minimum: -100000, maximum: 100000, description: 'Front km to show (default: the train\'s at).' },
         lastBalise: str('LRBG id (default: nearest balise group in rear of the front on its track).', 80),
         locAccuracyM: { type: 'number', minimum: 0, maximum: 100, description: 'Balise location accuracy Q_LOCACC in m (default 5).' },

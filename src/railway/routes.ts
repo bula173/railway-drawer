@@ -54,6 +54,11 @@ export interface FindRoutesOptions {
   maxPaths?: number;
   /** Only paths that leave every points in its current position (`rdPosition`). */
   currentPositionsOnly?: boolean;
+  /**
+   * A train route (entry not a shunting signal) that finds no path because a shunting signal faces
+   * it on the way is searched again past the shunting signals (routes written by the user / AI).
+   */
+  passShuntingSignals?: boolean;
 }
 
 export interface FindRoutesResult {
@@ -93,6 +98,12 @@ function readsFor(topo: Topology, o: RailObject, loc: TopoLocation, forward: boo
   return (d === 'nominal') === nominal;
 }
 
+/** A shunting signal (signal type shunting / shunt). */
+function isShuntingSignal(o: RailObject): boolean {
+  const t = (o.values.signalType ?? '').trim().toLowerCase();
+  return t === 'shunting' || t === 'shunt';
+}
+
 export function findRoutePaths(topo: Topology, entry: RailObject, exit: RailObject, options: FindRoutesOptions = {}): FindRoutesResult {
   const maxPaths = options.maxPaths ?? 8;
   const start = locateObject(topo, entry);
@@ -111,10 +122,18 @@ export function findRoutePaths(topo: Topology, entry: RailObject, exit: RailObje
     list.push({ o, loc });
     signalsOn.set(loc.piece, list);
   }
+  // a shunting signal on the way ends a route; a train route (entry not a shunting signal) that finds
+  // no path that way is searched again past the shunting signals (a train route may run past them)
+  let passShunting = false;
+  const blockers = new Set<string>();
   const blockedBySignal = (piece: number, forward: boolean, from: number, to: number): boolean => {
     const lo = Math.min(from, to) + EPS;
     const hi = Math.max(from, to) - EPS;
-    return (signalsOn.get(piece) ?? []).some((s) => s.loc.along > lo && s.loc.along < hi && direction(s.o) !== '' && readsFor(topo, s.o, s.loc, forward));
+    const hit = (signalsOn.get(piece) ?? []).find(
+      (s) => s.loc.along > lo && s.loc.along < hi && direction(s.o) !== '' && (!passShunting || !isShuntingSignal(s.o)) && readsFor(topo, s.o, s.loc, forward)
+    );
+    if (hit) blockers.add(hit.o.id || hit.o.cellId);
+    return !!hit;
   };
 
   const found: PathStep[][] = [];
@@ -168,8 +187,17 @@ export function findRoutePaths(topo: Topology, entry: RailObject, exit: RailObje
   for (const forward of startDirections(topo, entry, start)) {
     visit(start.piece, forward, start.along, [], new Set([start.piece]), new Map());
   }
+  if (found.length === 0 && options.passShuntingSignals && !isShuntingSignal(entry) && [...blockers].some((id) => topo.objects.some((o) => (o.id || o.cellId) === id && isShuntingSignal(o)))) {
+    passShunting = true;
+    blockers.clear();
+    iterations = 0;
+    for (const forward of startDirections(topo, entry, start)) {
+      visit(start.piece, forward, start.along, [], new Set([start.piece]), new Map());
+    }
+  }
   if (found.length === 0) {
-    return { paths: [], problem: `No path from ${entry.id || 'the entry signal'} to ${exit.id || 'the exit signal'} in the signal direction` };
+    const via = blockers.size > 0 ? `: the way meets signal(s) ${[...blockers].join(', ')} facing the same direction first (a route ends at the next such signal: route to it, then on from it)` : '';
+    return { paths: [], problem: `No path from ${entry.id || 'the entry signal'} to ${exit.id || 'the exit signal'} in the signal direction${via}` };
   }
   const paths = found.map((steps, i) => summarizePath(topo, steps, foundPoints[i]));
   paths.sort((a, b) => a.units - b.units);

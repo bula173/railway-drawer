@@ -18,8 +18,9 @@
   strict mode with `allowUnionTypes` + the `x-expected` annotation keyword); `model.ts` = semantic checks.
 - Drawing rules in `layout.ts` / `build.ts` (checked by the drawing quality rounds, [drawing-quality.md](drawing-quality.md)):
   the top lane sits at `origin.y` (loops above stay on the page); with an RBC and no x/y every track moves down by
-  `RBC_BAND` and the RBC is parked above; a train is the `TRAIN_SYMBOL` (blue body + nose, white ID) on its track line with
-  the nose at its km; reverse balise groups list members from the higher km; members are `BALISE_PITCH_KM` (2 m: whole metres either side of the group km) apart in
+  `RBC_BAND` and the RBC is parked above; a train is the `TRAIN_SYMBOL` (blue body + nose) on its track line with
+  the nose at its km and its ID above the body (`TRAIN_LABEL_STYLE`: the group label inside was painted over by the body); a border
+  board at the km of a signal stands on the other side of the track (label follows); reverse balise groups list members from the higher km; members are `BALISE_PITCH_KM` (2 m: whole metres either side of the group km) apart in
   the data; a group drawn too close to an axle counter / joint is shifted clear in the drawing only (km unchanged; rule
   checks use km on one track); detection points closer than 16 drawing units are spread apart in the drawing (a signal at
   the same km moves with its detection point, section ends follow; km unchanged); main signals stand off balise group frames; points legs on short diverging tracks are

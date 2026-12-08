@@ -70,6 +70,12 @@ and track-layout have no templates) and the 3 Railway Script examples (`SCRIPT_T
 - Missing balise groups / detection points in the scenario templates are real gaps of those partial drawings and
   do not depend on a threshold; the defaults stay.
 
+### Train vs section states (`validation.ts` `checkTrainSectionStates`)
+
+`train-section-state` (warning, not configurable): once any track section has a runtime state, a train whose
+extent (front .. front − length on its track, km) covers a free section is reported (moved without
+`follow`, or a section freed by hand).
+
 ## Settings (`src/railway/rule-settings.ts`)
 
 - Per diagram: root cell (id 0) data attribute `rdRuleSettings` (next to `rdCountryId`, project-settings.ts

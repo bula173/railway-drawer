@@ -81,6 +81,12 @@ export function radioWaypoints(source: Cell, target: Cell): Pt[] | null {
     }
   };
   if (root) for (const layer of root.getChildren?.() ?? []) if (layer.getId() !== ROUTES_LAYER_ID) walk(layer);
+  // the train's own ID above its body: the drop comes down beside it, not through it
+  const ownText = displayedLabel(target);
+  if (ownText) {
+    const l = vertexLabelBox({ x: t.x, y: t.y, w: t.width, h: t.height }, styleOf(target), ownText);
+    if (l.y + l.h <= t.y + 1) boxes.push({ x: l.x, y: l.y, width: l.w, height: l.h } as Box);
+  }
   // other radio links to the same train (a second RBC: RBC-RBC handover): their lane and drop are taken
   const taken = { lanes: [] as number[], drops: [] as number[] };
   for (const edge of target.getEdges?.() ?? []) {

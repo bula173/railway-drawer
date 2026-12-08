@@ -83,7 +83,7 @@ export function checkRoutes(objects: RailObject[], topology?: Topology): RouteIs
 
     // Path over the drawing
     topo ??= buildTopology(objects);
-    const result = findRoutePaths(topo, entry, exit, { maxPaths: 16 });
+    const result = findRoutePaths(topo, entry, exit, { maxPaths: 16, passShuntingSignals: true });
     if (result.paths.length === 0) {
       push('error', 'route-path', `${name(r)}: ${result.problem ?? 'no path'}`, 'sections');
       continue;

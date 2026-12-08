@@ -3,7 +3,7 @@
  * follow) that drives sections / signals / routes / points, the train-on-free-section check.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { executeAiTool } from '../tools';
+import { executeAiTool, withPointsFade } from '../tools';
 import { collectObjects, validateModel } from '../../railway/validation';
 import { readStates } from '../../railway/state-apply';
 import { readAttr } from '../../railway/object-data';
@@ -152,6 +152,8 @@ describe('set_states follow: the train drives the infrastructure', () => {
     expect(report.points).toEqual({ W1: 'reverse' });
     expect(report.occupied).toEqual(['TS21']);
     expect(stateOf(t, 'W1').position).toBe('reverse');
+    // the points position shows in image exports (the reverse fade overlay as cells)
+    expect(withPointsFade(t.modelXml(), t.graph.getDataModel())).toContain('rd-points-fade-1');
     // 100 m on T2, the other 100 m of the 200 m train still on T1 (TS1 stays occupied)
     expect(stateOf(t, 'TS1').state).toBe('occupied');
     const train = objectsOf(t).find((o) => o.id === 'TR1')!;
@@ -173,5 +175,20 @@ describe('set_states follow: the train drives the infrastructure', () => {
     const issues = validateModel(t.graph.getDataModel()).filter((i) => i.rule === 'train-section-state');
     expect(issues).toHaveLength(1);
     expect(issues[0].message).toContain('TS1');
+  });
+});
+
+describe('routes past a shunting signal (procedure 06)', () => {
+  it('a train route runs past a shunting signal; a main signal in between is named in the problem', async () => {
+    t = createTestTarget();
+    const withShunt = { ...LINE, signals: [...LINE.signals, { id: 'SH1', track: 'T1', at: 21.35, direction: 'nominal', type: 'shunting' }] };
+    await executeAiTool(t, 'apply_railway_script', { data: withShunt });
+    expect(validateModel(t.graph.getDataModel()).filter((i) => i.rule === 'route-path')).toEqual([]);
+    t.destroy();
+    t = createTestTarget();
+    const withMain = { ...LINE, signals: [...LINE.signals, { id: 'S2', track: 'T1', at: 22.0, direction: 'nominal', type: 'main' }] };
+    await executeAiTool(t, 'apply_railway_script', { data: withMain });
+    const found = await executeAiTool(t, 'routes', { action: 'find', from: 'S1', to: 'S3' });
+    expect(String(found.result.problem)).toContain('S2');
   });
 });

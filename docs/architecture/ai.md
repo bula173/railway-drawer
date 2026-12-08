@@ -35,7 +35,17 @@
   position, placeholders resolved; routes layer, invisible anchors, containment and symbol internals skipped; rule `label-crossed` = a connector or drawn line through a label, a radio link counts up to the train's top edge; `label-overlap` counts a label inside or touching a railway symbol (marker board over an axle counter ID, balise group frame on a section ID), only plain shapes may host text; `ma-label` = the `show_etcs_state` "MA →" text beyond the SvL marker of layer `rd-etcs-overlay`). `label-placement.ts` `placeLabels(model)` (run by the Railway Script build) moves railway labels to the free candidate place with the least overlap. Preset `radio` in `connect_cells` = the RBC–train link routed around labels (`radioWaypoints`, re-routed when a train moves). Two RBCs (RBC–RBC handover): the Railway Script parks several RBCs each over its share of the line (`build.ts`, at least 120 apart); `add_shapes` `place` takes the asked side only when the box and the corridor from the reference are free and no other RBC lies further along that row (the NRBC link), else the opposite side, below, above, with a `note`; a second radio link to the same train takes another lane / drop point (`radioWaypoints`), and the drop point moves along the train body to clear the IDs above the track.
   `etcs-overlay-tool.ts` `show_etcs_state` (layer `rd-etcs-overlay`, ids `rd-etcs-overlay-N`, confidence =
   Q_LOCACC + odometry % since the LRBG, MA from `buildSpeedProfile` / `analyseSpeedProfile`). Trains move via
-  `applyMoves` (`step-actions.ts`) so route states survive. Tests: `skills.test.ts` (lint + every worked example
+  `applyMoves` (`step-actions.ts`) so route states survive; `follow: true` plans the infrastructure changes by km
+  along the train's path in `src/railway/train-follow.ts` (`planTrainFollow`: sections under the new extent occupied,
+  swept ones freed, passed facing signals to stop, routes in use / released, the points joining two tracks put in
+  reverse; `track` = onto another track, a branch's rear junction keeps the tail on the main track). The overlay
+  also draws Railway Script borders (`bordersOnTrack`), mode profiles, SR distance, markers, other trains and the
+  radio session per RBC (radio edges restyled, `rdRadioStroke` keeps the drawn colour); SvL = EoA + `overlapM`
+  (`overlapMetres`). `tabs` (`page-tools.ts` `tabsTool`, `AiTarget.tabs`): list / new / rename / select;
+  `nameFreshTab` names a fresh tab after the applied script. `export_drawing` png / svg adds the reverse-points
+  fade as cells (`withPointsFade`), since the fade is a view overlay. Route search: `passShuntingSignals` (routes
+  tool, route checks, Railway Script routes, speed profiles) searches again past shunting signals when a train
+  route finds no path, and the problem names the signal that ended the search. Tests: `skills.test.ts` (lint + every worked example
   headless with 0 errors / 0 layout issues + lessons doc in sync), `mcp-skills.test.ts` (prompts / resources over
   the Worker handler and the local server factory on an in-memory transport), `visual-etcs-tools.test.ts`, e2e
   `mcp-skills.spec.ts`.

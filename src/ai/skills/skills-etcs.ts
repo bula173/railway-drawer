@@ -171,7 +171,12 @@ const PROCEDURE_BODY = `
      under it occupied, left ones freed, passed signals to stop; track: onto a branch / siding) and
      routes set when the MA is given or extended;
    - show_etcs_state {train, routes (omit for no MA), mode, level, confidence (false while the
-     position is unknown or invalid), speedKmh, permittedKmh, message (DMI text)};
+     position is unknown or invalid), speedKmh, permittedKmh, message (DMI text)}; as the
+     procedure needs: eoa "next" (EoA at the next signal, no route), overlapM (SvL = EoA + overlap),
+     modeProfile {mode: OS|SH|LS, from, lengthM, ackM}, srDistanceM (SR), markers [{kind: trip |
+     override | stop, at|km, label}], trains [{train, mode: SL|NL|PS}] (other trains), radio
+     [{rbc, session: open|establishing|closed}] (session per RBC); level / RBC borders of the
+     Railway Script (borders) are drawn on the strip and give the level;
    - add_scenario_step {scenario, name, uml (OBU / RBC / IXL messages with numbers, e.g.
      "T -> R: M155 Initiation of communication session"), text ending with "**Expected:** ..."};
    - check_layout (0 issues) and export_drawing png: look at the step.

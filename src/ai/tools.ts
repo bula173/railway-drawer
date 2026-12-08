@@ -8,7 +8,8 @@
 import { generateTestSpec } from './test-spec-tool';
 import { onModelEvent } from '../core/graph-events';
 import { InternalEvent } from '@maxgraph/core';
-import type { Cell, EventObject, EventSource, Graph } from '@maxgraph/core';
+import type { Cell, EventObject, EventSource, Graph, GraphDataModel } from '@maxgraph/core';
+import { REVERSE_FADE_OPACITY, hasReversePoints, reverseFadeSegments } from '../railway/points-fade';
 import type { KindId } from '../railway/catalogue';
 import { ROUTES_LAYER_ID, addRoute } from '../railway/route-store';
 import { describePath, detectConflicts, findRoutePaths, routeRecords } from '../railway/routes';
@@ -257,7 +258,7 @@ const routesTool: Executor = async (target, input) => {
   if (action === 'find' || action === 'add') {
     const entry = signal('from');
     const exit = signal('to');
-    const found = findRoutePaths(buildTopology(objects), entry, exit);
+    const found = findRoutePaths(buildTopology(objects), entry, exit, { passShuntingSignals: true });
     if (action === 'find') {
       return ok(`Found ${found.paths.length} path(s) ${entry.id} → ${exit.id}`, {
         paths: found.paths.map((p, i) => ({ path: i, description: describePath(p), sections: p.sections, points: p.points.map((x) => `${x.id}:${x.position}`), metres: Math.round(p.metres) })),
@@ -359,6 +360,50 @@ const getRouteConflicts: Executor = async (target) => {
   });
 };
 
+/**
+ * Points in reverse fade their straight leg with a view overlay (points-fade.ts) that model exports
+ * do not contain: images get the same cover lines as cells (white at the overlay opacity), so the
+ * points position shows in exported PNG / SVG.
+ */
+export function withPointsFade(xml: string, model: GraphDataModel): string {
+  if (!hasReversePoints(model)) return xml;
+  const segments = reverseFadeSegments(model);
+  if (segments.length === 0) return xml;
+  const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  const root = doc.getElementsByTagName('root')[0];
+  const layer = Array.from(root?.children ?? []).find((el) => el.getAttribute('parent') === '0');
+  if (!root || !layer) return xml;
+  segments.forEach((seg, i) => {
+    if (seg.line.length < 2) return;
+    const cell = doc.createElement('mxCell');
+    cell.setAttribute('id', `rd-points-fade-${i + 1}`);
+    cell.setAttribute('style', `endArrow=none;html=1;rounded=0;strokeColor=#ffffff;strokeWidth=${seg.width + 2};opacity=${Math.round(REVERSE_FADE_OPACITY * 100)};`);
+    cell.setAttribute('edge', '1');
+    cell.setAttribute('parent', layer.getAttribute('id') ?? '1');
+    const geo = doc.createElement('mxGeometry');
+    geo.setAttribute('relative', '1');
+    geo.setAttribute('as', 'geometry');
+    const pt = (x: number, y: number, as?: string): Element => {
+      const el = doc.createElement('mxPoint');
+      el.setAttribute('x', String(Math.round(x * 100) / 100));
+      el.setAttribute('y', String(Math.round(y * 100) / 100));
+      if (as) el.setAttribute('as', as);
+      return el;
+    };
+    geo.appendChild(pt(seg.line[0].x, seg.line[0].y, 'sourcePoint'));
+    geo.appendChild(pt(seg.line[seg.line.length - 1].x, seg.line[seg.line.length - 1].y, 'targetPoint'));
+    if (seg.line.length > 2) {
+      const arr = doc.createElement('Array');
+      arr.setAttribute('as', 'points');
+      for (const q of seg.line.slice(1, -1)) arr.appendChild(pt(q.x, q.y));
+      geo.appendChild(arr);
+    }
+    cell.appendChild(geo);
+    root.appendChild(cell);
+  });
+  return new XMLSerializer().serializeToString(doc);
+}
+
 /** A draw.io model XML without one layer and its cells. */
 export function withoutLayer(xml: string, layerId: string): string {
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
@@ -392,7 +437,7 @@ const exportDrawing: Executor = async (target, input) => {
   let ext: string;
   // the route overlay (thick translucent arrows on the Routes layer) hides the layout under it:
   // left out of images unless asked for
-  const imageXml = (): string => (input.showRoutes === true ? target.modelXml() : withoutLayer(target.modelXml(), ROUTES_LAYER_ID));
+  const imageXml = (): string => withPointsFade(input.showRoutes === true ? target.modelXml() : withoutLayer(target.modelXml(), ROUTES_LAYER_ID), model);
   if (format === 'png') {
     if (!target.renderPng) fail('PNG export is not available here');
     const data = await target.renderPng!(imageXml());

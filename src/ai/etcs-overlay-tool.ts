@@ -27,6 +27,12 @@ import { readAttr } from '../railway/object-data';
 import { collectObjects } from '../railway/validation';
 import type { RailObject } from '../railway/validation';
 import { parseStyleString } from '../services/drawio-xml';
+import { applyStyleToCells } from '../services/style-edit';
+import { bordersOnTrack, trackLevelAt } from '../railway/borders';
+import type { BorderInfo } from '../railway/borders';
+import { readRuleSettings } from '../railway/rule-settings';
+import { styleOf } from '../railway/layout-lint';
+import { RADIO_STYLE_KEY } from './cell-tools';
 import { fail, findObject, ok, validIdsText } from './tool-kit';
 import type { Executor } from './tool-kit';
 
@@ -57,6 +63,41 @@ const MODE_NAMES: Record<string, string> = {
   AD: 'Automatic Driving',
   SM: 'Supervised Manoeuvre',
 };
+
+/** Overlap (m) behind the EoA when neither overlapM nor the rule settings give one. */
+export const DEFAULT_OVERLAP_M = 50;
+
+const PROFILE_COLORS: Record<string, string> = { OS: '#ef6c00', SH: '#6a1b9a', LS: '#00838f' };
+const MARKER_COLORS: Record<string, string> = { trip: '#d50000', override: '#8e24aa', stop: '#b71c1c', info: '#607d8b' };
+
+/** The overlap of the SvL: overlapM, else the rule settings' minimum overlap, else DEFAULT_OVERLAP_M. */
+export function overlapMetres(model: GraphDataModel, input: unknown): number {
+  if (typeof input === 'number' && input >= 0) return input;
+  const min = Number(readRuleSettings(model)['overlap-length']?.params?.min);
+  return Number.isFinite(min) && min > 0 ? min : DEFAULT_OVERLAP_M;
+}
+
+/** Round km tick step for a span (at most about 8 ticks). */
+export function kmTickStep(spanKm: number): number {
+  for (const step of [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10]) if (Math.abs(spanKm) / step <= 8) return step;
+  return 20;
+}
+
+function borderText(b: BorderInfo): string {
+  const lv = (x?: string): string => (x ? (x === 'NTC' ? 'NTC' : `L${x}`) : '?');
+  switch (b.type) {
+    case 'rbc':
+      return `${b.fromRbc ?? 'RBC'}|${b.toRbc ?? 'RBC'}`;
+    case 'rbcAnnouncement':
+      return `ann. ${b.toRbc ?? 'RBC'}`;
+    case 'levelAnnouncement':
+      return `ann. ${lv(b.toLevel)}`;
+    case 'ntc':
+      return `${lv(b.fromLevel)}|${b.ntc ?? 'NTC'}`;
+    default:
+      return `${lv(b.fromLevel)}|${lv(b.toLevel)}`;
+  }
+}
 
 const C = {
   confidence: '#1e88e5',
@@ -153,28 +194,58 @@ export const showEtcsState: Executor = async (target, input) => {
   const showConfidence = input.confidence !== false && since !== null;
   const err = since !== null ? confidenceInterval(since, accuracy, odometry) : null;
 
-  // ---- movement authority
+  // ---- movement authority (SvL = EoA + overlap)
   const routes = Array.isArray(input.routes) ? (input.routes as string[]) : [];
-  let ma: { eoaKm: number; svlKm: number; eoaId: string; analysis: ReturnType<typeof analyseSpeedProfile>; entryKm: number } | null = null;
+  const overlapM = overlapMetres(model, input.overlapM);
+  let ma: { eoaKm: number; svlKm: number; eoaId: string; analysis: ReturnType<typeof analyseSpeedProfile> | null; entryKm: number } | null = null;
   const warnings: string[] = [];
-  if (routes.length > 0 || (typeof input.eoa === 'string' && input.eoa)) {
-    const from = typeof input.from === 'string' && input.from ? input.from : undefined;
-    const built = buildSpeedProfile(model, routes.length > 0 ? { routes } : { from, to: String(input.eoa) });
-    if (!built.profile) fail(`no movement authority: ${built.error ?? 'no path'}; routes: ${validIdsText(objects, ['route'])}; signals: ${validIdsText(objects, ['signal'])}`);
-    const stored = readTrainParams(model);
-    const params = stored ?? normalizeTrainParams({ preset: 'etcs' });
-    const analysis = analyseSpeedProfile(built.profile!, params);
-    const p = analysis.profile;
-    const entry = findObject(objects, p.from, 'signal')[0];
-    const entryKm = entry ? kmOf(entry) : null;
-    if (entryKm === null) fail(`the MA start signal ${p.from} has no km`);
-    if (entry && trackOf(entry).toUpperCase() !== track!.id.toUpperCase()) warnings.push(`the MA starts on another track than the train (${trackOf(entry)}): x positions are approximate`);
-    const kmAtM = (m: number): number => entryKm! + (dir * m) / 1000;
-    ma = { eoaKm: kmAtM(p.eoaM), svlKm: kmAtM(p.svlM), eoaId: p.to, analysis, entryKm: entryKm! };
+  const signalsAhead = (): RailObject[] =>
+    objects
+      .filter((o) => o.kind.id === 'signal' && trackOf(o).toUpperCase() === track!.id.toUpperCase() && kmOf(o) !== null)
+      .filter((o) => ((o.values.direction || readAttr(o.cell, 'rdDirection') || 'nominal') !== 'reverse' ? 1 : -1) === dir)
+      .sort((x, y) => (kmOf(x)! - kmOf(y)!) * dir);
+  const eoaInput = typeof input.eoa === 'string' ? input.eoa.trim() : '';
+  if (routes.length > 0 || eoaInput) {
+    const ahead = signalsAhead();
+    // eoa "next": the next signal / marker board ahead of the front, facing the train (no route needed)
+    const eoaSignal =
+      eoaInput.toLowerCase() === 'next'
+        ? (ahead.find((o) => (kmOf(o)! - frontKm!) * dir > 1e-6) ?? fail(`no signal ahead of ${train!.id} on ${track!.id} facing it`))
+        : eoaInput
+          ? (findObject(objects, eoaInput, 'signal')[0] ?? fail(`EoA signal "${eoaInput}" not found; signals: ${validIdsText(objects, ['signal'])}`))
+          : null;
+    const from = typeof input.from === 'string' && input.from ? input.from : eoaSignal ? [...ahead].reverse().find((o) => (kmOf(o)! - frontKm!) * dir <= 1e-6)?.id : undefined;
+    const built = routes.length > 0 ? buildSpeedProfile(model, { routes }) : from ? buildSpeedProfile(model, { from, to: eoaSignal!.id }) : { profile: null, error: 'no signal in rear of the front' };
+    if (built.profile) {
+      const stored = readTrainParams(model);
+      const params = stored ?? normalizeTrainParams({ preset: 'etcs' });
+      const analysis = analyseSpeedProfile({ ...built.profile, svlM: built.profile.eoaM + overlapM }, params);
+      const p = analysis.profile;
+      const entry = findObject(objects, p.from, 'signal')[0];
+      const entryKm = entry ? kmOf(entry) : null;
+      if (entryKm === null) fail(`the MA start signal ${p.from} has no km`);
+      if (entry && trackOf(entry).toUpperCase() !== track!.id.toUpperCase()) warnings.push(`the MA starts on another track than the train (${trackOf(entry)}): x positions are approximate`);
+      const kmAtM = (m: number): number => entryKm! + (dir * m) / 1000;
+      ma = { eoaKm: kmAtM(p.eoaM), svlKm: kmAtM(p.svlM), eoaId: p.to, analysis, entryKm: entryKm! };
+    } else if (eoaSignal && kmOf(eoaSignal) !== null && trackOf(eoaSignal).toUpperCase() === track!.id.toUpperCase()) {
+      // no path for a speed profile: the MA arrow and the EoA / SvL markers without the chart
+      const eoaKm = kmOf(eoaSignal)!;
+      ma = { eoaKm, svlKm: eoaKm + (dir * overlapM) / 1000, eoaId: eoaSignal.id, analysis: null, entryKm: frontKm! };
+      warnings.push(`no speed profile to ${eoaSignal.id} (${built.error ?? 'no path'}): MA drawn without the chart`);
+    } else {
+      fail(`no movement authority: ${built.error ?? 'no path'}; routes: ${validIdsText(objects, ['route'])}; signals: ${validIdsText(objects, ['signal'])} (or eoa: "next")`);
+    }
   }
 
+  // ---- borders and the visible km range
+  const borders = bordersOnTrack(objects, track!.id);
+  const kmLo = Math.min(scale!.kmStart, scale!.kmEnd);
+  const kmHi = Math.max(scale!.kmStart, scale!.kmEnd);
+  const inRange = (km: number): boolean => km >= kmLo - 1e-9 && km <= kmHi + 1e-9;
+
   // ---- drawing
-  const y0 = Math.max(drawingBottom(model) + 40, trackY + 60);
+  // border labels need a row above the position row
+  const y0 = Math.max(drawingBottom(model) + 40, trackY + 60) + (borders.some((bd) => inRange(bd.km)) ? 16 : 0);
   const cells: Array<{ cell: Cell }> = [];
   const vertex = (label: string, x: number, y: number, w: number, h: number, style: string): void => {
     const cell = new Cell(label, new Geometry(x, y, w, h), parseStyleString(style));
@@ -195,16 +266,23 @@ export const showEtcsState: Executor = async (target, input) => {
     vertex(label, x, y, w, 12, `text;html=1;fontSize=8;align=${align};verticalAlign=middle;fontColor=${color};labelBackgroundColor=none;`);
 
   const frontX = xAt(frontKm!);
-  const rows = { position: y0, ma: y0 + 28, dmi: y0 + 50 };
+  const profileIn = input.modeProfile && typeof input.modeProfile === 'object' ? (input.modeProfile as Record<string, unknown>) : null;
+  const rows = { position: y0, ma: y0 + 28, profile: y0 + 44, dmi: y0 + (profileIn ? 62 : 50) };
   // position + confidence interval
   // the position text right of the front, else left of it, else a row up: never across the EoA / SvL markers
-  const markers = ma ? [xAt(ma.eoaKm), xAt(ma.svlKm)] : [];
+  const markers = [...(ma ? [xAt(ma.eoaKm), xAt(ma.svlKm)] : []), ...borders.filter((bd) => inRange(bd.km)).map((bd) => xAt(bd.km))];
+  // candidates: the full text right / left of the front, then the short text (without the
+  // parenthesis), then a row up (border labels sit higher still)
   const positionText = (label: string, left: number, right: number): void => {
-    const w = Math.min(230, label.length * 8 * 0.55 + 4);
-    const free = (x: number): boolean => x >= 4 && !markers.some((m) => m > x - 3 && m < x + w + 3);
-    if (free(right + 6)) text(label, right + 6, rows.position - 6, w, 'left', C.confidence);
-    else if (free(left - 6 - w)) text(label, left - 6 - w, rows.position - 6, w, 'right', C.confidence);
-    else text(label, Math.max(4, right + 6), rows.position - 22, w, 'left', C.confidence);
+    const short = label.replace(/\s*\(.*\)$/, '');
+    const tiny = /±\d+ m/.exec(label)?.[0] ?? '';
+    for (const t of [...new Set([label, short, tiny])].filter(Boolean)) {
+      const w = Math.min(230, t.length * 8 * 0.55 + 4);
+      const free = (x: number): boolean => x >= 4 && !markers.some((m) => m > x - 3 && m < x + w + 3);
+      if (free(right + 6)) return text(t, right + 6, rows.position - 6, w, 'left', C.confidence);
+      if (free(left - 6 - w)) return text(t, left - 6 - w, rows.position - 6, w, 'right', C.confidence);
+    }
+    text(label, Math.max(4, right + 6), rows.position - 22, Math.min(230, label.length * 8 * 0.55 + 4), 'left', C.confidence);
   };
   if (showConfidence && err !== null) {
     const lo = xAt(frontKm! - (dir * err) / 1000);
@@ -224,10 +302,13 @@ export const showEtcsState: Executor = async (target, input) => {
     const svlX = xAt(ma.svlKm);
     line([{ x: frontX, y: rows.ma }, { x: eoaX, y: rows.ma }], `endArrow=block;endFill=1;endSize=5;html=1;strokeColor=${C.ma};strokeWidth=2;`);
     const maText = `MA → EoA ${ma.eoaId} ${formatChainage(ma.eoaKm)}`;
-    // a short MA: the text goes beyond the EoA / SvL markers instead of across them
+    // the text never goes beyond the SvL: inside the arrow when it fits, else ending at the SvL
+    // (travel to the right) / starting at it (travel to the left), at worst over the train
     const maTextW = maText.length * 5.5 + 8;
-    const maTextX = Math.abs(eoaX - frontX) - 8 >= maTextW ? Math.min(frontX, eoaX) + 4 : Math.max(frontX, eoaX, svlX) + 6;
-    text(maText, maTextX, rows.ma - 13, 200, 'left', C.ma);
+    const lo = Math.min(frontX, eoaX);
+    const fits = Math.abs(eoaX - frontX) - 8 >= maTextW;
+    const maTextX = fits ? lo + 4 : dir > 0 ? Math.max(4, Math.min(lo + 4, svlX - maTextW)) : Math.max(4, svlX + 2, lo + 4);
+    text(maText, maTextX, rows.ma - 13, maTextW, 'left', C.ma);
     line([{ x: eoaX, y: rows.position - 10 }, { x: eoaX, y: rows.ma + 8 }], `endArrow=none;html=1;strokeColor=${C.eoa};strokeWidth=3;`);
     text('EoA', eoaX - 30, rows.ma + 8, 28, 'right', C.eoa);
     if (Math.abs(svlX - eoaX) > 1) {
@@ -235,15 +316,117 @@ export const showEtcsState: Executor = async (target, input) => {
       text('SvL', svlX + 3, rows.ma + 8, 28, 'left', C.svl);
     }
   }
+  // level / RBC / NTC borders of the track (Railway Script borders)
+  const bordersShown: string[] = [];
+  for (const bd of borders) {
+    if (!inRange(bd.km)) continue;
+    const x = xAt(bd.km);
+    const announcement = bd.type === 'levelAnnouncement' || bd.type === 'rbcAnnouncement';
+    line([{ x, y: rows.position - 26 }, { x, y: rows.ma + 8 }], `endArrow=none;html=1;strokeColor=#546e7a;strokeWidth=1.5;dashed=1;dashPattern=${announcement ? '1 3' : '6 2 1 2'};`);
+    text(borderText(bd), x - 40, rows.position - 38, 80, 'center', '#546e7a');
+    bordersShown.push(`${bd.id} ${borderText(bd)}`);
+  }
+  // other trains on the track (sleeping / non-leading / joining / the train ahead)
+  const othersShown: string[] = [];
+  for (const raw of Array.isArray(input.trains) ? (input.trains as Array<Record<string, unknown>>) : []) {
+    const other = findObject(objects, String(raw.train ?? ''), 'train')[0];
+    if (!other) {
+      warnings.push(`train "${String(raw.train ?? '')}" not found`);
+      continue;
+    }
+    const okm = typeof raw.frontKm === 'number' ? raw.frontKm : kmOf(other);
+    if (okm === null || trackOf(other).toUpperCase() !== track!.id.toUpperCase() || !inRange(okm)) {
+      warnings.push(`train ${other.id} is not on ${track!.id}: not shown`);
+      continue;
+    }
+    const ox = xAt(okm);
+    line([{ x: ox, y: rows.position - 7 }, { x: ox, y: rows.position + 7 }], 'endArrow=none;html=1;strokeColor=#78909c;strokeWidth=2;');
+    const omode = typeof raw.mode === 'string' ? raw.mode : '';
+    const olabel = `${other.id}${omode ? ` ${omode}` : ''}${typeof raw.label === 'string' && raw.label ? ` – ${raw.label}` : ''}`;
+    text(olabel, ox + 4, rows.position + 4, Math.min(200, olabel.length * 4.6 + 6), 'left', '#546e7a');
+    othersShown.push(olabel);
+  }
+  // mode profile (P80: OS / SH / LS) with its acknowledgement window
+  let profileShown: Record<string, unknown> | null = null;
+  if (profileIn) {
+    const pmode = String(profileIn.mode ?? 'OS');
+    const startSig = typeof profileIn.from === 'string' ? findObject(objects, profileIn.from, 'signal')[0] : undefined;
+    const startKm = typeof profileIn.startKm === 'number' ? profileIn.startKm : startSig ? kmOf(startSig) : ma ? ma.eoaKm : null;
+    if (startKm === null) fail('modeProfile needs startKm or from (or an MA: it then starts at the EoA)');
+    const lengthM = typeof profileIn.lengthM === 'number' ? profileIn.lengthM : 300;
+    const endKm = startKm! + (dir * lengthM) / 1000;
+    const color = PROFILE_COLORS[pmode] ?? '#ef6c00';
+    const xs = xAt(startKm!);
+    const xe = xAt(endKm);
+    vertex('', Math.min(xs, xe), rows.profile - 3, Math.max(2, Math.abs(xe - xs)), 6, `rounded=0;html=1;fillColor=${color};strokeColor=${color};opacity=60;`);
+    text(`${pmode} profile (P80) ${Math.round(lengthM)} m${typeof profileIn.speedKmh === 'number' ? `, ${Math.round(profileIn.speedKmh)} km/h` : ''}`, Math.min(xs, xe), rows.profile + 3, 170, 'left', color);
+    const ackM = typeof profileIn.ackM === 'number' ? profileIn.ackM : 0;
+    if (ackM > 0) {
+      const xa = xAt(startKm! - (dir * ackM) / 1000);
+      vertex('', Math.min(xa, xs), rows.profile - 2, Math.max(2, Math.abs(xs - xa)), 4, `rounded=0;html=1;fillColor=none;strokeColor=${color};dashed=1;dashPattern=2 2;`);
+      text('ack', Math.min(xa, xs), rows.profile - 13, 30, 'left', color);
+    }
+    profileShown = { mode: pmode, startKm: Math.round(startKm! * 1e4) / 1e4, endKm: Math.round(endKm * 1e4) / 1e4, ...(ackM > 0 ? { ackFromKm: Math.round((startKm! - (dir * ackM) / 1000) * 1e4) / 1e4 } : {}) };
+  }
+  // SR distance (D_NVSTFF, or the distance given with M2 / packet 13)
+  let srShown: Record<string, unknown> | null = null;
+  if (typeof input.srDistanceM === 'number' && input.srDistanceM > 0) {
+    const srKm = frontKm! + (dir * input.srDistanceM) / 1000;
+    const srX = xAt(srKm);
+    const y = ma ? rows.ma + 8 : rows.ma;
+    line([{ x: frontX, y }, { x: srX, y }], 'endArrow=block;endFill=0;endSize=5;html=1;strokeColor=#ef6c00;strokeWidth=1.5;dashed=1;');
+    line([{ x: srX, y: y - 6 }, { x: srX, y: y + 6 }], 'endArrow=none;html=1;strokeColor=#ef6c00;strokeWidth=2;');
+    const label = `SR distance ${Math.round(input.srDistanceM)} m`;
+    text(label, dir > 0 ? Math.max(4, srX - label.length * 5 - 8) : srX + 4, y - 13, label.length * 5 + 6, 'left', '#ef6c00');
+    srShown = { endKm: Math.round(srKm * 1e4) / 1e4 };
+  }
+  // trip / override / stop / info markers
+  const markersShown: string[] = [];
+  for (const raw of Array.isArray(input.markers) ? (input.markers as Array<Record<string, unknown>>) : []) {
+    const sig = typeof raw.at === 'string' ? findObject(objects, raw.at)[0] : undefined;
+    const km = typeof raw.km === 'number' ? raw.km : sig ? kmOf(sig) : null;
+    if (km === null || !inRange(km)) {
+      warnings.push(`marker ${JSON.stringify(raw.label ?? raw.kind ?? '')}: no km on ${track!.id}`);
+      continue;
+    }
+    const kind = typeof raw.kind === 'string' ? raw.kind : 'info';
+    const color = MARKER_COLORS[kind] ?? MARKER_COLORS.info;
+    const x = xAt(km);
+    line([{ x, y: rows.position - 12 }, { x, y: rows.ma + 10 }], `endArrow=none;html=1;strokeColor=${color};strokeWidth=2;${kind === 'override' ? 'dashed=1;' : ''}`);
+    vertex('', x - 4, rows.position - 16, 8, 8, `${kind === 'trip' ? 'triangle;direction=south;' : 'ellipse;'}html=1;fillColor=${color};strokeColor=${color};`);
+    const label = typeof raw.label === 'string' && raw.label ? raw.label : kind;
+    text(label, x + 6, rows.position - 18, Math.min(160, label.length * 4.6 + 6), 'left', color);
+    markersShown.push(`${label} ${formatChainage(km)}`);
+  }
+  // radio session per RBC: open = the drawn radio link, closed = grey and faint, establishing = dotted
+  const radioIn = Array.isArray(input.radio) ? (input.radio as Array<Record<string, unknown>>) : [];
+  const radioEdits: Array<{ edge: Cell; session: string }> = [];
+  for (const r of radioIn) {
+    const rbcId = typeof r.rbc === 'string' ? r.rbc.trim().toUpperCase() : '';
+    const session = String(r.session ?? 'open');
+    const edges = (train!.cell.getEdges?.() ?? []).filter((e) => {
+      if (styleOf(e)[RADIO_STYLE_KEY] !== '1') return false;
+      if (!rbcId) return true;
+      const other = e.getTerminal(true) === train!.cell ? e.getTerminal(false) : e.getTerminal(true);
+      const o = other ? objects.find((x) => x.cell === other) : undefined;
+      return !!o && o.id.toUpperCase() === rbcId;
+    });
+    if (edges.length === 0) warnings.push(`no radio link ${rbcId ? `from ${rbcId} ` : ''}to ${train!.id} (connect_cells preset radio)`);
+    for (const edge of edges) radioEdits.push({ edge, session });
+  }
+  const radioLine = radioIn.map((r) => `${typeof r.rbc === 'string' && r.rbc ? r.rbc : 'RBC'}: session ${String(r.session ?? 'open')}`).join(' · ');
+
   // DMI-like box
   const mode = typeof input.mode === 'string' ? input.mode : '';
-  const level = typeof input.level === 'string' ? input.level : (train!.values.etcsLevel ?? '');
+  const trackLevel = trackLevelAt(borders, track!.id, frontKm!, nominal ? 'nominal' : 'reverse');
+  const level = typeof input.level === 'string' ? input.level : (trackLevel ?? train!.values.etcsLevel ?? '');
   const v = typeof input.speedKmh === 'number' ? `V ${Math.round(input.speedKmh)} km/h` : '';
-  const vp = typeof input.permittedKmh === 'number' ? `V perm ${Math.round(input.permittedKmh)} km/h` : ma ? `V perm ${Math.round(ma.analysis.braking.keyPoints.lineSpeedKmh)} km/h` : '';
+  const vp = typeof input.permittedKmh === 'number' ? `V perm ${Math.round(input.permittedKmh)} km/h` : ma?.analysis ? `V perm ${Math.round(ma.analysis.braking.keyPoints.lineSpeedKmh)} km/h` : '';
   const lines = [
     `<b>${train!.id}</b>${mode ? ` · <b>${mode}</b> ${MODE_NAMES[mode] ?? ''}` : ''}${level ? ` · Level ${level}` : ''}`,
     [v, vp].filter(Boolean).join(' · '),
     typeof input.message === 'string' ? input.message : '',
+    radioLine,
   ].filter(Boolean);
   const dmiW = 230;
   // wrapped lines (8 px font, about 0.55 em per character) decide the box height
@@ -254,7 +437,7 @@ export const showEtcsState: Executor = async (target, input) => {
   vertex(lines.join('<br>'), dmiX, rows.dmi, dmiW, dmiH, `rounded=1;html=1;whiteSpace=wrap;fontSize=8;align=left;spacingLeft=6;fillColor=light-dark(#f5f9ff, #1c2733);strokeColor=${C.confidence};fontColor=${C.text};`);
   let chart: Record<string, unknown> | null = null;
   // speed-distance chart
-  if (ma && input.chart !== false) {
+  if (ma && ma.analysis && input.chart !== false) {
     const top = rows.dmi + dmiH + 36;
     const h = 90;
     const samples = ma.analysis.braking.samples;
@@ -282,7 +465,19 @@ export const showEtcsState: Executor = async (target, input) => {
     text('— permitted  - - SBI  — EBI  - - EBD  — MRSP', narrow ? x0 : x1 - 230, top - 14, 230, narrow ? 'left' : 'right');
     // the current speed at the front (on the chart's edge when the front is still before the MA start)
     if (typeof input.speedKmh === 'number') vertex('', Math.max(x0, Math.min(x1, frontX)) - 3, ym(input.speedKmh) - 3, 6, 6, `ellipse;html=1;fillColor=${C.confidence};strokeColor=${C.confidence};`);
-    chart = { curves: drawn, vmaxKmh: Math.round(vmax / 1.15) };
+    // x axis: km of the line under the chart (round steps)
+    const kmA = ma.entryKm;
+    const kmB = ma.entryKm + (dir * p.svlM) / 1000;
+    const step = kmTickStep(kmB - kmA);
+    const ticks: number[] = [];
+    for (let i = Math.ceil((Math.min(kmA, kmB) - 1e-9) / step); i * step <= Math.max(kmA, kmB) + 1e-9; i++) ticks.push(Math.round(i * step * 1e4) / 1e4);
+    for (const km of ticks) {
+      const x = xAt(km);
+      line([{ x, y: top + h }, { x, y: top + h + 4 }], 'endArrow=none;html=1;strokeColor=light-dark(#b0b0b0, #606060);');
+      text(formatChainage(km), x - 24, top + h + 4, 48, 'center');
+    }
+    text('km', x1 + 4, top + h - 6, 20, 'left');
+    chart = { curves: drawn, vmaxKmh: Math.round(vmax / 1.15), kmTicks: ticks, svlM: Math.round(p.svlM) };
   }
 
   model.beginUpdate();
@@ -296,10 +491,25 @@ export const showEtcsState: Executor = async (target, input) => {
       cell.setId(`${ETCS_OVERLAY_LAYER_ID}-${i + 1}`);
       model.add(layer, cell);
     });
+    for (const { edge, session } of radioEdits) {
+      applyStyleToCells(target.graph, [edge], (style) => {
+        if (session === 'closed' || session === 'none') {
+          if (style.rdRadioStroke === undefined) style.rdRadioStroke = style.strokeColor === undefined ? 'default' : style.strokeColor;
+          style.strokeColor = '#9e9e9e';
+          style.opacity = 35;
+        } else if (style.rdRadioStroke !== undefined) {
+          style.strokeColor = style.rdRadioStroke === 'default' ? undefined : style.rdRadioStroke;
+          style.opacity = undefined;
+          style.rdRadioStroke = undefined;
+        }
+        if (session === 'establishing') style.dashPattern = '1 3';
+        else if (style.dashPattern === '1 3') style.dashPattern = undefined;
+      });
+    }
   } finally {
     model.endUpdate();
   }
-  const k = ma?.analysis.braking.keyPoints;
+  const k = ma?.analysis?.braking.keyPoints;
   return ok(`ETCS state of ${train!.id}${mode ? ` (${mode}` : ''}${level ? `${mode ? ', ' : ' ('}L${level})` : mode ? ')' : ''}: front ${formatChainage(frontKm!)}${err !== null && showConfidence ? ` ±${Math.round(err)} m` : ''}${ma ? `, MA to ${ma.eoaId}` : ', no MA'}`, {
     train: train!.id,
     frontKm: r1(frontKm! * 1000) / 1000,
@@ -309,12 +519,18 @@ export const showEtcsState: Executor = async (target, input) => {
     maxSafeFrontKm: err !== null ? Math.round((frontKm! + (dir * err) / 1000) * 1e4) / 1e4 : null,
     ...(ma
       ? {
-          ma: { eoa: ma.eoaId, eoaKm: Math.round(ma.eoaKm * 1e4) / 1e4, svlKm: Math.round(ma.svlKm * 1e4) / 1e4, lengthM: Math.round(Math.abs(ma.eoaKm - frontKm!) * 1000), lineSpeedKmh: k ? r1(k.lineSpeedKmh) : null, ebiStartM: k ? r1(k.ebiM) : null, indicationM: k ? r1(k.indicationM) : null },
+          ma: { eoa: ma.eoaId, eoaKm: Math.round(ma.eoaKm * 1e4) / 1e4, svlKm: Math.round(ma.svlKm * 1e4) / 1e4, overlapM: Math.round(overlapM), lengthM: Math.round(Math.abs(ma.eoaKm - frontKm!) * 1000), lineSpeedKmh: k ? r1(k.lineSpeedKmh) : null, ebiStartM: k ? r1(k.ebiM) : null, indicationM: k ? r1(k.indicationM) : null },
         }
       : {}),
     ...(mode ? { mode, modeName: MODE_NAMES[mode] ?? mode } : {}),
     ...(level ? { level } : {}),
     ...(chart ? { chart } : {}),
+    ...(bordersShown.length ? { borders: bordersShown } : {}),
+    ...(othersShown.length ? { otherTrains: othersShown } : {}),
+    ...(profileShown ? { modeProfile: profileShown } : {}),
+    ...(srShown ? { srDistance: srShown } : {}),
+    ...(markersShown.length ? { markers: markersShown } : {}),
+    ...(radioEdits.length ? { radio: radioIn.map((r) => ({ rbc: r.rbc ?? null, session: r.session ?? 'open' })) } : {}),
     cells: cells.length,
     ...(warnings.length ? { warnings } : {}),
   });

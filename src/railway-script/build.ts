@@ -77,6 +77,12 @@ function withStroke(style: string, color: string): string {
 /** Axle counter with its ID below the track (a reverse signal stands above at the same km). */
 export const AXLE_COUNTER_LABEL_BELOW = 'ellipse;whiteSpace=wrap;html=1;fillColor=#000000;strokeColor=#000000;labelPosition=center;verticalLabelPosition=bottom;align=center;verticalAlign=top;fontSize=9;';
 
+/**
+ * A train's ID above its body (the library draws it white inside the group, where the body and nose
+ * children paint over it: no ID on the canvas or in exports).
+ */
+export const TRAIN_LABEL_STYLE = 'labelPosition=center;verticalLabelPosition=top;align=center;verticalAlign=bottom;spacingBottom=12;fontSize=8;fontStyle=1;fontColor=light-dark(#0d47a1, #90caf9);';
+
 export function signalLabelStyle(direction: string): string {
   return direction === 'reverse'
     ? 'labelPosition=center;verticalLabelPosition=top;align=center;verticalAlign=bottom;spacingBottom=-2;fontSize=9;'
@@ -121,6 +127,8 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
   }
   // spot objects
   const centres = new Map<ScriptObject, Pt>();
+  /** Border boards moved to the other side of the track (their label follows). */
+  const flipped = new Set<ScriptObject>();
   const parking: ScriptObject[] = [];
   // where signals stand, by direction (an axle counter's ID moves below the track when only a
   // reverse signal, which stands above with its foot reaching right, is at the same km)
@@ -148,7 +156,17 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
     const sym = symbols.forItem(o);
     const size = sym ? { w: sym.w, h: sym.h } : (([w, h]) => ({ w, h }))(defaultSize(o.kind, o.values.signalType));
     let c: Pt | null = at ? centreOnTrack(o.kind, o.values.direction ?? o.attrs.rdDirection ?? '', at, size, model.page.laneSpacing) : null;
-    if (c && at && o.kind === 'signal' && Math.abs(at.dir.y) < 0.2) {
+    // a border board at the km of a signal / marker board (a level or RBC border at a marker board)
+    // stands on the other side of the track instead of on top of it
+    if (c && at && o.kind === 'border' && Math.abs(at.dir.y) < 0.2) {
+      const side = Math.sign(c.y - at.point.y);
+      const clash = [...centres.entries()].some(([other, q]) => other.kind === 'signal' && other.trackId === o.trackId && Math.abs(q.x - c!.x) < size.w && Math.sign(q.y - at.point.y) === side);
+      if (clash && side !== 0) {
+        c = { x: c.x, y: at.point.y - (c.y - at.point.y) };
+        flipped.add(o);
+      }
+    }
+    if (c && at && (o.kind === 'signal' || o.kind === 'border') && Math.abs(at.dir.y) < 0.2) {
       const side = Math.sign(c.y - at.point.y);
       const near = frames.some((f) => f.track === o.trackId && Math.abs(f.y - at.point.y) < 1 && f.x0 < c!.x + size.w / 2 - 2 && f.x1 > c!.x - size.w / 2 + 2);
       const inner = side > 0 ? c.y - size.h / 2 - at.point.y : at.point.y - (c.y + size.h / 2);
@@ -173,7 +191,7 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
       // a border shows the transition it stands for after its ID ("LT1 L1→L2")
       const transition = o.kind === 'border' ? borderTransitionText(o.values) : '';
       const label: Record<string, string> = signal ? { label: transition ? `${ID_PLACEHOLDER} ${transition}` : ID_PLACEHOLDER, placeholders: '1' } : trainLabel ? { label: trainLabel, placeholders: '1' } : {};
-      b.symbol(sym, { ...dataAttrs(o, `symbol:${symbols.titleFor(o) ?? ''}`), ...label }, c, o.id, signal ? signalLabelStyle(o.values.direction ?? '') : '');
+      b.symbol(sym, { ...dataAttrs(o, `symbol:${symbols.titleFor(o) ?? ''}`), ...label }, c, o.id, signal ? signalLabelStyle(flipped.has(o) ? ((o.values.direction ?? '') === 'reverse' ? 'nominal' : 'reverse') : (o.values.direction ?? '')) : trainLabel ? TRAIN_LABEL_STYLE : '');
     } else {
       const at = layout.onTrack.get(o)?.point;
       const below = o.kind === 'axleCounter' && !!at && near(reverseSignals, at) && !near(nominalSignals, at);
@@ -257,7 +275,7 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
         const values: Record<string, string> = { ...r.values };
         let line: Pt[] | null = null;
         if (entry && exit) {
-          const paths = findRoutePaths(topo, entry, exit, { maxPaths: 16 }).paths;
+          const paths = findRoutePaths(topo, entry, exit, { maxPaths: 16, passShuntingSignals: true }).paths;
           const path = choosePath(paths, r.via, r.sections);
           if (path) {
             line = path.line;

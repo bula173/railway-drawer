@@ -100,7 +100,7 @@ function pathOfRoute(topo: Topology, signals: Map<string, RailObject> | undefine
   const entry = signals?.get(upper(entryId));
   const exit = signals?.get(upper(exitId));
   if (!entry || !exit) return { error: `Route ${r.id}: ${!entry ? `entry signal "${entryId}"` : `exit signal "${exitId}"`} not found` };
-  const found = findRoutePaths(topo, entry, exit, { maxPaths: 16 });
+  const found = findRoutePaths(topo, entry, exit, { maxPaths: 16, passShuntingSignals: true });
   if (found.paths.length === 0) return { error: `Route ${r.id}: ${found.problem ?? 'no path in the drawing'}` };
   const sections = splitRefList(r.values.sections).map(upper);
   const exact = found.paths.find((p) => p.sections.map(upper).join(',') === sections.join(','));
