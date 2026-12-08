@@ -18,7 +18,7 @@ import { findRoutePaths, formatPointsList } from '../railway/routes';
 import { buildTopology } from '../railway/topology';
 import { collectObjects, indexObjects } from '../railway/validation';
 import type { LibraryEntry } from '../drawio-shapes/engine';
-import { BALISE_GROUP_STYLE, ModelBuilder, SECTION_LINE_STYLE, Symbols, defaultSize, fallbackStyle } from '../railway/schematic';
+import { BALISE_GROUP_STYLE, ModelBuilder, SECTION_LINE_STYLE, Symbols, borderTransitionText, defaultSize, fallbackStyle } from '../railway/schematic';
 import { importDrawioXmlIntoModel, registerDrawioCodecs } from '../services/drawio-xml';
 import { placeLabels } from '../railway/label-placement';
 import type { Layout, LayoutIssue } from './layout';
@@ -167,10 +167,12 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
     if (sym) {
       // signals and marker boards show their ID on the side away from the track (a nominal signal
       // stands below a left-to-right track: ID below; a reverse one above: ID above)
-      const signal = o.kind === 'signal';
+      const signal = o.kind === 'signal' || o.kind === 'border';
       // a train shows its ID and its direction of travel (the library text says only "ETCS L2")
       const trainLabel = o.kind === 'train' ? (o.values.direction === 'reverse' ? `◀ ${ID_PLACEHOLDER}` : `${ID_PLACEHOLDER} ▶`) : null;
-      const label: Record<string, string> = signal ? { label: ID_PLACEHOLDER, placeholders: '1' } : trainLabel ? { label: trainLabel, placeholders: '1' } : {};
+      // a border shows the transition it stands for after its ID ("LT1 L1→L2")
+      const transition = o.kind === 'border' ? borderTransitionText(o.values) : '';
+      const label: Record<string, string> = signal ? { label: transition ? `${ID_PLACEHOLDER} ${transition}` : ID_PLACEHOLDER, placeholders: '1' } : trainLabel ? { label: trainLabel, placeholders: '1' } : {};
       b.symbol(sym, { ...dataAttrs(o, `symbol:${symbols.titleFor(o) ?? ''}`), ...label }, c, o.id, signal ? signalLabelStyle(o.values.direction ?? '') : '');
     } else {
       const at = layout.onTrack.get(o)?.point;

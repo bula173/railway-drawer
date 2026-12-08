@@ -26,7 +26,8 @@ export type KindId =
   | 'axleCounter'
   | 'insulatedJoint'
   | 'train'
-  | 'route';
+  | 'route'
+  | 'border';
 
 export type FieldType =
   /** free text */
@@ -103,6 +104,13 @@ const notesField = (): FieldDef => field('notes', 'Remarks', 'text');
 const speedField = (): FieldDef => field('speedLimit', 'Speed limit', 'number', { unit: 'km/h', min: 0, max: 600, help: 'Line speed (ETCS SSP packet 27, train run)' });
 const gradientField = (): FieldDef =>
   field('gradient', 'Gradient', 'text', { unit: '‰', help: '+ rising left to right; or from km on: "12.000:+3.5; 12+450:-2" (ETCS packet 21)' });
+
+/** ETCS levels (train level, border from / to levels). */
+export const ETCS_LEVEL_OPTIONS: FieldOption[] = opts(['0', 'Level 0'], ['1', 'Level 1'], ['2', 'Level 2'], ['3', 'Level 3'], ['NTC', 'NTC']);
+
+/** ETCS border / board types (kind `border`). */
+export const BORDER_TYPES = ['level', 'ntc', 'rbc', 'levelAnnouncement', 'rbcAnnouncement'] as const;
+export type BorderType = (typeof BORDER_TYPES)[number];
 
 export const KINDS: readonly KindDef[] = [
   {
@@ -283,7 +291,7 @@ export const KINDS: readonly KindDef[] = [
     idPrefix: 'TR',
     fields: [
       idField('Train ID'),
-      field('etcsLevel', 'ETCS level', 'enum', { options: opts(['0', 'Level 0'], ['1', 'Level 1'], ['2', 'Level 2'], ['3', 'Level 3'], ['NTC', 'NTC']) }),
+      field('etcsLevel', 'ETCS level', 'enum', { options: ETCS_LEVEL_OPTIONS }),
       field('maxSpeed', 'Max speed', 'number', { unit: 'km/h', min: 0, max: 600 }),
       field('length', 'Length', 'number', { unit: 'm', min: 0 }),
       field('rbcId', 'RBC', 'ref', { refKinds: ['rbc'] }),
@@ -303,6 +311,29 @@ export const KINDS: readonly KindDef[] = [
       field('sections', 'Track sections', 'refList', { refKinds: TRACK_KINDS, help: 'In order, comma separated' }),
       field('overlap', 'Overlap', 'refList', { refKinds: TRACK_KINDS, help: 'Sections beyond the exit signal (optional)' }),
       field('length', 'Length', 'number', { unit: 'm', min: 0 }),
+      notesField(),
+    ],
+  },
+  {
+    // ETCS level transition / NTC border / RBC border boards and their announcement boards: where
+    // the trackside changes level or RBC (SUBSET-026 5.10, 5.15). Not signals: no route ends here.
+    id: 'border',
+    label: 'ETCS border',
+    plural: 'ETCS borders',
+    idPrefix: 'LT',
+    fields: [
+      idField('Border ID', 'e.g. LT1'),
+      field('borderType', 'Type', 'enum', {
+        options: opts(['level', 'Level transition border'], ['ntc', 'NTC border (level NTC)'], ['rbc', 'RBC border (handover)'], ['levelAnnouncement', 'Level transition announcement'], ['rbcAnnouncement', 'RBC border announcement']),
+      }),
+      field('direction', 'Direction', 'enum', { options: DIRECTION, help: 'Travel direction the border applies to (the board faces it)' }),
+      kmField(),
+      trackField(),
+      field('fromLevel', 'From level', 'enum', { options: ETCS_LEVEL_OPTIONS }),
+      field('toLevel', 'To level', 'enum', { options: ETCS_LEVEL_OPTIONS }),
+      field('ntc', 'National system', 'text', { help: 'NTC border: the national system, e.g. SHP, PZB' }),
+      field('fromRbc', 'From RBC', 'ref', { refKinds: ['rbc'] }),
+      field('toRbc', 'To RBC', 'ref', { refKinds: ['rbc'] }),
       notesField(),
     ],
   },

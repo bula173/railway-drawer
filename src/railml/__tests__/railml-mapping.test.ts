@@ -13,9 +13,9 @@ import { IdAllocator, isNcName, ncName } from '../xml';
 const doc = (name: string): string => readFileSync(resolve(__dirname, '../../..', name), 'utf8');
 
 describe('railML mapping', () => {
-  it('covers every catalogue kind; LEU and train are the unmapped ones', () => {
+  it('covers every catalogue kind; LEU, train and ETCS border are the unmapped ones', () => {
     expect(KIND_MAPPINGS.map((m) => m.kind).sort()).toEqual(KINDS.map((k) => k.id).sort());
-    expect([...UNMAPPED_KINDS].sort()).toEqual(['leu', 'train']);
+    expect([...UNMAPPED_KINDS].sort()).toEqual(['border', 'leu', 'train']);
     for (const m of KIND_MAPPINGS) {
       const kind = KINDS.find((k) => k.id === m.kind)!;
       for (const key of m.mapped) expect(kind.fields.some((f) => f.key === key)).toBe(true);

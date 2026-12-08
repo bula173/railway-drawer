@@ -29,7 +29,7 @@ describe('catalogue', () => {
   it('every kind has a required ID field and rd-prefixed attributes', () => {
     expect(KINDS.map((k) => k.id)).toEqual([
       'signal', 'balise', 'baliseGroup', 'track', 'trackSection', 'points', 'levelCrossing',
-      'bufferStop', 'rbc', 'leu', 'axleCounter', 'insulatedJoint', 'train', 'route',
+      'bufferStop', 'rbc', 'leu', 'axleCounter', 'insulatedJoint', 'train', 'route', 'border',
     ]);
     for (const kind of KINDS) {
       expect(kind.fields[0]).toMatchObject({ key: 'id', attr: 'rdId', required: 'error' });

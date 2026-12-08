@@ -205,6 +205,7 @@ export function buildRailwayScriptSchema(): JsonSchema {
     levelCrossing: objectDef('levelCrossing', {}, ['id', 'at']),
     bufferStop: objectDef('bufferStop', { at: { anyOf: [ref('km'), { enum: ['start', 'end'] }], description: 'km, or the track end (start/end)', 'x-expected': 'a km value, "start" or "end"' } }, ['id', 'at']),
     leu: objectDef('leu', {}, ['id', 'at']),
+    border: objectDef('border', {}, ['id', 'at']),
     rbc: objectDef('rbc', {}, ['id']),
     train: objectDef(
       'train',

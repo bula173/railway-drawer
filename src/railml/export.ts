@@ -33,7 +33,7 @@ import type { Issue, RailObject } from '../railway/validation';
 import { collectObjects, indexObjects, validateModel } from '../railway/validation';
 import { BASE_STYLE_ATTR, RUNTIME_STATE_ATTRS, parseBaseStyles, styleWithoutState } from '../railway/states';
 import { parseStyleString, styleToString } from '../services/drawio-xml';
-import { KIND_MAPPINGS, mappingOf, protectionToRailml, technologyToRailml } from './mapping';
+import { KIND_MAPPINGS, UNMAPPED_KINDS, mappingOf, protectionToRailml, technologyToRailml } from './mapping';
 import type { ApplyResult } from './preserve';
 import { PreservedStore, applyPreserved, readPreserved } from './preserve';
 import { ensureOrdered, insertOrdered } from './schema-order';
@@ -690,7 +690,7 @@ export function exportRailml(model: GraphDataModel, options: RailmlExportOptions
     if (ext.children.length > 0) root.appendChild(ext);
   }
   for (const o of objects) {
-    if (o.kind.id === 'leu' || o.kind.id === 'train') {
+    if (UNMAPPED_KINDS.includes(o.kind.id)) {
       problem(extensionOnly, o, extension ? `${describe(o)}: no railML 3.2 element, kept in the rd extension` : `${describe(o)}: no railML 3.2 element, not exported`);
     }
   }
@@ -764,7 +764,7 @@ function extensionAttrs(o: RailObject, ctx: ExtContext): Record<string, string> 
       out.h = num(Number(geo.height) || 0, 2);
     }
   }
-  if (!ctx.exported || o.kind.id === 'leu' || o.kind.id === 'train') {
+  if (!ctx.exported || UNMAPPED_KINDS.includes(o.kind.id)) {
     const c = centerOf(cell);
     if (c) {
       out.x = num(c.x, 2);

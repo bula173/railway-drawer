@@ -460,7 +460,7 @@ export function readScriptModel(doc: unknown): ReadResult {
   }
   // references inside catalogue fields (balise group LEU, train RBC)
   for (const o of model.objects) {
-    for (const [field, kind] of [['leuId', 'leu'], ['rbcId', 'rbc']] as const) {
+    for (const [field, kind] of [['leuId', 'leu'], ['rbcId', 'rbc'], ['fromRbc', 'rbc'], ['toRbc', 'rbc']] as const) {
       const v = o.values[field];
       if (v && !model.byMatch.has(matchKey(kind, v))) issues.push({ severity: 'warning', path: o.path, message: `${getKind(o.kind)!.label} ${o.id}: unknown ${getKind(kind)!.label} "${v}"` });
     }

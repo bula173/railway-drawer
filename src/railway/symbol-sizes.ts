@@ -39,6 +39,8 @@ export function symbolClassOf(kind: KindId | null | undefined, signalType = ''):
   switch (kind) {
     case 'signal':
       return BOARD_SIGNAL_TYPES.has(signalType) ? 'board' : 'signal';
+    case 'border':
+      return 'board';
     case 'balise':
     case 'axleCounter':
     case 'insulatedJoint':

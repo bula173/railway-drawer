@@ -125,6 +125,8 @@ export class Symbols {
         return this.get('tc') ? 'tc' : null;
       case 'train':
         return `train ${dir === 'reverse' ? 'left' : 'right'}`;
+      case 'border':
+        return `border ${it.values.borderType || 'level'} ${borderFaceText(it.values)} ${borderTransitionText(it.values)} ${dir === 'reverse' ? 'left' : 'right'}`.replace(/\s+/g, ' ');
       default:
         return null;
     }
@@ -134,6 +136,7 @@ export class Symbols {
   forItem(it: { kind: KindId; values: Record<string, string> }): LibrarySymbol | null {
     if (it.kind === 'signal' && BOARD_SIGNAL_TYPES.has(it.values.signalType ?? '')) return markerBoardSymbol(it.values.signalType, it.values.direction ?? '');
     if (it.kind === 'train') return trainSymbol(it.values.direction ?? '');
+    if (it.kind === 'border') return borderBoardSymbol(it.values);
     const t = this.titleFor(it);
     return t ? this.get(t) : null;
   }
@@ -171,6 +174,63 @@ export function markerBoardSymbol(signalType: string, direction: string): Librar
     `<mxGeometry x="${r2(X(fx, fw))}" y="${r2(fy)}" width="${fw}" height="${fh}" as="geometry"/></mxCell>` +
     '</root></mxGraphModel>';
   return { title: `marker board ${signalType} ${reverse ? 'left' : 'right'}`, xml, w: B.w, h: B.h };
+}
+
+const levelText = (level: string | undefined): string => (!level ? '' : level === 'NTC' ? 'NTC' : `L${level}`);
+
+/**
+ * The text on an ETCS border board's face: the level entered (L2, NTC or the national system),
+ * the RBC taken over (RBC2), as on the real boards; '' when the data does not say.
+ */
+export function borderFaceText(values: Record<string, string>): string {
+  const type = values.borderType || 'level';
+  if (type === 'rbc' || type === 'rbcAnnouncement') return values.toRbc || 'RBC';
+  if (type === 'ntc') return values.ntc || 'NTC';
+  return levelText(values.toLevel) || (values.ntc ? values.ntc : 'L?');
+}
+
+/** The transition an ETCS border stands for, for its label: "L1→L2", "L2→NTC SHP", "RBC1→RBC2" ('' when unknown). */
+export function borderTransitionText(values: Record<string, string>): string {
+  const type = values.borderType || 'level';
+  if (type === 'rbc' || type === 'rbcAnnouncement') return values.fromRbc || values.toRbc ? `${values.fromRbc || '?'}→${values.toRbc || '?'}` : '';
+  const to = type === 'ntc' ? ['NTC', values.ntc].filter(Boolean).join(' ') : levelText(values.toLevel);
+  const from = levelText(values.fromLevel);
+  return from || to ? `${from || '?'}→${to || '?'}` : '';
+}
+
+const BORDER_FACE = 'rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;strokeWidth=1;fontColor=#000000;fontSize=7;fontStyle=1;';
+const ANNOUNCEMENT_FACE = 'shape=card;size=5;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;strokeWidth=1;fontColor=#000000;fontSize=7;fontStyle=1;';
+
+/**
+ * An ETCS border board (kind `border`: level transition, NTC, RBC border, announcements) in the
+ * board box like the railway library's "Level Transition" / "RBC Border" boards: a post, an arm and
+ * a white face with the level / RBC entered (announcements: a card face). Nominal = post left.
+ */
+export function borderBoardSymbol(values: Record<string, string>): LibrarySymbol {
+  const B = SYMBOL_SIZES.board;
+  const [fw, fh] = B.face;
+  const reverse = values.direction === 'reverse';
+  const X = (x: number, w = 0): number => (reverse ? B.w - x - w : x);
+  const a0 = 1 + B.arm;
+  const fx = a0 + (B.w - a0 - fw) / 2;
+  const fy = (B.h - fh) / 2;
+  const type = values.borderType || 'level';
+  const face = type.endsWith('Announcement') ? ANNOUNCEMENT_FACE : BORDER_FACE;
+  const text = borderFaceText(values).replace(/[<>&"]/g, '');
+  const line = 'endArrow=none;html=1;rounded=0;strokeColor=#000000;strokeWidth=2;';
+  const edge = (id: string, x1: number, y1: number, x2: number, y2: number): string =>
+    `<mxCell id="${id}" style="${line}" edge="1" parent="2"><mxGeometry relative="1" as="geometry">` +
+    `<mxPoint x="${r2(x1)}" y="${r2(y1)}" as="sourcePoint"/><mxPoint x="${r2(x2)}" y="${r2(y2)}" as="targetPoint"/></mxGeometry></mxCell>`;
+  const xml =
+    '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>' +
+    `<mxCell id="2" value="" style="group;verticalLabelPosition=top;verticalAlign=bottom;fontSize=9;" vertex="1" parent="1" connectable="0">` +
+    `<mxGeometry width="${B.w}" height="${B.h}" as="geometry"/></mxCell>` +
+    edge('3', X(1), 0, X(1), B.h) +
+    edge('4', X(1), B.h / 2, X(fx), B.h / 2) +
+    `<mxCell id="5" value="${text}" style="${face}" vertex="1" parent="2">` +
+    `<mxGeometry x="${r2(X(fx, fw))}" y="${r2(fy)}" width="${fw}" height="${fh}" as="geometry"/></mxCell>` +
+    '</root></mxGraphModel>';
+  return { title: `border ${type} ${text} ${reverse ? 'left' : 'right'}`, xml, w: B.w, h: B.h };
 }
 
 /** Box of a generated train symbol (drawing units): drawn ON the track line, so it is lower than the train class box. */

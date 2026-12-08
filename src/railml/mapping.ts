@@ -33,6 +33,7 @@ export const KIND_MAPPINGS: readonly KindMapping[] = [
   { kind: 'rbc', element: 'radioBlockCentre', container: 'interlocking/radioBlockCentres', prefix: 'rbc_', mapped: ['id'], note: 'NID_C/NID_RBC in the rd extension (no confirmed 3.2 attribute)' },
   { kind: 'route', element: 'route', container: 'interlocking/assetsForInterlockings/assetsForInterlocking/routes', prefix: 'rt_', mapped: ['id', 'entrySignal', 'exitSignal', 'points', 'sections', 'overlap'], note: 'routeEntry/routeExit refersTo signalIL, facing/trailingSwitchInPosition, hasTvdSection, routeExit/hasOverlap -> overlap; length in the rd extension' },
   { kind: 'leu', element: null, container: '', prefix: 'leu_', mapped: [], note: 'not in railML 3.2 (linesideElectronicUnitsIL is 3.3): rd extension only' },
+  { kind: 'border', element: null, container: '', prefix: 'brd_', mapped: [], note: 'ETCS level / NTC / RBC border boards: no railML 3.2 element used here, rd extension only' },
   { kind: 'train', element: null, container: '', prefix: 'tr_', mapped: [], note: 'a train on the drawing is not infrastructure: rd extension only' },
 ];
 

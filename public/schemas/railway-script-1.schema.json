@@ -204,6 +204,22 @@
         ]
       }
     },
+    "borders": {
+      "type": "array",
+      "description": "ETCS borders",
+      "items": {
+        "allOf": [
+          {
+            "$ref": "#/definitions/border"
+          },
+          {
+            "required": [
+              "track"
+            ]
+          }
+        ]
+      }
+    },
     "routes": {
       "type": "array",
       "description": "Routes",
@@ -518,6 +534,13 @@
           "description": "Trains on this track",
           "items": {
             "$ref": "#/definitions/train"
+          }
+        },
+        "borders": {
+          "type": "array",
+          "description": "ETCS borders on this track",
+          "items": {
+            "$ref": "#/definitions/border"
           }
         },
         "x": {
@@ -1342,6 +1365,119 @@
             "disturbed"
           ],
           "description": "Runtime state (default free; docs/STATES.md)"
+        },
+        "x": {
+          "type": "number",
+          "description": "Layout override: x of the centre (a track: of its first point), drawing units"
+        },
+        "y": {
+          "type": "number",
+          "description": "Layout override: y of the centre (a track: of its line), drawing units"
+        }
+      }
+    },
+    "border": {
+      "type": "object",
+      "description": "ETCS border (railway object kind \"border\")",
+      "required": [
+        "id",
+        "at"
+      ],
+      "properties": {
+        "id": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ],
+          "description": "Border ID — e.g. LT1"
+        },
+        "borderType": {
+          "enum": [
+            "level",
+            "ntc",
+            "rbc",
+            "levelAnnouncement",
+            "rbcAnnouncement"
+          ],
+          "description": "Type"
+        },
+        "type": {
+          "enum": [
+            "level",
+            "ntc",
+            "rbc",
+            "levelAnnouncement",
+            "rbcAnnouncement"
+          ],
+          "description": "Type"
+        },
+        "direction": {
+          "enum": [
+            "nominal",
+            "reverse"
+          ],
+          "description": "Direction — Travel direction the border applies to (the board faces it)"
+        },
+        "at": {
+          "$ref": "#/definitions/km",
+          "description": "km position on the track (number, or chainage text \"12+345\")"
+        },
+        "track": {
+          "$ref": "#/definitions/id",
+          "description": "Track ID (implied inside a track item)"
+        },
+        "fromLevel": {
+          "enum": [
+            "0",
+            "1",
+            "2",
+            "3",
+            "NTC",
+            0,
+            1,
+            2,
+            3
+          ],
+          "description": "From level"
+        },
+        "toLevel": {
+          "enum": [
+            "0",
+            "1",
+            "2",
+            "3",
+            "NTC",
+            0,
+            1,
+            2,
+            3
+          ],
+          "description": "To level"
+        },
+        "ntc": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ],
+          "description": "National system — NTC border: the national system, e.g. SHP, PZB"
+        },
+        "fromRbc": {
+          "$ref": "#/definitions/id",
+          "description": "From RBC"
+        },
+        "toRbc": {
+          "$ref": "#/definitions/id",
+          "description": "To RBC"
+        },
+        "notes": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ],
+          "description": "Remarks"
         },
         "x": {
           "type": "number",

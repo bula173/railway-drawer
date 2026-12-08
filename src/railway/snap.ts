@@ -78,10 +78,10 @@ export function snapTargets(objects: RailObject[]): SnapTarget[] {
 
 /** Side offset of an object's centre from the line (unit normal * distance), or 0 when centred. */
 export function snapOffset(kind: KindId, direction: string, box: Box, dir: Pt): Pt {
-  if (kind !== 'signal' && kind !== 'leu') return { x: 0, y: 0 };
+  if (kind !== 'signal' && kind !== 'leu' && kind !== 'border') return { x: 0, y: 0 };
   // Travel direction of the object: nominal = the line direction made nominal
   const nominal = isNominalDirection(dir) ? dir : { x: -dir.x, y: -dir.y };
-  const travel = kind === 'signal' && direction === 'reverse' ? { x: -nominal.x, y: -nominal.y } : nominal;
+  const travel = (kind === 'signal' || kind === 'border') && direction === 'reverse' ? { x: -nominal.x, y: -nominal.y } : nominal;
   // Right-hand side of the travel direction in screen coordinates (y down)
   const n = { x: -travel.y, y: travel.x };
   const half = Math.abs(n.x) * (box.width / 2) + Math.abs(n.y) * (box.height / 2);

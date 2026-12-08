@@ -27,11 +27,12 @@ export const LISTS: ReadonlyArray<{ key: string; kind: KindId }> = [
   { key: 'leus', kind: 'leu' },
   { key: 'rbcs', kind: 'rbc' },
   { key: 'trains', kind: 'train' },
+  { key: 'borders', kind: 'border' },
   { key: 'routes', kind: 'route' },
 ];
 
 /** Lists that may also be written inside a track item (the track is then implied). */
-export const TRACK_NESTED_LISTS: readonly string[] = ['points', 'signals', 'baliseGroups', 'balises', 'axleCounters', 'joints', 'sections', 'levelCrossings', 'bufferStops', 'leus', 'trains'];
+export const TRACK_NESTED_LISTS: readonly string[] = ['points', 'signals', 'baliseGroups', 'balises', 'axleCounters', 'joints', 'sections', 'levelCrossings', 'bufferStops', 'leus', 'trains', 'borders'];
 
 export function listForKind(kind: KindId): string {
   return LISTS.find((l) => l.kind === kind)!.key;
@@ -42,7 +43,7 @@ export function kindForList(key: string): KindId | null {
 }
 
 /** Kinds placed by `track` + `at` (km). */
-export const ON_TRACK_KINDS: ReadonlySet<KindId> = new Set<KindId>(['signal', 'balise', 'baliseGroup', 'axleCounter', 'insulatedJoint', 'levelCrossing', 'bufferStop', 'leu', 'train', 'points']);
+export const ON_TRACK_KINDS: ReadonlySet<KindId> = new Set<KindId>(['signal', 'balise', 'baliseGroup', 'axleCounter', 'insulatedJoint', 'levelCrossing', 'bufferStop', 'leu', 'train', 'points', 'border']);
 
 /**
  * Script key -> catalogue field key, per kind, for keys whose name differs from the catalogue
@@ -51,6 +52,7 @@ export const ON_TRACK_KINDS: ReadonlySet<KindId> = new Set<KindId>(['signal', 'b
  */
 export const KEY_ALIASES: Partial<Record<KindId, Record<string, string[]>>> = {
   signal: { signalType: ['type'] },
+  border: { borderType: ['type'] },
   balise: { groupId: ['group'] },
   baliseGroup: { leuId: ['leu'] },
   track: { kmStart: ['startKm'], kmEnd: ['endKm'] },

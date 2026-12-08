@@ -56,7 +56,7 @@ points*, *ETCS Level 2 block* (marker boards, balise groups, axle counter sectio
 | `railwayScript` | `1` (required) |
 | `name` | diagram name (tab / project name on import) |
 | `page` | layout options: `scale` (drawing units per metre, default `0.5`), `laneSpacing` (default `80`), `origin: { x, y }` (where the smallest km of lane 0 is drawn, default `40, 80`) |
-| `tracks`, `points`, `signals`, `baliseGroups`, `balises`, `axleCounters`, `joints`, `sections`, `levelCrossings`, `bufferStops`, `leus`, `rbcs`, `trains`, `routes` | lists of objects |
+| `tracks`, `points`, `signals`, `baliseGroups`, `balises`, `axleCounters`, `joints`, `sections`, `levelCrossings`, `bufferStops`, `leus`, `rbcs`, `trains`, `borders`, `routes` | lists of objects |
 
 Every object has an `id` (unique per kind, case-insensitive). Objects on a track have `track`
 (track ID) and `at` (km). Objects can also be written **inside a track item** (`tracks[].signals`,
@@ -95,6 +95,7 @@ script keys:
 | `leus` | leu | `track`, `at` |
 | `rbcs` | rbc | `nidC`, `nidRbc` (drawn in a row below the layout unless `x`/`y`) |
 | `trains` | train | `track`, `at` (front), `direction`, `length`, `etcsLevel`, `maxSpeed`, `rbc` |
+| `borders` | border (ETCS border board; not a signal: routes pass it, signal rules ignore it) | `track`, `at`, `direction` (the travel direction it applies to; the board stands beside the track like a signal), `type` (= `borderType`: `level` level transition, `ntc` NTC border, `rbc` RBC border / handover, `levelAnnouncement`, `rbcAnnouncement`), `fromLevel` / `toLevel` (`0`–`3`, `NTC`), `ntc` (national system, e.g. `SHP`), `fromRbc` / `toRbc` (RBC IDs). Drawn as a board with the level / RBC entered on the face (`L2`, `RBC2`, `SHP`; announcements with a card face) and the transition after the ID (`LT1 L1→L2`). The level borders also tell the rules which signals stand in a level 0 / NTC area. ETCS stop markers stay `signals` with `type: etcsStopMarker` (an EoA). |
 | `routes` | route | `from`/`to` (= `entrySignal`/`exitSignal`), `via: { W1: reverse }` or `"W1:reverse, W2:normal"` (required points positions; the path is computed with the route search, `src/railway/routes.ts`), `overlap`, `sections` (optional; computed); `length` is computed |
 
 ### Runtime states (scenarios in text)

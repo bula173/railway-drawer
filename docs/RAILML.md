@@ -67,6 +67,7 @@ the main bundle only carries `install-railml.ts` and the root sniffing (`xml.ts`
 | levelCrossing | `levelCrossingIS`, `protection` (full barriers = `barriers="singleFullBarrier"`, half = `singleHalfBarrier` (import also `doubleHalfBarrier`), lights only = `barriers="none" lights="flashing"`, passive = `hasActiveProtection="false"`) | id, protection, km | remarks |
 | rbc | interlocking `radioBlockCentres/radioBlockCentre` | id | NID_C, NID_RBC (no confirmed 3.2 attribute), remarks |
 | route | interlocking `route`: `routeEntry`/`routeExit` `refersTo` signalIL, `facingSwitchInPosition`/`trailingSwitchInPosition` (`inPosition` left/right from the points hand, facing/trailing from the path), `hasTvdSection`, `routeExit/hasOverlap` -> `overlap` (`activeForApproachRoute`, `hasTvdSection`) | id, entry, exit, points, sections/overlap when they are TVD sections | length, sections/overlap naming tracks |
+| border | **not mapped** (ETCS level / NTC / RBC border boards: no railML 3.2 element used) | — | everything + position |
 | leu | **not mapped** (railML 3.2 has no LEU; `linesideElectronicUnitsIL` is 3.3) | — | everything + position |
 | train | **not mapped** (not infrastructure) | — | everything + position |
 

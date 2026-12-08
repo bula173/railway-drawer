@@ -597,13 +597,20 @@ def ertms_extra():
                          'etcs location marker marker board tablica etcs',
                          data={'rdKind': 'signal', 'rdSignalType': 'markerBoard', 'rdDirection': direction(d)}, symbol=True))
     for level in ('L0', 'L1', 'L2', 'L3', 'NTC'):
+        # railway data: an ETCS border (kind `border`, src/railway/catalogue.ts) entering this level
+        to = 'NTC' if level == 'NTC' else level[1:]
         out.append(board(f'Level Transition {level}', 'R', WHITE_FACE, level,
-                         f'etcs level transition execution board {level.lower()} poziom zmiana poziomu'))
+                         f'etcs level transition execution board {level.lower()} poziom zmiana poziomu',
+                         data={'rdKind': 'border', 'rdBorderType': 'ntc' if level == 'NTC' else 'level',
+                               'rdToLevel': to, 'rdDirection': 'nominal'}))
     out.append(board('Level Transition Announcement', 'R', ANNOUNCE_FACE, 'L2',
-                     'etcs level transition announcement board zapowiedź zapowiedz poziom'))
+                     'etcs level transition announcement board zapowiedź zapowiedz poziom',
+                     data={'rdKind': 'border', 'rdBorderType': 'levelAnnouncement', 'rdToLevel': '2', 'rdDirection': 'nominal'}))
     out.append(board('RBC Border Announcement', 'R', ANNOUNCE_FACE, 'RBC',
-                     'rbc border handover announcement board granica zapowiedź'))
-    out.append(board('RBC Border', 'R', WHITE_FACE, 'RBC', 'rbc border handover execution board granica'))
+                     'rbc border handover announcement board granica zapowiedź',
+                     data={'rdKind': 'border', 'rdBorderType': 'rbcAnnouncement', 'rdDirection': 'nominal'}))
+    out.append(board('RBC Border', 'R', WHITE_FACE, 'RBC', 'rbc border handover execution board granica',
+                     data={'rdKind': 'border', 'rdBorderType': 'rbc', 'rdDirection': 'nominal'}))
     out.append(board('Cab Signalling Begin', 'R', WHITE_FACE, 'CAB',
                      'cab signalling begin start board etcs sygnalizacja kabinowa początek poczatek'))
     out.append(board('Cab Signalling End', 'R', WHITE_FACE, 'CAB',
