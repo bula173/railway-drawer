@@ -11,7 +11,7 @@ import { GraphDataModel, UndoManager, InternalEvent } from '@maxgraph/core';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { parseMxLibrary } from '../../drawio-shapes/engine';
 import { exportModelToDrawioXml, importDrawioXmlIntoModel, registerDrawioCodecs } from '../../services/drawio-xml';
-import { splitErtmsLibrary } from '../../ui/templates';
+import { S026_TEMPLATES_DIR, s026TemplatesFromIndex, splitErtmsLibrary } from '../../ui/templates';
 import { insertTemplate } from '../../ui/templates/template-actions';
 import { cleanupTestGraph, createTestGraph } from '../../__tests__/setup';
 import { Layout, stationLayout } from './layouts';
@@ -19,6 +19,10 @@ import { checkRules } from '../rule-checks';
 import type { RuleSetId, RuleSettings } from '../rule-settings';
 import { RULE_DEFS, RULE_SETTINGS_ATTR, defaultRuleSettings, parseRuleSettings, readRuleSettings, serializeRuleSettings, setRuleSettings } from '../rule-settings';
 import { collectObjects, validateModel, validateModelReport } from '../validation';
+import { computeInterlocking } from '../interlocking';
+import { addRoute } from '../route-store';
+import { findRoutePaths } from '../routes';
+import { buildTopology } from '../topology';
 
 /** Only rule `id` enabled, with these parameters. */
 function only(id: RuleSetId, params: Record<string, number | string> = {}): RuleSettings {
@@ -310,6 +314,10 @@ describe('rule settings', () => {
 describe('rules on the built-in ERTMS templates', () => {
   const LIBRARY = readFileSync(resolve(__dirname, '../../../public/libraries/ertms.xml'), 'utf8');
   const { templates } = splitErtmsLibrary(parseMxLibrary(LIBRARY));
+  // the "ETCS – SUBSET-026 rozdz. 5" templates (first page = what opens and what is inserted)
+  const S026_INDEX = JSON.parse(readFileSync(resolve(__dirname, '../../../public', S026_TEMPLATES_DIR, 'index.json'), 'utf8'));
+  const s026 = s026TemplatesFromIndex(S026_INDEX, '');
+  const allBuiltIn = [...templates, ...s026];
   let graph: Graph | null = null;
   beforeAll(() => {
     registerDrawioCodecs();
@@ -339,8 +347,9 @@ describe('rules on the built-in ERTMS templates', () => {
   }, 60_000);
 
   it('every template, inserted into an empty diagram, has no problem badge: no error, no warning, no note on a cell', () => {
+    expect(s026).toHaveLength(30);
     const problems: string[] = [];
-    for (const tpl of templates) {
+    for (const tpl of allBuiltIn) {
       graph = createTestGraph();
       insertTemplate(graph, tpl, { x: 400, y: 300 });
       const report = validateModelReport(graph.getDataModel());
@@ -351,4 +360,31 @@ describe('rules on the built-in ERTMS templates', () => {
     }
     expect(problems).toEqual([]);
   }, 60_000);
+
+  it('every template with routes drawn between all its signals has overlaps of at least 50 m (no overlap-length problem)', () => {
+    const problems: string[] = [];
+    let overlaps = 0;
+    for (const tpl of allBuiltIn) {
+      graph = createTestGraph();
+      insertTemplate(graph, tpl, { x: 400, y: 300 });
+      const objects = collectObjects(graph.getDataModel());
+      const topo = buildTopology(objects);
+      const signals = objects.filter((o) => o.kind.id === 'signal');
+      for (const a of signals) {
+        for (const b of signals) {
+          const path = a !== b ? findRoutePaths(topo, a, b).paths[0] : undefined;
+          if (path) addRoute(graph, path, a, b);
+        }
+      }
+      for (const r of computeInterlocking(collectObjects(graph.getDataModel())).routes) {
+        if (r.overlap.length > 0 && r.overlapMetres !== null) overlaps++;
+      }
+      const report = validateModelReport(graph.getDataModel());
+      for (const i of report.issues) if (i.rule === 'overlap-length') problems.push(`${tpl.name}: ${i.message}`);
+      cleanupTestGraph(graph);
+      graph = null;
+    }
+    expect(overlaps).toBeGreaterThan(10);
+    expect(problems).toEqual([]);
+  }, 120_000);
 });

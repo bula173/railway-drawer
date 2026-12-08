@@ -77,6 +77,34 @@ export function openTemplateAsNewDiagram(host: TemplateTabHost, template: Diagra
   return tab.id;
 }
 
+/** The part of TabManager that opening a whole template project needs. */
+export interface TemplateProjectTabHost extends TemplateTabHost {
+  createTab(name: string): ReturnType<TemplateTabHost['createTab']> & {
+    saveLoadController: { loadProjectXml(xml: string, sourceName: string, opts?: { quiet?: boolean }): Promise<void> };
+  };
+}
+
+/**
+ * "Open as new diagram" for every template: one with a project file (`loadProject`: pages, scenario steps)
+ * is fetched and opened like File > Open, the others as openTemplateAsNewDiagram. Resolves with the tab id.
+ */
+export async function openTemplateInNewTab(host: TemplateProjectTabHost, template: DiagramTemplate): Promise<string> {
+  if (!template.loadProject) return openTemplateAsNewDiagram(host, template);
+  const xml = await template.loadProject();
+  const tab = host.createTab(template.name);
+  try {
+    await tab.saveLoadController.loadProjectXml(xml, `${template.name}.drawio`, { quiet: true });
+  } catch (err) {
+    host.closeTab(tab.id);
+    throw err;
+  }
+  tab.document.setProjectName?.(template.name);
+  host.switchTab(tab.id);
+  const graph = (tab as { graph?: Graph }).graph;
+  if (graph) zoomRailwayDrawing(graph);
+  return tab.id;
+}
+
 export interface SaveAsTemplateOptions {
   graph: Graph;
   store: TemplateStore;

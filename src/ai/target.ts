@@ -97,7 +97,7 @@ export interface AiTarget {
   catalog?: ShapeCatalog;
   templates?(): Promise<DiagramTemplate[]>;
   /** Opens a template as a new tab (and makes it active); returns the tab name. */
-  openTemplateInNewTab?(template: DiagramTemplate): string;
+  openTemplateInNewTab?(template: DiagramTemplate): string | Promise<string>;
   /** PNG (base64, no data: prefix) of a model XML. */
   renderPng?(modelXml: string): Promise<string>;
   /** SVG document text of a model XML. */

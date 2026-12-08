@@ -17,8 +17,8 @@ import { globalNotificationManager } from '../ui/notification';
 import { globalSaveStatusIndicator } from '../ui/save-status';
 import { ServiceRegistry } from '../services/service-registry';
 import { parseMxLibrary } from '../drawio-shapes/engine';
-import { APP_GROUPS_HIDDEN_KEY, createDrawioPaletteView, type DrawioPaletteView, ertmsPaletteSource, loadErtmsTemplates, MERGED_APP_GROUPS, migrateMergedPaletteFlags, shapesTabPalettes } from '../ui/drawio-palette';
-import { createTemplatesPanel, openTemplateAsNewDiagram, saveAsTemplate, TemplateStore } from '../ui/templates';
+import { APP_GROUPS_HIDDEN_KEY, createDrawioPaletteView, type DrawioPaletteView, ertmsPaletteSource, MERGED_APP_GROUPS, migrateMergedPaletteFlags, shapesTabPalettes } from '../ui/drawio-palette';
+import { createTemplatesPanel, loadBuiltInTemplates, openTemplateInNewTab, saveAsTemplate, TemplateStore } from '../ui/templates';
 import { prepareRailwayInsert } from '../railway/install-railway-data';
 import { installRailwayScript } from '../railway-script/install-railway-script';
 import { installAi } from '../ai/install-ai';
@@ -261,11 +261,9 @@ export function bootTemplates(tabManager: TabManager, leftPanelTabs: LeftPanelTa
   createTemplatesPanel({
     container: document.getElementById('templates-panel')!,
     store: templateStore,
-    loadBuiltIns: () => loadErtmsTemplates(import.meta.env.BASE_URL),
+    loadBuiltIns: () => loadBuiltInTemplates(import.meta.env.BASE_URL),
     getGraph: () => tabManager.getActiveTab()?.graph ?? null,
-    openAsNewDiagram: (template) => {
-      openTemplateAsNewDiagram(tabManager, template);
-    },
+    openAsNewDiagram: (template) => openTemplateInNewTab(tabManager, template),
     saveAsTemplate: requestSaveAsTemplate,
     parseLibrary: parseMxLibrary,
     notify: globalNotificationManager,

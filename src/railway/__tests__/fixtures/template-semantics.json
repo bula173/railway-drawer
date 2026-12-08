@@ -70,7 +70,7 @@
    "signal:S38 [aspects=3; direction=nominal; id=S38; km=0.916; signalType=main; trackId=T1] @3+14",
    "signal:S39 [aspects=3; direction=reverse; id=S39; km=1.122; signalType=main; trackId=T1] @3+96.5",
    "signal:S40 [aspects=3; direction=nominal; id=S40; km=1.144; signalType=main; trackId=T1] @4+14",
-   "track:T1 [id=T1; kmEnd=1.178; kmStart=0.000]",
+   "track:T1 [id=T1; kmEnd=1.217; kmStart=0.000]",
    "trackSection:TC1 [id=TC1; sectionType=tc; trackId=T1]",
    "trackSection:TC2 [id=TC2; sectionType=tc; trackId=T1]",
    "trackSection:TC3 [id=TC3; sectionType=tc; trackId=T1]",
@@ -79,9 +79,9 @@
    "train:TR1 [id=TR1] @2+53"
   ],
   "routes": [
-   "S36->S38: TC2 → TC3 → TC4 · no points · 621 m (276.3 u, 621 m)",
-   "S38->S40: TC4 → TC5 · no points · 245 m (109 u, 245 m)",
-   "S39->S37: TC4 → TC3 · no points · 245 m (109 u, 245 m)"
+   "S36->S38: TC2 → TC3 → TC4 · no points · 626 m (276.3 u, 626.1 m)",
+   "S38->S40: TC4 → TC5 · no points · 247 m (109 u, 247 m)",
+   "S39->S37: TC4 → TC3 · no points · 247 m (109 u, 247 m)"
   ],
   "interlocking": [
    "R1 | S36 | S38 |  |  | TC2, TC3, TC4 | TC4 | R2 (S), R3 (S,D) | Proceed (S38 proceed) / Caution (S38 at stop)",
@@ -93,9 +93,7 @@
    "R1 | R3 | TC3, TC4 |  | shared section + opposing directions",
    "R2 | R3 | TC4 |  | shared section + opposing directions"
   ],
-  "findings": [
-   "warning overlap-length R2: Overlap of route R2 (TC5) is 40.5 m beyond S40; rule: at least 50 m"
-  ]
+  "findings": []
  },
  "Level transition L0 → L1": {
   "objects": [
@@ -113,7 +111,7 @@
    "signal:S2_Exit [aspects=3; direction=nominal; id=S2_Exit; km=0.535; signalType=main; trackId=T1] @1+20.3",
    "signal:S4_Entry [aspects=3; direction=nominal; id=S4_Entry; km=1.503; signalType=main; trackId=T1] @3+14",
    "signal:S6 [aspects=3; direction=nominal; id=S6; km=1.737; signalType=main; trackId=T1] @4+18",
-   "track:T1 [id=T1; kmEnd=1.773; kmStart=0.000]",
+   "track:T1 [id=T1; kmEnd=1.809; kmStart=0.000]",
    "trackSection:TC1 [id=TC1; sectionType=tc; trackId=T1]",
    "trackSection:TC2 [id=TC2; sectionType=tc; trackId=T1]",
    "trackSection:TC3 [id=TC3; sectionType=tc; trackId=T1]",
@@ -122,8 +120,8 @@
    "train:TR1 [id=TR1] @0+51"
   ],
   "routes": [
-   "S2_Exit->S4_Entry: TC2 → TC3 → TC4 · no points · 958 m (338.8 u, 957.9 m)",
-   "S4_Entry->S6: TC4 → TC5 · no points · 277 m (98 u, 277.1 m)"
+   "S2_Exit->S4_Entry: TC2 → TC3 → TC4 · no points · 959 m (338.8 u, 959 m)",
+   "S4_Entry->S6: TC4 → TC5 · no points · 277 m (98 u, 277.4 m)"
   ],
   "interlocking": [
    "R1 | S2_Exit | S4_Entry |  |  | TC2, TC3, TC4 | TC4 | R2 (S) | Proceed (S4_Entry proceed) / Caution (S4_Entry at stop)",
@@ -133,8 +131,7 @@
    "R1 | R2 | TC4 |  | shared section"
   ],
   "findings": [
-   "note: Balise group in front of a signal: skipped for S2_Exit (in a level 0 / NTC area by the ETCS borders on the track)",
-   "warning overlap-length R2: Overlap of route R2 (TC5) is 33.9 m beyond S6; rule: at least 50 m"
+   "note: Balise group in front of a signal: skipped for S2_Exit (in a level 0 / NTC area by the ETCS borders on the track)"
   ]
  },
  "Level transition L0 → L1, shortened route": {
@@ -153,7 +150,7 @@
    "signal:S2_Exit [aspects=3; direction=nominal; id=S2_Exit; km=0.270; signalType=main; trackId=T1] @1+18",
    "signal:S4_Entry [aspects=3; direction=nominal; id=S4_Entry; km=1.347; signalType=main; trackId=T1] @3+14",
    "signal:S6 [aspects=3; direction=nominal; id=S6; km=1.581; signalType=main; trackId=T1] @4+18",
-   "track:T1 [id=T1; kmEnd=1.611; kmStart=0.000]",
+   "track:T1 [id=T1; kmEnd=1.653; kmStart=0.000]",
    "trackSection:TC1 [id=TC1; sectionType=tc; trackId=T1]",
    "trackSection:TC2 [id=TC2; sectionType=tc; trackId=T1]",
    "trackSection:TC3 [id=TC3; sectionType=tc; trackId=T1]",
@@ -162,8 +159,8 @@
    "train:TR1 [id=TR1] @2+52"
   ],
   "routes": [
-   "S2_Exit->S4_Entry: TC2 → TC3 → TC4 · no points · 1054 m (375 u, 1054.3 m)",
-   "S4_Entry->S6: TC4 → TC5 · no points · 276 m (98 u, 275.5 m)"
+   "S2_Exit->S4_Entry: TC2 → TC3 → TC4 · no points · 1056 m (375 u, 1056 m)",
+   "S4_Entry->S6: TC4 → TC5 · no points · 276 m (98 u, 276 m)"
   ],
   "interlocking": [
    "R1 | S2_Exit | S4_Entry |  |  | TC2, TC3, TC4 | TC4 | R2 (S) | Proceed (S4_Entry proceed) / Caution (S4_Entry at stop)",
@@ -173,8 +170,7 @@
    "R1 | R2 | TC4 |  | shared section"
   ],
   "findings": [
-   "note: Balise group in front of a signal: skipped for S2_Exit (in a level 0 / NTC area by the ETCS borders on the track)",
-   "warning overlap-length R2: Overlap of route R2 (TC5) is 28.1 m beyond S6; rule: at least 50 m"
+   "note: Balise group in front of a signal: skipped for S2_Exit (in a level 0 / NTC area by the ETCS borders on the track)"
   ]
  },
  "Level transition L1 → L2": {
@@ -195,7 +191,7 @@
    "signal:S2 [aspects=3; direction=nominal; id=S2; km=0.345; signalType=main; trackId=T1] @1+18",
    "signal:S4_Exit [aspects=3; direction=nominal; id=S4_Exit; km=0.960; signalType=main; trackId=T1] @2+14",
    "signal:S6 [aspects=3; direction=nominal; id=S6; km=1.176; signalType=main; trackId=T1] @3+18",
-   "track:T1 [id=T1; kmEnd=1.206; kmStart=0.000]",
+   "track:T1 [id=T1; kmEnd=1.248; kmStart=0.000]",
    "trackSection:TC1 [id=TC1; sectionType=tc; trackId=T1]",
    "trackSection:TC2 [id=TC2; sectionType=tc; trackId=T1]",
    "trackSection:TC3 [id=TC3; sectionType=tc; trackId=T1]",
@@ -203,8 +199,8 @@
    "train:TR1 [id=TR1] @1+127"
   ],
   "routes": [
-   "S2->S4_Exit: TC2 → TC3 · no points · 566 m (221 u, 565.9 m)",
-   "S4_Exit->S6: TC3 → TC4 · no points · 251 m (98 u, 250.9 m)"
+   "S2->S4_Exit: TC2 → TC3 · no points · 569 m (221 u, 568.7 m)",
+   "S4_Exit->S6: TC3 → TC4 · no points · 252 m (98 u, 252.2 m)"
   ],
   "interlocking": [
    "R1 | S2 | S4_Exit |  |  | TC2, TC3 | TC3 | R2 (S) | Proceed (S4_Exit proceed) / Caution (S4_Exit at stop)",
@@ -213,9 +209,7 @@
   "conflicts": [
    "R1 | R2 | TC3 |  | shared section"
   ],
-  "findings": [
-   "warning overlap-length R2: Overlap of route R2 (TC4) is 25.6 m beyond S6; rule: at least 50 m"
-  ]
+  "findings": []
  },
  "MA length and speed 2": {
   "objects": [
@@ -651,7 +645,7 @@
    "signal:S38 [aspects=3; direction=nominal; id=S38; km=0.916; signalType=main; trackId=T1] @3+14",
    "signal:S39 [aspects=3; direction=reverse; id=S39; km=1.122; signalType=main; trackId=T1] @3+96.5",
    "signal:S40 [aspects=3; direction=nominal; id=S40; km=1.144; signalType=main; trackId=T1] @4+14",
-   "track:T1 [id=T1; kmEnd=1.178; kmStart=0.000]",
+   "track:T1 [id=T1; kmEnd=1.217; kmStart=0.000]",
    "trackSection:TC1 [id=TC1; sectionType=tc; trackId=T1]",
    "trackSection:TC2 [id=TC2; sectionType=tc; trackId=T1]",
    "trackSection:TC3 [id=TC3; sectionType=tc; trackId=T1]",
@@ -660,9 +654,9 @@
    "train:TR1 [id=TR1] @2+53"
   ],
   "routes": [
-   "S36->S38: TC2 → TC3 → TC4 · no points · 621 m (276.3 u, 621 m)",
-   "S38->S40: TC4 → TC5 · no points · 245 m (109 u, 245 m)",
-   "S39->S37: TC4 → TC3 · no points · 245 m (109 u, 245 m)"
+   "S36->S38: TC2 → TC3 → TC4 · no points · 626 m (276.3 u, 626.1 m)",
+   "S38->S40: TC4 → TC5 · no points · 247 m (109 u, 247 m)",
+   "S39->S37: TC4 → TC3 · no points · 247 m (109 u, 247 m)"
   ],
   "interlocking": [
    "R1 | S36 | S38 |  |  | TC2, TC3, TC4 | TC4 | R2 (S), R3 (S,D) | Proceed (S38 proceed) / Caution (S38 at stop)",
@@ -674,9 +668,7 @@
    "R1 | R3 | TC3, TC4 |  | shared section + opposing directions",
    "R2 | R3 | TC4 |  | shared section + opposing directions"
   ],
-  "findings": [
-   "warning overlap-length R2: Overlap of route R2 (TC5) is 40.5 m beyond S40; rule: at least 50 m"
-  ]
+  "findings": []
  },
  "On-sight movement authority (L2)": {
   "objects": [
@@ -906,7 +898,7 @@
    "signal:S2 [aspects=3; direction=nominal; id=S2; km=0.243; signalType=main; trackId=T1] @1+10.5",
    "signal:S4_Exit [aspects=3; direction=nominal; id=S4_Exit; km=0.959; signalType=main; trackId=T1] @2+14",
    "signal:S6 [aspects=3; direction=nominal; id=S6; km=1.175; signalType=main; trackId=T1] @3+18",
-   "track:T1 [id=T1; kmEnd=1.210; kmStart=0.000]",
+   "track:T1 [id=T1; kmEnd=1.246; kmStart=0.000]",
    "trackSection:TC1 [id=TC1; sectionType=tc; trackId=T1]",
    "trackSection:TC2 [id=TC2; sectionType=tc; trackId=T1]",
    "trackSection:TC3 [id=TC3; sectionType=tc; trackId=T1]",
@@ -914,8 +906,8 @@
    "train:TR1 [id=TR1] @1+133"
   ],
   "routes": [
-   "S2->S4_Exit: TC2 → TC3 · no points · 665 m (261.5 u, 664.7 m)",
-   "S4_Exit->S6: TC3 → TC4 · no points · 249 m (98 u, 249.1 m)"
+   "S2->S4_Exit: TC2 → TC3 · no points · 668 m (261.5 u, 667.7 m)",
+   "S4_Exit->S6: TC3 → TC4 · no points · 250 m (98 u, 250.2 m)"
   ],
   "interlocking": [
    "R1 | S2 | S4_Exit |  |  | TC2, TC3 | TC3 | R2 (S) | Proceed (S4_Exit proceed) / Caution (S4_Exit at stop)",
@@ -924,9 +916,7 @@
   "conflicts": [
    "R1 | R2 | TC3 |  | shared section"
   ],
-  "findings": [
-   "warning overlap-length R2: Overlap of route R2 (TC4) is 30.5 m beyond S6; rule: at least 50 m"
-  ]
+  "findings": []
  },
  "Dynamic speed profile": {
   "objects": [

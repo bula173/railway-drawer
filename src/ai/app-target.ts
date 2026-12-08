@@ -9,12 +9,13 @@ import { PALETTES, loadPalette } from '../drawio-shapes/palettes';
 import { downloadBlob } from '../railway/install-railway-data';
 import { installedScenarios } from '../scenarios/install-scenarios';
 import { renderXmlToPngBlob, renderXmlToSvgDocument } from '../ui/diagram-image-export';
-import { ertmsElementsPaletteDef, loadErtmsLibraryEntries, loadErtmsTemplates } from '../ui/drawio-palette/ertms-source';
+import { ertmsElementsPaletteDef, loadErtmsLibraryEntries } from '../ui/drawio-palette/ertms-source';
 import { getDrawioPaletteEngine } from '../ui/drawio-palette/drawio-palette-view';
 import { libraryToPaletteDef, readStoredLibraries } from '../ui/drawio-palette/library-adapter';
 import { railwayLibrarySources } from '../ui/railway-libraries';
 import { TemplateStore } from '../ui/templates/template-store';
-import { openTemplateAsNewDiagram } from '../ui/templates/template-actions';
+import { openTemplateInNewTab } from '../ui/templates/template-actions';
+import { loadBuiltInTemplates } from '../ui/templates/built-in-templates';
 import type { DiagramTemplate } from '../ui/templates/template-types';
 import type { TabData, TabManager } from '../ui/tabs';
 import type { AiTarget, CatalogShape, ShapeCatalog } from './target';
@@ -93,14 +94,14 @@ export function tabTarget(tab: TabData, tabManager: TabManager): AiTarget {
     templates: async (): Promise<DiagramTemplate[]> => {
       let builtIn: DiagramTemplate[] = [];
       try {
-        builtIn = await loadErtmsTemplates();
+        builtIn = await loadBuiltInTemplates();
       } catch (error) {
         console.warn('[AI] ERTMS templates not available', error);
       }
       return [...new TemplateStore().list(), ...builtIn];
     },
-    openTemplateInNewTab: (template) => {
-      openTemplateAsNewDiagram(tabManager, template);
+    openTemplateInNewTab: async (template) => {
+      await openTemplateInNewTab(tabManager, template);
       return template.name;
     },
     renderPng: async (xml) => blobToBase64(await renderXmlToPngBlob(xml, { scale: MAX_PNG_SCALE, border: 10 })),
