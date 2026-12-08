@@ -9,6 +9,7 @@ import { KINDS } from '../../railway/catalogue';
 import { railwayScriptReference } from '../system-prompt';
 import { CONNECTOR_PRESET_IDS, LAYOUT_RULE_IDS, TRACKSIDE_TYPE_IDS } from '../tool-defs';
 import { LESSONS_MD } from './lessons';
+import { NATIONAL_VALUES_MD, RADIO_NOTATION_MD, procedurePhasesMarkdown } from './subset026';
 import { RESOURCE_URI_PREFIX } from './names';
 import type { ResourceId } from './names';
 
@@ -44,6 +45,12 @@ export const GLOSSARY_MD = `# Railway conventions and glossary (PL - EN - app)
 | semafor odstępowy | block signal | signal type main |
 | tarcza manewrowa | shunting signal | signal type shunting |
 | wskaźnik W4 / wskaźnik ETCS | ETCS marker board | signal type markerBoard |
+| wskaźnik zatrzymania ETCS | ETCS stop marker | signal type etcsStopMarker |
+| granica poziomów ETCS / zmiana poziomu | level transition border | borders type level (fromLevel, toLevel) |
+| zapowiedź zmiany poziomu | level transition announcement | borders type levelAnnouncement |
+| granica NTC / systemu krajowego | NTC border | borders type ntc (ntc: SHP) |
+| granica RBC / przekazanie RBC | RBC border (handover) | borders type rbc (fromRbc, toRbc) |
+| zapowiedź granicy RBC | RBC border announcement | borders type rbcAnnouncement |
 | odcinek izolowany / sekcja | track section | sections TC1 |
 | licznik osi | axle counter | axleCounters AC1 |
 | styk izolowany | insulated joint | joints J1 |
@@ -132,9 +139,11 @@ RBC terminates its session (156/39).
 - 21 gradient profile: D_GRADIENT, Q_GDIR, G_A (per mille).
 - 27 international static speed profile: D_STATIC, V_STATIC.
 - 41 level transition order: D_LEVELTR, M_LEVELTR (0 L0, 1 NTC, 2 L1, 3 L2, 4 L3), L_ACKLEVELTR.
-- 42 session management (call / end session with RBC NID_RBC): not in the packet schema of this app;
-  write it in the step text.
-- 131 RBC transition order (handover border, next RBC).
+- 42 session management: Q_RBC (establish / terminate), NID_C, NID_RBC, NID_RADIO, Q_SLEEPSESSION.
+- 80 mode profile: D_MAMODE, M_MAMODE (OS / SH / LS), V_MAMODE, L_MAMODE, L_ACKMAMODE.
+- 131 RBC transition order: D_RBCTR (handover border), NID_C, NID_RBC (next RBC), NID_RADIO.
+- 138 reversing area (D_STARTREVERSE, L_REVERSEAREA), 139 reversing supervision (D_REVERSE, V_REVERSE).
+- 132 danger for shunting, 137 stop if in SR (Q_SRSTOP).
 
 ## Position and confidence
 - LRBG: last relevant balise group, the reference of every position report.
@@ -156,24 +165,12 @@ Mode and level symbols, V (actual) / V perm, target distance and target speed, t
 authorised", "Level 2 announced", "Train data accepted"), acknowledgement requests (level
 transition, OS, SR, trip).
 
-## SUBSET-026 chapter 5 procedures (what to show; check section numbers in the specification)
-- Start of Mission 5.4: SB, driver id, level, session 155/32/159, 157 (position valid / invalid /
-  unknown), train data 129 / 8, 41 accepted, Start: 132, then 3 (FS / OS) or 2 (SR); first BG gives
-  the position.
-- End of Mission: 150, session termination 156 / 39, mode SB.
-- Shunting: 130, 28 (or 27), mode SH; exit SH to SB.
-- Override: driver override, pass EoA / stop marker in SR, trip suppressed.
-- Entry in FS / OS / LS, SR (Staff Responsible authorisation, SR distance).
-- Level transitions 5.10: packet 41, acknowledgement window, transition at the border.
-- RBC-RBC handover 5.15: packet 131, two sessions, border passed, first session terminated.
-- Train trip, post trip: EoA passed / emergency stop, TR, acknowledgement, PT, 6 exit,
-  new MA.
-- Changing train orientation / reversing (RV).
-- Joining / splitting: SL / NL cabs, new train data, new session.
-- Sleeping (SL).
-- Limited Supervision (LS).
-- Emergency stops: 15 conditional (stop before a location if not yet passed), 16 unconditional,
-  147 acknowledgement, 18 revocation.
+## SUBSET-026 chapter 5 procedures (phase lists: one scenario step per phase)
+${procedurePhasesMarkdown()}
+
+${NATIONAL_VALUES_MD}
+
+${RADIO_NOTATION_MD}
 `;
 
 export function symbolsMarkdown(): string {

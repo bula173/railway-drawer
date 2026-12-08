@@ -397,7 +397,8 @@ function encodeValue(d: VarDef, key: string, path: string, val: EtcsValue | unde
   }
   if (d.kind === 'bits') {
     const hex = (typeof val === 'string' ? val : '').replace(/\s+/g, '');
-    if (hex) out.push({ name: key, path, bits: hex.length * 4, raw: hex.toUpperCase() });
+    const fixed = d.digits ? hex.padEnd(d.digits, 'F').slice(0, d.digits) : hex;
+    if (fixed) out.push({ name: key, path, bits: fixed.length * 4, raw: fixed.toUpperCase() });
     return;
   }
   out.push({ name: d.name, path, bits: d.bits, raw: toRaw(d, val, qScale) ?? 0 });
@@ -523,6 +524,7 @@ function checkValue(d: VarDef, val: EtcsValue | undefined, qScale: number, path:
   }
   if (d.kind === 'bits') {
     if (typeof val !== 'string' || !/^[0-9a-fA-F\s]*$/.test(val)) err(`${d.name} must be hex digits`);
+    else if (d.digits && val.replace(/\s+/g, '').length > d.digits) err(`${d.name} has more than ${d.digits} hex digits`);
     return;
   }
   if (typeof val === 'string' && d.specials?.some((s) => s.key === val.trim())) return;

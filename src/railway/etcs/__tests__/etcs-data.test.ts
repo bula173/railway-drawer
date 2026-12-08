@@ -75,9 +75,40 @@ const cellOf = (l: Layout, id: string) => collectObjects(l.model).find((o) => o.
 
 describe('ETCS packet schema and validation', () => {
   it('has the required packets with unique variables', () => {
-    expect(PACKETS.map((p) => p.nid)).toEqual([5, 12, 21, 27, 41, 44, 46, 65, 66, 72, 79, 132, 136, 137, 255]);
+    expect(PACKETS.map((p) => p.nid)).toEqual([5, 12, 21, 27, 41, 42, 44, 46, 65, 66, 72, 79, 80, 131, 132, 136, 137, 138, 139, 255]);
     const walk = (items: (typeof PACKETS)[number]['items']): string[] => items.flatMap((it) => ('v' in it ? [it.v] : walk(it.items)));
     for (const p of PACKETS) for (const v of walk(p.items)) expect(VARS[v], `${p.nid}: ${v}`).toBeDefined();
+  });
+
+  it.each([
+    // NID_PACKET 8 + Q_DIR 2 + L_PACKET 13 (+ Q_SCALE 2) + the packet's variables (SUBSET-026 7.4.2)
+    [42, { NID_C: 510, NID_RBC: 1, NID_RADIO: '4812345678' }, 23 + 1 + 10 + 14 + 64 + 1],
+    [131, { D_RBCTR: 900, NID_C: 510, NID_RBC: 2 }, 25 + 15 + 10 + 14 + 64 + 1],
+    [80, { D_MAMODE: 500, M_MAMODE: 1, L_MAMODE: 'inf', L_ACKMAMODE: 300, profiles: [] }, 25 + 15 + 2 + 7 + 15 + 15 + 1 + 5],
+    [138, { D_STARTREVERSE: 100, L_REVERSEAREA: 400 }, 25 + 30],
+    [139, { D_REVERSE: 200, V_REVERSE: 30 }, 25 + 15 + 7],
+  ])('packet %i: layout, length and no problems', (nid, vars, bits) => {
+    const p = newPacket(nid);
+    Object.assign(p.vars, vars);
+    expect(packetLength(p)).toBe(bits);
+    const data = emptyEtcsData();
+    data.packets = [p];
+    expect(validateEtcsData(data, CTX).filter((x) => x.severity === 'error')).toEqual([]);
+  });
+
+  it('every variable but the packet header has a help text', async () => {
+    const { VAR_HELP } = await import('../etcs-help');
+    expect(Object.keys(VARS).filter((k) => !VAR_HELP[k] && !['NID_PACKET', 'L_PACKET', 'N_ITER'].includes(k))).toEqual([]);
+  });
+
+  it('NID_RADIO is 16 hex digits, padded with F, longer is an error', () => {
+    const p = newPacket(42);
+    Object.assign(p.vars, { NID_C: 510, NID_RBC: 1, NID_RADIO: '0048123' });
+    expect(encodePacket(p).find((f) => f.name === 'NID_RADIO')!.raw).toBe('0048123FFFFFFFFF');
+    p.vars.NID_RADIO = '12345678901234567';
+    const data = emptyEtcsData();
+    data.packets = [p];
+    expect(validateEtcsData(data, CTX).map((x) => x.message).join(' ')).toMatch(/more than 16 hex digits/);
   });
 
   it('a new linking packet: defaults, length 69 bits without iterations', () => {
@@ -199,6 +230,30 @@ describe('ETCS values computed from the drawing', () => {
     expect(computePacket(e, g, newPacket(12))!.vars.L_ENDSECTION).toBe(55);
     ({ e, g } = group(l, 'BG1', 60));
     expect(computePacket(e, g, newPacket(12))!.vars.L_ENDSECTION).toBe(705);
+  });
+
+  it('V_MAIN: the lowest line speed of the MA in 5 km/h steps, never 0; without a speed a note', () => {
+    const l = lineLayout((x) => {
+      x.line('trackSection', { id: 'TS1', trackId: 'T1' }, [[500, 100], [1000, 100]]);
+    });
+    let { e, g } = group(l, 'BG1', 60);
+    const none = computePacket(e, g, newPacket(12))!;
+    expect(none.vars.V_MAIN).toBeUndefined();
+    expect(none.notes.join(' ')).toMatch(/V_MAIN: no line speed/);
+    const t1 = collectObjects(l.model).find((o) => o.id === 'T1')!;
+    const ts1 = collectObjects(l.model).find((o) => o.id === 'TS1')!;
+    for (const [cell, attr, v] of [[t1.cell, 'rdSpeedLimit', '120'], [ts1.cell, 'rdVmax', '83']] as const) {
+      const val = (cell.getValue() as Element).cloneNode(true) as Element;
+      val.setAttribute(attr, v);
+      l.model.setValue(cell, val);
+    }
+    ({ e, g } = group(l, 'BG1', 60));
+    expect(computePacket(e, g, newPacket(12))!.vars.V_MAIN).toBe(80);
+    // a new packet's V_MAIN 0 (schema default) is replaced by the drawing's value
+    const data = emptyEtcsData();
+    data.packets = [newPacket(12)];
+    expect(data.packets[0].vars.V_MAIN).toBe(0);
+    expect(recomputeGroup(e, g, data).data.packets[0].vars.V_MAIN).toBe(80);
   });
 
   it('SSP from the speed limits of the track and a section, to the end of the walk', () => {

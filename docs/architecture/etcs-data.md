@@ -29,9 +29,15 @@ as we know it; the entries in "Uncertain details" below must be checked against 
   `rdNidC`, else the diagram default `rdCountryId`, 510), NID_BG (`rdNidBg`), N_TOTAL (max of the group's
   count, its balises, their highest position; minus 1), N_PIG = position − 1 per balise.
 - **Packets** (`PACKETS`): 5 Linking, 12 Level 1 MA, 21 Gradient profile, 27 International SSP, 41 Level
-  transition order, 44 Data for national applications, 46 Conditional level transition order, 65 TSR,
-  66 TSR revocation, 72 Plain text, 79 Geographical position, 132 Danger for shunting, 136 Infill
-  location reference, 137 Stop if in SR, 255 End of information (added to every telegram, never stored).
+  transition order, 42 Session management (Q_RBC, NID_C, NID_RBC, NID_RADIO 64 bits = 16 hex digits padded
+  with F, Q_SLEEPSESSION), 44 Data for national applications, 46 Conditional level transition order, 65 TSR,
+  66 TSR revocation, 72 Plain text, 79 Geographical position, 80 Mode profile (D_MAMODE, M_MAMODE OS/SH/LS,
+  V_MAMODE 127 = national, L_MAMODE 32767 = infinite, L_ACKMAMODE, Q_MAMODE + N_ITER `profiles`; Q_MAMODE
+  marked "verify"), 131 RBC transition order (D_RBCTR, NID_C, NID_RBC, NID_RADIO, Q_SLEEPSESSION), 132 Danger
+  for shunting, 136 Infill location reference, 137 Stop if in SR, 138 Reversing area (D_STARTREVERSE,
+  L_REVERSEAREA), 139 Reversing supervision (D_REVERSE, V_REVERSE), 255 End of information (added to every
+  telegram, never stored). 42, 80 and 131 are usually sent by the RBC: in scenarios write them as packets
+  of a radio message ("M24 + P131", "M3 MA + P15 + P21 + P27 + P80"; see the ETCS glossary resource).
   Each packet starts with NID_PACKET 8, Q_DIR 2 (0 reverse, 1 nominal, 2 both — relative to the group's
   nominal direction = increasing N_PIG), L_PACKET 13 (computed), Q_SCALE 2 where the packet has distances.
   Layouts are item lists: variables (`{v}`; `key` when a name repeats, packet 72 `*_END`), iterations
@@ -72,7 +78,9 @@ as we know it; the entries in "Uncertain details" below must be checked against 
   ahead), so differences are reported per entry.
 - **Packet 12**: L_ENDSECTION = distance to the end of authority − the stored sections. EoA = the first
   main signal ahead, or the next one after it when the first is within the group distance of
-  `bg-signal-distance` (max, default 50 m: the group is that signal's group).
+  `bg-signal-distance` (max, default 50 m: the group is that signal's group). V_MAIN = the lowest line
+  speed (`rdSpeedLimit` / `rdVmax`) of the pieces up to the EoA, rounded down to 5 km/h (never 0: a new
+  packet's default 0 is replaced; without any line speed a note asks for one).
 - **Packet 21**: gradient from `rdGradient` (catalogue field "Gradient" [‰] on tracks / sections): a number
   for the whole piece, or `km:value` steps (`12.000:+3.5; 12+450:-2`, km on tracks with km start/end); sign
   = rising in the nominal direction (left to right). Section value before track value. Travel against

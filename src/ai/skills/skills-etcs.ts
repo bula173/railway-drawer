@@ -3,6 +3,7 @@
  * @brief ETCS skills: etcs-l2-section, etcs-train-movement-scenario, subset026-procedure-scenario.
  *        Markdown in template strings (no backticks inside); examples are run by skills.test.ts.
  */
+import { NATIONAL_VALUES_MD, RADIO_NOTATION_MD, procedurePhasesMarkdown } from './subset026';
 import type { Skill, SkillCall } from './types';
 
 /** ETCS Level 2 line, 6 km, three marker boards, RBC, train (the phase-1 drawings c-etcs / som). */
@@ -83,8 +84,11 @@ const L2_BODY = `
 
 ## Conventions
 - Tracks are neutral grey, routes are a thin translucent overlay (hidden in png by default).
-- Keep balise groups at least 40 drawing units (160 m at scale 0.25) from marker boards / main
-  signals; RBC is parked above the layout automatically.
+- The balise group of a main signal (L1: it gives the MA) stands 0–50 m in rear of the signal (rule
+  bg-signal-distance, e.g. BG at 20.97 for a signal at 21.0); the app draws the signal clear of the
+  group's frame. Other groups (infill, announcement, linking) clear of signals and marker boards.
+  Signals in a level 0 / NTC area need no group: draw the level borders (Railway Script borders)
+  and the rule skips them. RBC is parked above the layout automatically.
 - Level 2 marker boards are the EoA of routes; the overlap (SvL) is the next section.
 `;
 
@@ -171,29 +175,20 @@ const PROCEDURE_BODY = `
    - check_layout (0 issues) and export_drawing png: look at the step.
 5. check_drawing, export_scenario {format: "html"}.
 
-## Phase lists (start here, adapt)
-- Start of Mission (L2): 1 SB desk open, driver id, level 2 (no position); 2 session 155 / 32 / 159 and
-  157 SoM position report (unknown); 3 train data 129 / 8, 41 train accepted; 4 Start: 132 then 2
-  SR authorisation (mode SR, no EoA); 5 first BG passed: 136 with LRBG, 3 MA, mode FS.
-- Level transition L1 to L2: 1 L1 FS with MA from BG (packet 12); 2 session opened (packet 42 /
-  155 / 32 / 159 / 129); 3 packet 41 read (L2 at the border), MA into L2 (3); 4 border passed, level
-  2 (136); 5 in L2, section released behind.
-- End of Mission: 150, 156 / 39, mode SB, sections stay occupied.
-- Shunting: 130, 28 (or 27 refused), mode SH, no MA, ceiling speed; exit to SB.
-- Trip / post trip: EoA passed (front beyond EoA), mode TR, emergency brake; acknowledgement, PT;
-  132, 3 new MA, FS (or 6 after trip).
-- RBC-RBC handover: MA with packet 131; second session (155 / 32 / 159) with RBC2; border passed, 136
-  to both; RBC1 terminates (156 / 39).
-- Emergency stop: 15 (conditional: stop location) or 16 (unconditional), 147 acknowledgement, mode
-  TR when the stop is passed, 18 revocation.
-- Override: driver override, pass the EoA in SR without trip, then 3 new MA.
+## Phase lists (start here, adapt; section numbers only where certain)
+${procedurePhasesMarkdown()}
+
+${NATIONAL_VALUES_MD}
+
+${RADIO_NOTATION_MD}
 
 ## Conventions
 - Name steps "N short phase" ("1 Desk open (SB)"); keep the UML participants the same in every step
   ("TR1 (OBU)", RBC1, Interlocking).
 - Show confidence false until the first balise group gives the position; afterwards it grows with
   distance and resets at each balise group.
-- Packet 42 is not in the packet schema: mention it in the text and UML.
+- Packets 42 / 80 / 131 / 138 / 139 can be stored on balise groups (set_balise_packets); when the RBC
+  sends them, write them in the UML as packets of the radio message (notation above).
 `;
 
 const SOM = 'Start of Mission L2';

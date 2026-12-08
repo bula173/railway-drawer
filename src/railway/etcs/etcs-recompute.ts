@@ -255,6 +255,13 @@ export function computePacket(env: EtcsEnv, g: GroupInfo, packet: EtcsPacket, fo
     if (q !== qScale) vars.Q_SCALE = q;
     vars.L_ENDSECTION = roundTo(length, res());
     notes.push(`${name}: end of authority at signal ${ahead.eoa.o.id || '(no ID)'} (${Math.round(ahead.eoa.metres)} m)`);
+    // V_MAIN: the lowest line speed along the MA (the safe side), 5 km/h steps rounded down; never 0
+    const eoaM = ahead.eoa.metres;
+    const speeds = profileAlong(env, ahead.scan, eoaM, (seg) => [{ at: 0, value: pieceSpeed(env, seg.piece) }], () => 1)
+      .filter((x) => x.atM < eoaM - 0.5 && x.value !== null && x.value > 0)
+      .map((x) => x.value!);
+    if (speeds.length > 0) vars.V_MAIN = Math.max(5, Math.floor(Math.min(...speeds) / 5) * 5);
+    else notes.push(`${name}: V_MAIN: no line speed (rdSpeedLimit / rdVmax) on the tracks / sections of the MA: set rdSpeedLimit or give V_MAIN (0 is not a permitted speed)`);
     return { vars, notes };
   }
 
@@ -429,7 +436,9 @@ export function recomputeGroup(env: EtcsEnv, g: GroupInfo, data: EtcsGroupData):
       const parts = leaf.path.split('.');
       if (parts.length > 1 && Array.isArray(p.vars[parts[0]]) && Number(parts[1]) >= (p.vars[parts[0]] as EtcsBlock[]).length) continue;
       const stored = getPath(p.vars, leaf.path);
-      if (stored === undefined || stored === '' || auto.has(leaf.path)) {
+      // a schema default that is not a real value (V_MAIN 0) is filled like a missing one
+      const fillableDefault = leaf.path === 'V_MAIN' && numericValue(stored as EtcsValue) === 0;
+      if (stored === undefined || stored === '' || auto.has(leaf.path) || fillableDefault) {
         setPath(p.vars, leaf.path, leaf.value);
         auto.add(leaf.path);
         filled.push({ packet: index, path: leaf.path });

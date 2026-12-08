@@ -79,3 +79,13 @@ describe('ETCS AI tools', () => {
     expect((await executeAiTool(t, 'get_balise_data', { group: 'BG9' })).ok).toBe(false);
   });
 });
+
+describe('set_balise_packets schema', () => {
+  it('offers every editable packet of the ETCS schema', async () => {
+    const { getToolDef } = await import('../tool-defs');
+    const { EDITABLE_PACKETS } = await import('../../railway/etcs/etcs-data');
+    const props = getToolDef('set_balise_packets')!.input_schema.properties as Record<string, unknown>;
+    const packets = props.packets as { items: { properties: { nid: { enum: number[] } } } };
+    expect(packets.items.properties.nid.enum).toEqual([...EDITABLE_PACKETS]);
+  });
+});

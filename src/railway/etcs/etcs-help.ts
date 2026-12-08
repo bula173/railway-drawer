@@ -83,6 +83,20 @@ export const VAR_HELP: Readonly<Record<string, Bi>> = {
   M_POSITION: h('Geographical position (track kilometre) of the reference point in metres.', 'Położenie geograficzne (kilometr) punktu odniesienia w metrach.'),
   Q_ASPECT: h('Stop or go for a train in Shunting mode.', 'Stój lub jazda dla pociągu w trybie manewrowym.'),
   Q_SRSTOP: h('Stop or go for a train in Staff Responsible mode.', 'Stój lub jazda dla pociągu w trybie SR.'),
+  Q_RBC: h('Packet 42: establish (1) or terminate (0) the communication session with the RBC given.', 'Pakiet 42: nawiąż (1) lub zakończ (0) sesję z podanym RBC.'),
+  NID_RADIO: h('Radio subscriber number of the RBC (16 BCD digits as hex; unused digits F).', 'Numer abonencki radiowy RBC (16 cyfr BCD jako hex; niewykorzystane cyfry F).'),
+  Q_SLEEPSESSION: h('Whether a train in Sleeping mode also executes the session order.', 'Czy pojazd w trybie Sleeping też wykonuje rozkaz sesji.'),
+  D_RBCTR: h('Packet 131: distance to the RBC/RBC border (the handover point).', 'Pakiet 131: odległość do granicy RBC/RBC (punkt przekazania).'),
+  D_MAMODE: h('Packet 80: distance to the start of the mode profile (OS / SH / LS area).', 'Pakiet 80: odległość do początku profilu trybu (obszar OS / SH / LS).'),
+  M_MAMODE: h('Required mode of the profile: On Sight, Shunting or Limited Supervision.', 'Wymagany tryb profilu: OS, SH lub LS.'),
+  V_MAMODE: h('Speed limit of the mode profile; 127 = the national value (V_NVONSIGHT / V_NVSHUNT / V_NVLIMSUPERV).', 'Prędkość profilu trybu; 127 = wartość krajowa (V_NVONSIGHT / V_NVSHUNT / V_NVLIMSUPERV).'),
+  L_MAMODE: h('Length of the mode profile; infinite = to the EoA.', 'Długość profilu trybu; nieskończona = do EoA.'),
+  L_ACKMAMODE: h('Length of the acknowledgement window in rear of the start of the mode profile.', 'Długość okna potwierdzenia przed początkiem profilu trybu.'),
+  Q_MAMODE: h('Baseline 3: whether the start of the profile is used as EoA and SvL (verify against the edition of the project).', 'Baseline 3: czy początek profilu jest EoA i SvL (sprawdzić w wydaniu specyfikacji).'),
+  D_STARTREVERSE: h('Packet 138: distance to the start of the area where reversing is allowed.', 'Pakiet 138: odległość do początku obszaru dopuszczonej jazdy wstecz.'),
+  L_REVERSEAREA: h('Length of the reversing area.', 'Długość obszaru jazdy wstecz.'),
+  D_REVERSE: h('Packet 139: distance the train may run in Reversing mode.', 'Pakiet 139: odległość dopuszczalnej jazdy w trybie RV.'),
+  V_REVERSE: h('Speed limit in Reversing mode.', 'Ograniczenie prędkości w trybie RV.'),
 };
 
 export function varHelp(name: string, lang: 'en' | 'pl' = 'en'): string {

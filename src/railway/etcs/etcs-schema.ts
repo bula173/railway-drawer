@@ -53,6 +53,8 @@ export interface VarDef {
   def?: number | string;
   /** Bit size / codes not verified against a vendored copy of the specification. */
   uncertain?: boolean;
+  /** `bits` kind of a fixed size: number of hex digits (shorter values are padded with F). */
+  digits?: number;
 }
 
 /** An item of a packet layout: a variable, a repeated block (N_ITER) or a conditional block. */
@@ -265,6 +267,23 @@ export const VARS: Readonly<Record<string, VarDef>> = Object.fromEntries(
       // ---- 132 / 137
       flag('Q_ASPECT', { en: 'stop if in SH mode', pl: 'stój w trybie SH' }, { en: 'go if in SH mode', pl: 'jazda w trybie SH' }),
       flag('Q_SRSTOP', { en: 'stop if in SR mode', pl: 'stój w trybie SR' }, { en: 'go if in SR mode', pl: 'jazda w trybie SR' }),
+      // ---- 42 session management / 131 RBC transition order
+      flag('Q_RBC', { en: 'terminate the communication session', pl: 'zakończ sesję' }, { en: 'establish the communication session', pl: 'nawiąż sesję' }, 1),
+      { name: 'NID_RADIO', bits: 4, kind: 'bits', digits: 16, def: '' },
+      flag('Q_SLEEPSESSION', { en: 'ignore the order if in SL mode', pl: 'ignoruj w trybie SL' }, { en: 'execute the order also in SL mode', pl: 'wykonaj także w trybie SL' }),
+      dist('D_RBCTR'),
+      // ---- 80 mode profile
+      dist('D_MAMODE'),
+      { name: 'M_MAMODE', bits: 2, kind: 'enum', options: [o(0, 'On Sight', 'OS'), o(1, 'Shunting', 'SH'), o(2, 'Limited Supervision', 'LS')], def: 0 },
+      speed('V_MAMODE', { specials: [sp('national', 127, 'use the national value', 'wartość krajowa')], def: 'national' }),
+      dist('L_MAMODE', { specials: [sp('inf', 32767, 'infinite (to the EoA)', 'nieskończona (do EoA)')] }),
+      dist('L_ACKMAMODE'),
+      flag('Q_MAMODE', { en: 'EoA / SvL as given by the MA', pl: 'EoA / SvL wg MA' }, { en: 'the start of the mode profile is the EoA and the SvL', pl: 'początek profilu = EoA i SvL' }),
+      // ---- 138 reversing area / 139 reversing supervision
+      dist('D_STARTREVERSE'),
+      dist('L_REVERSEAREA'),
+      dist('D_REVERSE'),
+      speed('V_REVERSE'),
     ] as VarDef[]
   ).map((d) => [d.name, d])
 );
@@ -281,9 +300,10 @@ const SPEED_DIFF: PacketItem = iter('diff', 'Train category speeds', 'Prędkośc
   v('V_DIFF'),
 ]);
 const LEVEL_ENTRY: PacketItem[] = [v('M_LEVELTR'), when('M_LEVELTR', [1], [v('NID_NTC')])];
+const MODE_ENTRY: PacketItem[] = [v('D_MAMODE'), v('M_MAMODE'), v('V_MAMODE'), v('L_MAMODE'), v('L_ACKMAMODE'), v('Q_MAMODE')];
 
-/** The supported packets (SUBSET-026 chapter 8). */
-export const PACKETS: readonly PacketDef[] = [
+/** The supported packets (SUBSET-026 chapter 7.4.2; in NID_PACKET order). */
+const PACKET_LIST: PacketDef[] = [
   {
     nid: 5,
     name: { en: 'Linking', pl: 'Linkowanie' },
@@ -316,7 +336,7 @@ export const PACKETS: readonly PacketDef[] = [
       v('Q_OVERLAP'),
       when('Q_OVERLAP', [1], [v('D_STARTOL'), v('T_OL'), v('D_OL'), v('V_RELEASEOL')]),
     ],
-    computed: ['L_ENDSECTION'],
+    computed: ['L_ENDSECTION', 'V_MAIN'],
   },
   {
     nid: 21,
@@ -423,8 +443,33 @@ export const PACKETS: readonly PacketDef[] = [
     items: [v('Q_NEWCOUNTRY'), when('Q_NEWCOUNTRY', [1], [v('NID_C')]), v('NID_BG')],
   },
   { nid: 137, name: { en: 'Stop if in Staff Responsible', pl: 'Stój w trybie SR' }, qdir: true, scale: false, items: [v('Q_SRSTOP')] },
+  {
+    nid: 42,
+    name: { en: 'Session management', pl: 'Zarządzanie sesją' },
+    qdir: true,
+    scale: false,
+    items: [v('Q_RBC'), v('NID_C'), v('NID_RBC'), v('NID_RADIO'), v('Q_SLEEPSESSION')],
+  },
+  {
+    nid: 80,
+    name: { en: 'Mode profile', pl: 'Profil trybu' },
+    qdir: true,
+    scale: true,
+    items: [...MODE_ENTRY, iter('profiles', 'Further mode profiles', 'Kolejne profile trybu', MODE_ENTRY)],
+    uncertain: 'Q_MAMODE (Baseline 3, M_VERSION 2.x) and its meaning as we read SUBSET-026 7.5.1: verify against the edition of the project.',
+  },
+  {
+    nid: 131,
+    name: { en: 'RBC transition order', pl: 'Rozkaz przekazania RBC' },
+    qdir: true,
+    scale: true,
+    items: [v('D_RBCTR'), v('NID_C'), v('NID_RBC'), v('NID_RADIO'), v('Q_SLEEPSESSION')],
+  },
+  { nid: 138, name: { en: 'Reversing area information', pl: 'Obszar jazdy wstecz' }, qdir: true, scale: true, items: [v('D_STARTREVERSE'), v('L_REVERSEAREA')] },
+  { nid: 139, name: { en: 'Reversing supervision information', pl: 'Nadzór jazdy wstecz' }, qdir: true, scale: true, items: [v('D_REVERSE'), v('V_REVERSE')] },
   { nid: 255, name: { en: 'End of information', pl: 'Koniec informacji' }, qdir: false, scale: false, items: [] },
 ];
+export const PACKETS: readonly PacketDef[] = PACKET_LIST.sort((a, b) => a.nid - b.nid);
 
 /** Telegram header variables in transmission order (SUBSET-026 7.4.2 / 8.4.2: 50 bits). */
 export const HEADER_VARS = ['Q_UPDOWN', 'M_VERSION', 'Q_MEDIA', 'N_PIG', 'N_TOTAL', 'M_DUP', 'M_MCOUNT', 'NID_C', 'NID_BG', 'Q_LINK'] as const;
