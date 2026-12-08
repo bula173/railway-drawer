@@ -7,7 +7,7 @@
  *        is a diagonal from the points' km on its track to the nearer end of the diverging track
  *        (that end is moved so the leg is at least one lane spacing long). Objects sit on their
  *        track at their km; signals/LEUs beside it like the snap puts them (snap.ts), balises and
- *        axle counters centred, trains above. `x`/`y` in the script override a centre (a track:
+ *        axle counters centred, trains on the line (nose at the km). `x`/`y` in the script override a centre (a track:
  *        its first point / its line).
  */
 import type { KindId } from '../railway/catalogue';
@@ -50,6 +50,12 @@ function unit(a: Pt, b: Pt): Pt {
   const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
   return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
 }
+
+/** Extra room above the top track when RBCs are parked above the layout (drawing units). */
+export const RBC_BAND = 60;
+
+/** Distance between the balises of a group (km): 2 m, so members lie whole metres either side of the group km. */
+const BALISE_PITCH_KM = 0.002;
 
 export function layoutScript(model: ScriptModel): Layout {
   const { page } = model;
@@ -105,9 +111,15 @@ export function layoutScript(model: ScriptModel): Layout {
 
   // ---- track lines
   const tracks = new Map<TrackObject, TrackGeometry>();
+  // the top lane at origin.y (lanes above lane 0, e.g. -1 for a loop drawn above, would otherwise
+  // put the track and the reverse signals above it at negative y, outside the draw.io page)
+  const topLane = Math.min(0, ...[...lane.values()]);
+  // RBCs parked above the layout (build.ts) get a band of their own, with room under them for the
+  // radio links across to the trains above the trackside items and IDs
+  const rbcBand = model.objects.some((o) => o.kind === 'rbc' && o.x === undefined && o.y === undefined) ? RBC_BAND : 0;
   for (const t of model.tracks) {
     const l = lane.get(t) ?? 0;
-    const y = t.y ?? page.originY + l * page.laneSpacing;
+    const y = t.y ?? page.originY + rbcBand + (l - topLane) * page.laneSpacing;
     let x0 = X(t.kmStart);
     let x1 = X(t.kmEnd);
     if (t.x !== undefined) {
@@ -119,6 +131,7 @@ export function layoutScript(model: ScriptModel): Layout {
 
   // ---- points legs (the diverging track's nearer end moves to the leg's end)
   const legs = new Map<PointsObject, Pt[]>();
+  const drawnSpan = new Map([...tracks].map(([t, g]) => [t, Math.abs(g.end.x - g.start.x)]));
   for (const p of points) {
     const from = p.trackId ? byId.get(p.trackId) : undefined;
     const to = byId.get(p.to);
@@ -147,7 +160,13 @@ export function layoutScript(model: ScriptModel): Layout {
     const useStart = Math.abs(gt.start.x - p0.x) <= Math.abs(gt.end.x - p0.x);
     const endPt = useStart ? gt.start : gt.end;
     const other = useStart ? gt.end : gt.start;
-    const minDx = Math.abs(dy);
+    // a leg about one lane spacing long, but a short diverging track (a loop at a small page scale)
+    // keeps most of its length: legs from both ends would otherwise cross and turn it around
+    const span = drawnSpan.get(to) ?? Math.abs(gt.end.x - gt.start.x);
+    const minDx = Math.min(Math.abs(dy), Math.max(8, span * 0.3));
+    if (minDx < Math.abs(dy) * 0.5) {
+      issues.push({ severity: 'warning', path: [...p.path, 'at'], message: `Points ${p.id}: track ${to.id} is only ${Math.round(span)} drawing units long at this page scale, so its points legs are steep; use a larger page.scale or a longer track` });
+    }
     const away = Math.sign(other.x - endPt.x) || 1;
     if (Math.abs(endPt.x - p0.x) < minDx * 0.5 || Math.sign(endPt.x - p0.x) !== away) {
       endPt.x = p0.x + away * minDx;
@@ -169,20 +188,76 @@ export function layoutScript(model: ScriptModel): Layout {
     const g = tracks.get(t)!;
     onTrack.set(o, { point: pointAtKm(g, o.km), dir: unit(g.start, g.end) });
   }
+  // detection points metres apart (an axle counter beyond each of two opposite signals) would be drawn on
+  // top of each other at this scale: spread them along the track in the drawing (km data unchanged); the
+  // section ends at those km follow (detectionAt)
+  const detectionAt = new Map<string, Pt>();
+  const DETECTION_GAP = 16;
+  const byTrack = new Map<string, ScriptObject[]>();
+  for (const o of model.objects) {
+    if ((o.kind !== 'axleCounter' && o.kind !== 'insulatedJoint') || !o.trackId || !onTrack.has(o)) continue;
+    byTrack.set(o.trackId, [...(byTrack.get(o.trackId) ?? []), o]);
+  }
+  for (const [trackId, list] of byTrack) {
+    const along = (o: ScriptObject): number => {
+      const a = onTrack.get(o)!;
+      return a.point.x * a.dir.x + a.point.y * a.dir.y;
+    };
+    list.sort((a, b) => along(a) - along(b));
+    for (let i = 0; i < list.length - 1; i++) {
+      const a = list[i];
+      const b = list[i + 1];
+      const gap = along(b) - along(a);
+      if (gap >= DETECTION_GAP || a.km === b.km) continue;
+      const need = (DETECTION_GAP - gap) / 2;
+      const moved = (p: { point: Pt; dir: Pt }, by: number): { point: Pt; dir: Pt } => ({ point: { x: p.point.x + p.dir.x * by, y: p.point.y + p.dir.y * by }, dir: p.dir });
+      // a signal at the detection point's km moves with it (it stays on the same side of the signal)
+      const shift = (o: ScriptObject, by: number): void => {
+        onTrack.set(o, moved(onTrack.get(o)!, by));
+        for (const x of model.objects) {
+          if (x.kind === 'signal' && x.trackId === trackId && x.km !== undefined && o.km !== undefined && Math.abs(x.km - o.km) < 0.002 && onTrack.has(x)) onTrack.set(x, moved(onTrack.get(x)!, by));
+        }
+      };
+      shift(a, -need);
+      shift(b, need);
+      detectionAt.set(`${trackId}@${a.km}`, onTrack.get(a)!.point);
+      detectionAt.set(`${trackId}@${b.km}`, onTrack.get(b)!.point);
+    }
+  }
   // balise group members without their own km: spread around the group's point
   for (const g of model.objects) {
     if (g.kind !== 'baliseGroup') continue;
-    const members = (g as ScriptObject & { members: ScriptObject[] }).members.filter((m) => m.km === undefined);
+    // members with their own km metres from the group's (as a generated script writes them) are drawn spread too
+    const members = (g as ScriptObject & { members: ScriptObject[] }).members.filter((m) => m.km === undefined || (g.km !== undefined && Math.abs(m.km - g.km) < 0.012));
     const base = onTrack.get(g);
     if (!base) continue;
     const spacing = Math.max(14, 3 * page.scale);
+    // schematic offset: a group only metres from an axle counter / joint (closer than the symbols are
+    // wide at this scale) is drawn just clear of it, on its own side; its km data stays as written
+    const half = ((Math.max(1, members.length) - 1) * spacing) / 2 + 12;
+    for (const d of model.objects) {
+      if ((d.kind !== 'axleCounter' && d.kind !== 'insulatedJoint') || d.trackId !== g.trackId) continue;
+      const p = onTrack.get(d)?.point;
+      if (!p) continue;
+      const along = (base.point.x - p.x) * base.dir.x + (base.point.y - p.y) * base.dir.y;
+      const need = half + 8;
+      if (Math.abs(along) < need) {
+        const rear = (g.values.direction ?? '') === 'reverse' ? 1 : -1;
+        const side = Math.abs(along) > 0.5 ? Math.sign(along) : rear;
+        const shift = side * need - along;
+        base.point = { x: base.point.x + base.dir.x * shift, y: base.point.y + base.dir.y * shift };
+      }
+    }
     const t = g.trackId ? byId.get(g.trackId) : undefined;
     const tg = t ? tracks.get(t) : undefined;
     const kmPerUnit = tg ? (tg.track.kmEnd - tg.track.kmStart) / (Math.hypot(tg.end.x - tg.start.x, tg.end.y - tg.start.y) || 1) : 0;
+    // balise 1 first in the group's direction (a reverse group: from the higher km)
+    const sense = (g.values.direction ?? '') === 'reverse' ? -1 : 1;
     members.forEach((m, i) => {
-      const off = (i - (members.length - 1) / 2) * spacing;
+      const off = sense * (i - (members.length - 1) / 2) * spacing;
       onTrack.set(m, { point: { x: base.point.x + base.dir.x * off, y: base.point.y + base.dir.y * off }, dir: base.dir });
-      if (g.km !== undefined && tg) m.values.km = String(Math.round((g.km + off * kmPerUnit) * 1e6) / 1e6);
+      // the km of a balise: 2 m apart in the group (real spacing; the drawing spreads them wider)
+      if (g.km !== undefined && tg && m.km === undefined) m.values.km = String(Math.round((g.km + Math.sign(kmPerUnit || 1) * sense * (i - (members.length - 1) / 2) * BALISE_PITCH_KM) * 1e6) / 1e6);
     });
   }
   const sections = new Map<SectionObject, Pt[]>();
@@ -192,14 +267,19 @@ export function layoutScript(model: ScriptModel): Layout {
     const t = s.trackId ? byId.get(s.trackId) : undefined;
     if (!t || !Number.isFinite(s.fromKm)) continue;
     const g = tracks.get(t)!;
-    sections.set(s, [pointAtKm(g, s.fromKm), pointAtKm(g, s.toKm)]);
+    sections.set(s, [detectionAt.get(`${s.trackId}@${s.fromKm}`) ?? pointAtKm(g, s.fromKm), detectionAt.get(`${s.trackId}@${s.toKm}`) ?? pointAtKm(g, s.toKm)]);
   }
   return { tracks, legs, sections, onTrack, issues };
 }
 
 /** Centre of an object of `size` on the track (side offset like the snap), before overrides. */
 export function centreOnTrack(kind: KindId, direction: string, at: { point: Pt; dir: Pt }, size: { w: number; h: number }, laneSpacing: number): Pt {
-  if (kind === 'train') return { x: at.point.x, y: at.point.y - Math.min(30, laneSpacing * 0.35) };
+  // a train on its track line, the nose (its front) at the km: the body lies behind it
+  if (kind === 'train') {
+    const back = direction === 'reverse' ? -1 : 1;
+    void laneSpacing;
+    return { x: at.point.x - at.dir.x * back * (size.w / 2), y: at.point.y - at.dir.y * back * (size.w / 2) };
+  }
   const off = snapOffset(kind, direction, { x: 0, y: 0, width: size.w, height: size.h }, at.dir);
   return { x: at.point.x + off.x, y: at.point.y + off.y };
 }

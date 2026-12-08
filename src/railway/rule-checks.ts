@@ -127,12 +127,12 @@ function walk(topo: Topology, on: Map<number, Located[]>, start: Located, forwar
 
 /** Metres of a hit from the walk start: along the topology, else from the km of both objects (same track). */
 function metresOf(h: Hit, from: RailObject): number | null {
-  if (h.metres !== null) return h.metres;
+  // the km data first when both are on one track: a schematic drawing may draw an object a little
+  // off its km (a balise group drawn clear of an axle counter metres away)
   const a = parseNumber(from.values.km, 'km');
   const b = parseNumber(h.o.values.km, 'km');
-  if (a === null || b === null) return null;
-  if (upper(from.values.trackId ?? '') !== upper(h.o.values.trackId ?? '')) return null;
-  return Math.abs(a - b) * 1000;
+  if (a !== null && b !== null && upper(from.values.trackId ?? '') === upper(h.o.values.trackId ?? '') && from.values.trackId) return Math.abs(a - b) * 1000;
+  return h.metres;
 }
 
 /** Signal `h.o` reads for the travel of a train moving `travelForward` on its piece. */

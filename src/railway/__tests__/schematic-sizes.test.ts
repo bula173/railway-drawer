@@ -8,7 +8,7 @@ import { parseScript } from '../../railway-script/parse';
 import { buildScriptModel } from '../../railway-script/build';
 import { ertmsEntries } from '../../railml/__tests__/helpers';
 import { collectObjects } from '../validation';
-import { Symbols, defaultSize, markerBoardSymbol } from '../schematic';
+import { Symbols, TRAIN_SYMBOL, defaultSize, markerBoardSymbol } from '../schematic';
 import { SYMBOL_SIZES, standardSize } from '../symbol-sizes';
 import type { SymbolClass } from '../symbol-sizes';
 
@@ -38,7 +38,9 @@ describe('schematic builder symbol sizes', () => {
       }
     }
     expect(sizeOf(symbols.forItem({ kind: 'insulatedJoint', values: {} }))).toEqual(standardSize('insulatedJoint'));
-    expect(sizeOf(symbols.forItem({ kind: 'train', values: {} }))).toEqual(standardSize('train'));
+    // a generated train lies on its track line: the standard width, a lower body (TRAIN_SYMBOL)
+    expect(sizeOf(symbols.forItem({ kind: 'train', values: {} }))).toEqual({ w: TRAIN_SYMBOL.w, h: TRAIN_SYMBOL.h });
+    expect(TRAIN_SYMBOL.w).toBe(standardSize('train').w);
     const board = new DOMParser().parseFromString(markerBoardSymbol('markerBoard', 'reverse').xml, 'application/xml');
     expect(board.getElementsByTagName('parsererror')).toHaveLength(0);
   });
