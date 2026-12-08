@@ -7,7 +7,8 @@
  * Rules (all warnings; `rule` ids are stable):
  * - `symbol-overlap`: two symbols / shapes overlap (containment is allowed: a box around shapes,
  *   a balise group frame around its balises, text in a box; two trains coupled with rdCoupledTo are one consist);
- * - `label-overlap`: a label covers another label or another symbol;
+ * - `label-overlap`: a label covers another label or another symbol, or two labels touch (closer than
+ *   `MIN_LABEL_GAP` units);
  * - `label-on-track`: a label lies across a track / points line (unreadable on the thick line);
  * - `off-page`: a cell or its label at negative coordinates (outside the draw.io page / print);
  * - `not-on-track`: a railway object that belongs on a track (signal, balise, axle counter, joint,
@@ -18,9 +19,10 @@
  * - `too-close`: two railway symbols on the same track closer than `minSpacing` drawing units
  *   (they read as one);
  * - `label-crossed`: a connector or a drawn line (not a track / points / section line, not a dotted
- *   leader "dashPattern=1 3") runs through a label that is not its own or its end shapes';
+ *   leader "dashPattern=1 3") runs through a label that is not its own or its end shapes' (train IDs
+ *   included: a radio link may not cross the ID of the train it ends at);
  * - `ma-label`: the ETCS on-board overlay (show_etcs_state, layer `rd-etcs-overlay`) writes its
- *   "MA → EoA …" text beyond the SvL marker (the text belongs between the train front and the SvL).
+ *   "MA → EoA …" / "EoA … ← MA" text beyond the SvL marker (the text belongs between the train front and the SvL).
  *
  * A train is drawn ON its track line: it may cover the balises, axle counters, joints, level
  * crossings and section / points labels under it (the occupied section shows the state).

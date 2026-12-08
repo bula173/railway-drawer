@@ -68,7 +68,7 @@ export const S026_PROCEDURES: readonly S026Procedure[] = [
     id: 'eom',
     title: 'End of Mission',
     section: null,
-    phases: ['standstill in FS / SR / OS', 'desk closed / driver ends the mission: M150 End of Mission; mode SB', 'session terminated: M156 → M39 (the radio link closes; draw no radio edge any more)'],
+    phases: ['standstill in FS / SR / OS (routes release keeps the train\'s section occupied)', 'desk closed / driver ends the mission: M150 End of Mission; mode SB', 'session terminated: M156 → M39 (the radio link closes; draw no radio edge any more)'],
   },
   {
     id: 'sh-driver',
@@ -208,7 +208,7 @@ export const S026_PROCEDURES: readonly S026Procedure[] = [
     id: 'joining-splitting',
     title: 'Joining and splitting',
     section: null,
-    phases: ['two trains (two train objects with their length: drawn to scale), the joining one in OS / SH towards the other', 'coupled: set_states {id: "TR2", coupledTo: "TR1"} (one consist, not an overlap); the rear cab to SL (sleeping), new train data (length) M129', 'joined train runs: one MA for the whole length', 'splitting: coupledTo "" , new train data per part, each part a Start of Mission'],
+    phases: ['two trains (two train objects with their length: drawn to scale), the joining one in OS / SH towards the other', 'coupled: set_states {id: "TR2", coupledTo: "TR1"} (one consist, not an overlap); the rear cab to SL (sleeping), new train data (length) M129', 'joined train runs: one MA for the whole length (moving one vehicle moves the consist)', 'splitting: coupledTo "" , new train data per part, each part a Start of Mission'],
   },
   {
     id: 'sleeping-ps',

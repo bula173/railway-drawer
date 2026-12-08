@@ -42,7 +42,9 @@ as we know it; the entries in "Uncertain details" below must be checked against 
   nominal direction = increasing N_PIG), L_PACKET 13 (computed), Q_SCALE 2 where the packet has distances.
   Layouts are item lists: variables (`{v}`; `key` when a name repeats, packet 72 `*_END`), iterations
   (`{iter}`: N_ITER 5 bits + entries under the key, e.g. `links`, `steps`, `diff`, `levels`) and
-  conditional blocks (`{if, in}`, e.g. NID_C only when Q_NEWCOUNTRY = 1).
+  conditional blocks (`{if, in}`, e.g. NID_C only when Q_NEWCOUNTRY = 1). The first iteration of a packet is
+  flat in `vars`; the iteration key holds the further ones (`N_ITER` = their count). The AI tool
+  set_balise_packets also accepts all entries in the array (`flattenFirstIteration`).
 - **Values are physical**: distances in metres (encoded with Q_SCALE 0/1/2 = 10 cm / 1 m / 10 m, 15 bits,
   `toRaw` / `fromRaw`), speeds km/h (5 km/h steps, encoded rounded down), times s, gradients ‰; enums
   and integers as their code; special codes as keywords (`T_*: "inf"` = 1023, `V_STATIC / G_A: "end"`,

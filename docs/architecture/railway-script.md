@@ -29,7 +29,9 @@
   (`placeLabels(model, trains)`: above the body, beside it, higher, below). A train with `length` is drawn to it at
   `page.scale` (`scaleTrains`, `TRAIN_MIN_W` 16 .. `TRAIN_MAX_W` 240 units, parts stretched, front kept at the km); its
   label arrow and the symbol (nose mirrored, `orientTrain`) follow `direction` (an existing generated "TR1 ▶" label flips on apply). Trains: `coupledTo` ->
-  `rdCoupledTo` (one consist: check_layout does not count the pair as symbol-overlap).
+  `rdCoupledTo` (one consist: check_layout does not count the pair as symbol-overlap; the partner id is checked,
+  an unknown or own id is a warning; generate writes it back). A consist gets one label on the lead
+  (`refreshConsistLabels`: "TR1+TR2 ▶", coupled vehicles' labels hidden in `rdConsistLabel`, restored on split).
 - Text -> drawing: `parse.ts` (npm `yaml` 2.9.1, eemeli/yaml, ISC; positions -> `line:col`), `layout.ts` (x from km with
   `page.scale`, y from lanes; auto lanes from points hand (toe rule, `legSide`); legs to the diverging track's nearer end), `build.ts` (cells with
   `src/railway/schematic.ts` = `ModelBuilder`/`Symbols`/fallback styles moved out of the railML import and shared; routes via

@@ -50,7 +50,14 @@
   round where it stands (`applyTurns`: rdDirection, rdKm = old rear end, label arrow via `trainLabelFor`; a move in the
   same item starts at the new front), `coupledTo` sets `rdCoupledTo` (`applyCouplings`); `applyMoves` then runs
   `placeLabels(model, movedTrains)` (the train ID off border / detection labels) and re-routes the radio links.
-  `routes set` keeps occupied sections occupied (`runRouteCommand` `keptOccupied`). `add_shapes` `place {park: true}`
+  A move of a coupled vehicle moves the whole consist (`consistOf` over rdCoupledTo, `addConsistMoves`: same delta,
+  gap kept over junctions; `movedWithConsist`); `keepOccupiedUnderTrains` drops frees / route releases of sections
+  under any moved train; `refreshConsistLabels` + `rerouteRadioLinks` after moves and couplings.
+  `routes set` keeps occupied sections occupied (`runRouteCommand` `keptOccupied`); `routes release` keeps the
+  sections under standing trains (`sectionsUnderStandingTrains`, by km) and clears the route's points state; set marks
+  points reserved, occupy occupied. RV ceiling only in RV (`profileInfoOnly`); LS chart: MRSP + LS ceiling, no
+  target curves; MA to the left "EoA ← MA". check_layout `MIN_LABEL_GAP` 2 (touching labels), train IDs counted
+  by label-crossed; `radioWaypoints` drops beside the train ID. `add_shapes` `place {park: true}`
   (`parkPlacement`: the RBC row above the layout, right of the RBCs or centred over the tracks); a box placed relative to
   a track-bound railway object never falls back to below it (parked instead). show_etcs_state (round 2): mode ceilings
   (`modeCeiling`: SR / SH / OS / LS defaults or `nationalValues`, RV V_REVERSE of P139) cap the MRSP before the analysis

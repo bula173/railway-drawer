@@ -59,9 +59,15 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
 - Trains with a length are drawn to it at the page scale (16 to 240 units): a 30 m loco is shorter
   than a 200 m train (Fixed). Coupled vehicles (joining, sleeping / non-leading units): coupledTo in
   the Railway Script trains or set_states {id: "TR2", coupledTo: "TR1"} ("" splits); check_layout does
-  not count a coupled pair as symbol-overlap (Fixed).
+  not count a coupled pair as symbol-overlap (Fixed). Moving one vehicle of a consist moves the whole consist
+  (same delta, gap kept; result.movedWithConsist) and follow occupies the sections under all of it (Fixed); a
+  train that drives up and couples in the same item moves alone. The consist has ONE label "TR1+TR2 ▶" on the
+  leading vehicle (the coupled vehicles' IDs are hidden and come back when split).
 - The train ID ("TR1 ▶") moves off a border board / axle counter label when the train stops next to
   it (Fixed: beside the body, higher or below), and the radio link drop follows the ID's new place.
+- check_layout keeps 2 units between labels (MIN_LABEL_GAP): touching labels are label-overlap
+  "touches … keep 2 units between them"; label placement and the overlay declutter keep that gap (Fixed). A
+  radio link may not cross the train ID: the drop lands beside the ID (or on the consist body) (Fixed).
 - Two RBCs (handover): RBC2 is parked beside RBC1 over its own share of the line, never on the
   RBC-IXL link; place the interlocking on the side away from the other RBC; one radio link per RBC
   (preset radio), each on its own lane. Show the session state per step: radio {session: "open" |
@@ -91,7 +97,9 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
   (Q_DIR, Q_SCALE, D_LEVELTR, M_LEVELTR, L_ACKLEVELTR); the levels list is only for further levels.
   M_LEVELTR: 0 L0, 1 NTC, 2 L1, 3 L2, 4 L3. Packets 42 / 80 / 131 / 138 / 139 are in the packet
   schema (set_balise_packets); when the RBC sends them, write them as packets of the radio message
-  (M3 MA + P131, M24 + P41). National values: see the etcs-glossary resource.
+  (M3 MA + P131, M24 + P41). Iterations (P41 levels, P80 profiles, P5 links, ...): the FIRST entry is flat
+  in vars, only further entries in the array; an all-in-array form is accepted too (the first entry is moved
+  into vars, result.notes), errors show the expected shape (Fixed). National values: see the etcs-glossary resource.
 - get_speed_profile: the overlap of a route is the whole next section, so the SvL can lie far beyond
   the EoA. show_etcs_state puts the SvL at EoA + overlapM (default the rule settings' overlap, else
   50 m), with a km axis; the MA label never goes beyond the SvL. It is a simplified model, not
@@ -109,7 +117,10 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
   acknowledgement window L_ACKLEVELTR (from packet 41 on the track, else the announcement border)
   in rear of the border, like the mode profile's (Fixed).
 - Reversing (RV): modeProfile {mode: "RV"} draws the reversing area of packet 138 (D_STARTREVERSE,
-  L_REVERSEAREA) with V_REVERSE and D_REVERSE (packet 139) from the group that carries them (Fixed).
+  L_REVERSEAREA) with V_REVERSE and D_REVERSE (packet 139) from the group that carries them (Fixed). The V_REVERSE ceiling
+  applies only when the own mode is RV; in FS / OS the RV profile is information only ("(in RV)", no cap)
+  (Fixed). LS: the chart shows the LS ceiling (dashed) over the MRSP, no target curves (Fixed). An MA to the left
+  (train running reverse) reads "EoA X ← MA" (Fixed); other trains' labels do not repeat their ID (Fixed).
 
 ## Scenarios
 
@@ -131,6 +142,9 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
   strip without the client moving anything.
 - Setting a route over a section a train occupies keeps it occupied (Fixed: it turned green
   "reserved"); result.keptOccupied lists those sections (OS / permissive routes into an occupied section).
+  routes release does not free a section a standing train occupies (End of Mission, change of cab; Fixed).
+  Points of a set route show their reverse / normal position with state reserved, occupied while in use
+  (Fixed: the reverse leg was not visible).
 - Change of cab / reversing: set_states {id: "TR1", direction: "reverse"} turns the train round where it
   stands (front = old rear end, arrow flips, occupancy kept); with at in the same item it turns first,
   then moves. Re-applying the script with direction reverse flips the arrow too (Fixed).
