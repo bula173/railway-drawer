@@ -47,8 +47,8 @@
   since the fade is a view overlay; text formats return the whole file up to `MAX_EXPORT_PART_CHARS` (600 000), longer
   ones in parts (`offset` / `maxChars` in, `truncated` + `nextOffset` + `contentHash` (FNV-1a) out; `exportPart` never
   splits a surrogate pair; download only with the first part). set_states / step states: `direction` turns a train
-  round where it stands (`applyTurns`: rdDirection, rdKm = old rear end, label arrow via `trainLabelFor`; a move in the
-  same item starts at the new front), `coupledTo` sets `rdCoupledTo` (`applyCouplings`); `applyMoves` then runs
+  round where it stands (`applyTurns`: rdDirection, rdKm = old rear end, label arrow via `trainLabelFor`, the turn mark
+  `rdTurnKm` / `rdTurnTrack` for the LRBG; a move in the same item starts at the new front), `coupledTo` sets `rdCoupledTo` (`applyCouplings`); `applyMoves` then runs
   `placeLabels(model, movedTrains)` (the train ID off border / detection labels) and re-routes the radio links.
   A move of a coupled vehicle moves the whole consist (`consistOf` over rdCoupledTo, `addConsistMoves`: same delta,
   gap kept over junctions; `movedWithConsist`); `keepOccupiedUnderTrains` drops frees / route releases of sections
@@ -63,8 +63,13 @@
   (`modeCeiling`: SR / SH / OS / LS defaults or `nationalValues`, RV V_REVERSE of P139) cap the MRSP before the analysis
   (`capSteps`: own mode everywhere, a modeProfile over its length), V perm = permitted curve at the front under the
   ceilings, `overspeed` + warning; `levelTransition` (ack window from L_ACKLEVELTR of P41, else the announcement
-  border); modeProfile `RV` (P138 / P139 defaults, D_REVERSE arrow); LRBG over the rear junction (`rearJunction`,
-  distance via `findJunction`, `lrbgTrack`); `declutterOverlay` moves colliding overlay texts (priority order;
+  border); modeProfile `RV` (P138 / P139 defaults, D_REVERSE arrow); the LRBG by the one rule of
+  `src/railway/lrbg.ts` (`pickLrbg`, shared with the `position-confidence` suggestion): the nearest balise group in
+  rear of the front; after a change of orientation (turn mark `rdTurnKm` / `rdTurnTrack` on the train's track, front
+  not behind it) the nearest group AHEAD of the new front until the front passes one (`lrbgAhead: true`, text "LRBG
+  BG1 ahead"; none ahead: `lrbg: null`, "position unknown: no balise group ahead after the change of orientation";
+  result `orientationChanged`); LRBG over the rear junction (`rearJunction`, normal running only, distance via
+  `findJunction`, `lrbgTrack`); `declutterOverlay` moves colliding overlay texts (priority order;
   beside, then staggered rows; lint thresholds) and the strip moves down when a row would reach the layout. Route search: `passShuntingSignals` (routes
   tool, route checks, Railway Script routes, speed profiles) searches again past shunting signals when a train
   route finds no path, and the problem names the signal that ended the search. Tests: `skills.test.ts` (lint + every worked example

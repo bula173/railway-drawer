@@ -318,6 +318,55 @@ describe('gap 9: the LRBG of a train on a siding is the group read on the main t
   });
 });
 
+describe('gap 9b: after a change of orientation the LRBG is the group ahead of the new front', () => {
+  const overlayTexts = (target: TestTarget): string[] => (target.graph.getDataModel().getCell(ETCS_OVERLAY_LAYER_ID)?.children ?? []).map((c) => String(c.getValue() ?? ''));
+
+  it('straight track, groups on both sides: BG1 (ahead of the new front), not BG2 (behind it)', async () => {
+    t = await l2();
+    // runs nominal to 22.6: BG1 (20.7) passed, BG2 (22.85) ahead
+    await executeAiTool(t, 'set_states', { items: [{ id: 'TR1', at: 22.6, follow: true }] });
+    const before = await executeAiTool(t, 'show_etcs_state', { train: 'TR1', mode: 'FS' });
+    expect(before.result).toMatchObject({ lrbg: 'BG1', sinceLrbgM: 1900 });
+    expect(before.result.lrbgAhead).toBeUndefined();
+    // change of cab: front 22.4 (the old rear), reverse
+    await executeAiTool(t, 'set_states', { items: [{ id: 'TR1', direction: 'reverse' }] });
+    const tr = objectOf(t, 'TR1');
+    expect(readAttr(tr.cell, 'rdTurnKm')).toBe('22.4');
+    expect(readAttr(tr.cell, 'rdTurnTrack')).toBe('T1');
+    const after = await executeAiTool(t, 'show_etcs_state', { train: 'TR1', mode: 'FS' });
+    expect(after.ok).toBe(true);
+    expect(after.result).toMatchObject({ lrbg: 'BG1', lrbgAhead: true, sinceLrbgM: 1700, orientationChanged: true });
+    expect(overlayTexts(t).some((l) => l.includes('LRBG BG1 ahead'))).toBe(true);
+    expect(overlayTexts(t).some((l) => l.includes('BG2'))).toBe(false);
+    // drives back past BG1: BG1 in rear of the front, the normal rule again
+    await executeAiTool(t, 'set_states', { items: [{ id: 'TR1', at: 20.6, follow: true }] });
+    const passed = await executeAiTool(t, 'show_etcs_state', { train: 'TR1', mode: 'FS' });
+    expect(passed.result).toMatchObject({ lrbg: 'BG1', sinceLrbgM: 100 });
+    expect(passed.result.lrbgAhead).toBeUndefined();
+  });
+
+  it('turned in a scenario step: the step snapshot keeps the mark, the LRBG follows it', async () => {
+    t = await l2();
+    await executeAiTool(t, 'set_states', { items: [{ id: 'TR1', at: 22.6, follow: true }] });
+    await executeAiTool(t, 'create_scenario', { name: 'Cab change' });
+    const step = await executeAiTool(t, 'add_scenario_step', { scenario: 'Cab change', name: 'cab B', states: [{ id: 'TR1', direction: 'reverse' }] });
+    expect(step.ok).toBe(true);
+    const out = await executeAiTool(t, 'show_etcs_state', { train: 'TR1' });
+    expect(out.result).toMatchObject({ lrbg: 'BG1', lrbgAhead: true });
+  });
+
+  it('no group ahead of the new front: position unknown (lrbg null), not the group behind it', async () => {
+    t = await l2({ ...L2_LINE_SCRIPT, baliseGroups: (L2_LINE_SCRIPT.baliseGroups as Array<{ id: string }>).filter((g) => g.id !== 'BG1') });
+    await executeAiTool(t, 'set_states', { items: [{ id: 'TR1', at: 22.6, follow: true }] });
+    await executeAiTool(t, 'set_states', { items: [{ id: 'TR1', direction: 'reverse' }] });
+    const out = await executeAiTool(t, 'show_etcs_state', { train: 'TR1', mode: 'SR' });
+    expect(out.ok).toBe(true);
+    expect(out.result.lrbg).toBeNull();
+    expect(out.result.confidenceM).toBeNull();
+    expect(overlayTexts(t).some((l) => l.includes('position unknown: no balise group ahead after the change of orientation'))).toBe(true);
+  });
+});
+
 describe('gap 10: coupled trains and train length to scale', () => {
   it('a 30 m loco is drawn at the pictogram size (no shorter), its front at its km; coupled trains are not an overlap', async () => {
     t = await l2({

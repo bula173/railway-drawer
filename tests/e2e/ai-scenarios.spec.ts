@@ -4,12 +4,14 @@
  *        key): "przygotuj scenariusz wjazdu pociągu…" -> mocked tool calls search the templates,
  *        open "Level transition L1 → L2" as a new tab and build a 3-step scenario with states ->
  *        the Scenarios panel lists it and the scenario view steps through it (states visible in the
- *        snapshots). Confirm mode: Discard of a scenario step removes the step again. Any port.
+ *        snapshots). Confirm mode: Discard of a scenario step removes the step again. Change of cab:
+ *        show_etcs_state shows the LRBG ahead of the new front (src/railway/lrbg.ts). Any port.
  */
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { sseBody } from '../../src/ai/__tests__/sse';
 import type { FakeReply } from '../../src/ai/__tests__/sse';
+import { L2_LINE_SCRIPT } from '../../src/ai/skills/skills-etcs';
 
 const KEY = 'sk-ant-e2e-fake-key-0123456789abcdef';
 const TEMPLATE = 'ertms-tpl-22'; // "Level transition L1 → L2": T1, TC1..TC4, S2, S4_Exit, S6
@@ -173,5 +175,41 @@ test.describe('AI builds scenarios from templates', () => {
     expect(occupied).toBe(false);
     const last = bodies[3].messages as Array<{ content: Array<{ is_error?: boolean; content?: string }> }>;
     expect(last[last.length - 1].content[0].is_error).toBe(true);
+  });
+
+  test('change of cab: the ETCS overlay shows the LRBG ahead of the new front, not the group behind it', async ({ page }) => {
+    test.setTimeout(120_000);
+    const replies: FakeReply[] = [
+      { blocks: [{ type: 'tool_use', id: 'toolu_l1', name: 'apply_railway_script', input: { data: L2_LINE_SCRIPT } }] },
+      // runs nominal to 22.6 (BG1 at 20.7 passed, BG2 at 22.85 ahead), then the change of cab
+      { blocks: [{ type: 'tool_use', id: 'toolu_l2', name: 'set_states', input: { items: [{ id: 'TR1', at: 22.6, follow: true }] } }] },
+      { blocks: [{ type: 'tool_use', id: 'toolu_l3', name: 'set_states', input: { items: [{ id: 'TR1', direction: 'reverse' }] } }] },
+      { blocks: [{ type: 'tool_use', id: 'toolu_l4', name: 'show_etcs_state', input: { train: 'TR1', mode: 'SR', level: '2', speedKmh: 0 } }] },
+      { blocks: [{ type: 'text', text: 'Kabina zmieniona.' }] },
+    ];
+    const bodies = await mockAnthropic(page, replies);
+    await openAiWithKey(page);
+    await page.getByTestId('ai-input').fill('Zmiana kabiny TR1');
+    await page.getByTestId('ai-input').press('Enter');
+    const log = page.getByTestId('ai-log');
+    await expect(log.locator('.rd-ai-assistant').last()).toHaveText('Kabina zmieniona.', { timeout: 30_000 });
+    await expect(log.locator('.rd-ai-tool[data-tool="show_etcs_state"]')).toHaveAttribute('data-status', 'ok');
+    // the overlay's position text on the canvas: BG1 ahead of the new front (22+400, reverse), never BG2
+    const canvas = page.locator('#graph-container > div[id^="graph-tab-"]:visible');
+    await expect(canvas.getByText(/front 22\+400 ±\d+ m \(LRBG BG1 ahead, 1700 m\)/)).toBeVisible();
+    await expect(canvas.getByText(/LRBG BG2/)).toHaveCount(0);
+    // the tool result the model gets says the same
+    const result = JSON.stringify(bodies[4].messages);
+    expect(result).toMatch(/lrbg\W+BG1\W/);
+    expect(result).toMatch(/lrbgAhead\W+true/);
+    // the train and its overlay strip in view for the screenshot
+    await page.evaluate(async () => {
+      const registry = await import('/src/services/service-registry.ts' as string);
+      const graph = registry.ServiceRegistry.getTabManager().getActiveTab().graph;
+      graph.zoomTo(1.1);
+      const train = Object.values(graph.getDataModel().cells ?? {}).find((c) => (c as { value?: unknown }).value instanceof Element && ((c as { value: Element }).value.getAttribute('rdId') === 'TR1'));
+      if (train) graph.scrollCellToVisible(train, true);
+    });
+    await page.screenshot({ path: 'test-results/ai-scenarios/lrbg-after-cab-change.png' });
   });
 });

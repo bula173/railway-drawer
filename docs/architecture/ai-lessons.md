@@ -141,6 +141,8 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
 - Confidence grows with the distance from the LRBG (Q_LOCACC + odometry % of the distance) and
   resets at each balise group; show it by moving the train past a BG between steps. A train that ran
   over points into a siding keeps the LRBG read on the main track (Fixed: it said "position unknown").
+- After a change of cab (step state direction) the LRBG is the group ahead of the new front, not the
+  one behind it (Fixed: it showed the group behind the new front, which the train never passed).
 - Overlay texts (markers, other trains, the front / LRBG label, EoA / SvL, borders) that would collide
   are staggered into free rows automatically (Fixed; result.labelsMoved): check_layout reports 0 for the
   strip without the client moving anything.

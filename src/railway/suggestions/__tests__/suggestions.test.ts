@@ -85,6 +85,14 @@ describe('rules table', () => {
     const withLrbg = graphOf(layout(obj('bg0', 'rdKind="baliseGroup" rdId="BG0" rdDirection="nominal"', 'rounded=1;dashed=1;fillColor=none;', box(20, 88, 40, 24))));
     const conf = suggestFor(withLrbg.getDataModel(), { cellId: 'tr1' })!.suggestions.find((x) => x.rule === 'position-confidence')!;
     expect(conf.creates[0]).toMatchObject({ kind: 'confidence', id: '±11 m', note: 'LRBG BG0' });
+    // change of orientation (rdTurnKm / rdTurnTrack, set by a step's direction): BG0 ahead of the new
+    // front (head x 100), not BG1 behind it; running reverse without a turn: BG1 in rear
+    const reversed = (turned: boolean): Graph => graphOf(layout(obj('bg0', 'rdKind="baliseGroup" rdId="BG0" rdDirection="nominal" rdTrackId="T1"', 'rounded=1;dashed=1;fillColor=none;', box(20, 88, 40, 24))).replace(
+      'rdKind="train" rdId="TR1"', `rdKind="train" rdId="TR1" rdDirection="reverse" rdTrackId="T1" rdKm="0.1"${turned ? ' rdTurnKm="0.1" rdTurnTrack="T1"' : ''}`));
+    const confOf = (g: Graph) => suggestFor(g.getDataModel(), { cellId: 'tr1' })!.suggestions.find((x) => x.rule === 'position-confidence')!;
+    expect(confOf(reversed(true)).creates[0]).toMatchObject({ kind: 'confidence', note: 'LRBG BG0 ahead' });
+    expect(confOf(reversed(true)).title).toContain('ahead of the new front');
+    expect(confOf(reversed(false)).creates[0]).toMatchObject({ kind: 'confidence', note: 'LRBG BG1' });
     // no route ahead: no speed profile / run
     expect(rules(graph, 'tr1')).not.toContain('speed-profile');
     expect(suggestFor(graph.getDataModel(), { cellId: 'nope' })).toBeNull();

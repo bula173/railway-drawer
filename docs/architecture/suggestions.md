@@ -63,7 +63,7 @@ rear = middle of "Balise group before signal" (0–50 m → 25 m); default overl
 | train | `ma-curve` MA curve | group `rdMaCurve=<train>`: permitted (green) and EBI (red, dashed) curves above the track (height ∝ speed, 40 units at top speed), EoA / SvL markers, MA arrow. EoA = first signal ahead (with a route from it: the route's exit and the speed profile's SSP / gradient / overlap), SvL = overlap end (next section boundary, else 50 m). `computeBraking` with the diagram train (else ETCS default, V max = train max speed). Replaces the train's previous MA curve. Simplified, not SUBSET-026 | no signal and no track ahead |
 | train | `speed-profile` Speed profile… | selects the route from the first signal ahead, opens Speed Profile | no route there |
 | train | `train-run` Run… | selects that route + the train, opens Train Run | no route there |
-| train | `position-confidence` Position confidence | bar ±(5 m + 5 % of the distance since the LRBG) under the train head (`rdConfidence`) | no balise group behind |
+| train | `position-confidence` Position confidence | bar ±(5 m + 5 % of the distance since the LRBG) under the train head (`rdConfidence`); LRBG by `src/railway/lrbg.ts`: the group behind the head, after a change of orientation (`rdTurnKm`) the one ahead of the new head ("LRBG BG1 ahead") | no LRBG (none behind; turned: none ahead) |
 | points | `protecting-signal` Protecting signal | signal facing the points 30 m in rear of the toe | a signal facing them within 150 m |
 | points | `route-via` Route via | route from the signal in rear of the toe over the reverse leg | none found / exists |
 | points | `crossover-partner` Crossover partner | mirrored leg after a leg joining two tracks (opposite crossover) | leg not between two tracks / occupied |

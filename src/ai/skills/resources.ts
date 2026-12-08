@@ -159,6 +159,9 @@ RBC terminates its session (156/39).
   balise group is read; then FS with an MA.
 - After running over points onto a branch / siding the LRBG stays the group read on the main track
   (the distance counts over the points).
+- Change of orientation (change of cab, step state direction): the LRBG is the balise group ahead of
+  the new front (the one last read), not the one behind it, until the new front passes a group;
+  none ahead: position unknown. show_etcs_state applies this by itself.
 
 ## MA and braking
 - MA: EoA (end of authority, usually a marker board / signal), SvL (supervised location: end of the

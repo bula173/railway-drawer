@@ -5,7 +5,8 @@
  *        and the railway checks ignore it), x-aligned with the km of the train's track:
  *        - train position confidence: the estimated front with its confidence interval (min / max
  *          safe front end) = balise location accuracy + odometry error growing with the distance
- *          travelled since the last relevant balise group (LRBG; reset at each group passed);
+ *          travelled since the last relevant balise group (LRBG; reset at each group passed; after a
+ *          change of orientation the group ahead of the new front: src/railway/lrbg.ts);
  *        - movement authority: an arrow from the train front to the EoA, the EoA and SvL markers
  *          (src/railway/speed-profile: the routes of the MA);
  *        - a DMI-like box: train, mode, level, speed / permitted speed, an optional message;
@@ -24,6 +25,7 @@ import { analyseSpeedProfile } from '../railway/speed-profile/analysis';
 import { normalizeTrainParams, readTrainParams } from '../railway/speed-profile/braking';
 import { buildSpeedProfile } from '../railway/speed-profile/profile';
 import { readAttr } from '../railway/object-data';
+import { pickLrbg, turnPosition } from '../railway/lrbg';
 import { collectObjects } from '../railway/validation';
 import type { RailObject } from '../railway/validation';
 import { parseStyleString } from '../services/drawio-xml';
@@ -325,12 +327,18 @@ export const showEtcsState: Executor = async (target, input) => {
   let lrbg: RailObject | null = null;
   // a train that ran over points onto a branch / siding keeps the LRBG read on the track it came from
   let lrbgVia: string | null = null;
-  const behindOn = (list: RailObject[], km: number): RailObject | null => list.filter((g) => (kmOf(g)! - km) * dir <= 1e-9).sort((a, b) => (kmOf(b)! - kmOf(a)!) * dir)[0] ?? null;
+  // after a change of orientation: the group ahead of the new front until it passes one (railway/lrbg.ts)
+  let lrbgAhead = false;
+  const turnS = turnPosition(train!.cell, track!.id, frontKm!, dir);
+  const behindOn = (list: RailObject[], km: number): RailObject | null => pickLrbg(list.map((g) => ({ item: g, s: (kmOf(g)! - km) * dir })), null)?.item ?? null;
   if (typeof input.lastBalise === 'string' && input.lastBalise) {
     lrbg = findObject(objects, input.lastBalise, 'baliseGroup')[0] ?? fail(`balise group "${input.lastBalise}" not found; balise groups: ${validIdsText(objects, ['baliseGroup'])}`);
   } else {
-    lrbg = behindOn(groups, frontKm!);
-    const rear = lrbg ? null : rearJunction(objects, track!, dir);
+    const pick = pickLrbg(groups.map((g) => ({ item: g, s: (kmOf(g)! - frontKm!) * dir })), turnS);
+    lrbg = pick?.item ?? null;
+    lrbgAhead = pick?.ahead ?? false;
+    // the rear track only for a train that did not change orientation on this track
+    const rear = lrbg || turnS !== null ? null : rearJunction(objects, track!, dir);
     if (rear) {
       lrbg = behindOn(allGroups.filter((g) => trackOf(g).toUpperCase() === rear.track.id.toUpperCase()), rear.kmOther);
       if (lrbg) lrbgVia = rear.track.id;
@@ -518,9 +526,9 @@ export const showEtcsState: Executor = async (target, input) => {
     const hi = xAt(frontKm! + (dir * err) / 1000);
     const xl = Math.min(lo, hi);
     vertex('', xl, rows.position - 3, Math.max(2, Math.abs(hi - lo)), 6, `rounded=0;html=1;fillColor=${C.confidence};strokeColor=${C.confidence};opacity=45;`);
-    positionText(`${train!.id} front ${formatChainage(frontKm!)} ±${Math.round(err)} m (LRBG ${lrbg!.id}${lrbgVia ? ` on ${lrbgVia}` : ''}, ${Math.round(since!)} m)`, xl, xl + Math.abs(hi - lo));
+    positionText(`${train!.id} front ${formatChainage(frontKm!)} ±${Math.round(err)} m (LRBG ${lrbg!.id}${lrbgVia ? ` on ${lrbgVia}` : ''}${lrbgAhead ? ' ahead' : ''}, ${Math.round(since!)} m)`, xl, xl + Math.abs(hi - lo));
   } else {
-    positionText(`${train!.id} front ${formatChainage(frontKm!)}${lrbg ? '' : ' (position unknown: no balise group passed)'}`, frontX, frontX);
+    positionText(`${train!.id} front ${formatChainage(frontKm!)}${lrbg ? '' : turnS !== null ? ' (position unknown: no balise group ahead after the change of orientation)' : ' (position unknown: no balise group passed)'}`, frontX, frontX);
   }
   line([{ x: frontX, y: rows.position - 9 }, { x: frontX, y: rows.position + 9 }], `endArrow=none;html=1;strokeColor=${C.confidence};strokeWidth=2;`);
   // dotted guide from the train on the track down to its strip
@@ -802,7 +810,8 @@ export const showEtcsState: Executor = async (target, input) => {
   return ok(`ETCS state of ${train!.id}${mode ? ` (${mode}` : ''}${level ? `${mode ? ', ' : ' ('}L${level})` : mode ? ')' : ''}: front ${formatChainage(frontKm!)}${err !== null && showConfidence ? ` ±${Math.round(err)} m` : ''}${ma ? `, MA to ${ma.eoaId}` : ', no MA'}`, {
     train: train!.id,
     frontKm: r1(frontKm! * 1000) / 1000,
-    ...(lrbg ? { lrbg: lrbg.id, sinceLrbgM: since !== null ? Math.round(since) : null, ...(lrbgVia ? { lrbgTrack: lrbgVia } : {}) } : { lrbg: null }),
+    ...(lrbg ? { lrbg: lrbg.id, sinceLrbgM: since !== null ? Math.round(since) : null, ...(lrbgVia ? { lrbgTrack: lrbgVia } : {}), ...(lrbgAhead ? { lrbgAhead: true } : {}) } : { lrbg: null }),
+    ...(turnS !== null ? { orientationChanged: true } : {}),
     confidenceM: err !== null ? r1(err) : null,
     minSafeFrontKm: err !== null ? Math.round((frontKm! - (dir * err) / 1000) * 1e4) / 1e4 : null,
     maxSafeFrontKm: err !== null ? Math.round((frontKm! + (dir * err) / 1000) * 1e4) / 1e4 : null,

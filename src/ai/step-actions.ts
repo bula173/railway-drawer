@@ -16,6 +16,7 @@ import type { RailObject } from '../railway/validation';
 import { parseNumber, splitRefList } from '../railway/catalogue';
 import { kmScaleOf } from '../railway/km';
 import { readAttr } from '../railway/object-data';
+import { TURN_KM_ATTR, TURN_TRACK_ATTR } from '../railway/lrbg';
 import { describeFollow, findJunction, orientTrain, planTrainFollow, refreshConsistLabels, trackIdOf, trainLabelFor } from '../railway/train-follow';
 import type { FollowPlan } from '../railway/train-follow';
 import { labelsCoveredBy, placeLabels } from '../railway/label-placement';
@@ -405,7 +406,7 @@ function keepOccupiedUnderTrains(plans: Array<FollowPlan | null>, objects: reado
   }
 }
 
-/** Turns trains round (inside the caller's update): rdDirection, rdKm, the label arrow. */
+/** Turns trains round (inside the caller's update): rdDirection, rdKm, the turn mark (rdTurnKm / rdTurnTrack), the label arrow. */
 export function applyTurns(graph: Graph, turns: TrainTurn[]): number {
   const model = graph.getDataModel();
   let n = 0;
@@ -415,6 +416,9 @@ export function applyTurns(graph: Graph, turns: TrainTurn[]): number {
     const v = value.cloneNode(true) as Element;
     v.setAttribute('rdDirection', t.direction);
     if (t.km !== null) v.setAttribute('rdKm', String(t.km));
+    // the change of orientation, for the LRBG (src/railway/lrbg.ts): the group ahead of the new front
+    v.setAttribute(TURN_KM_ATTR, t.km !== null ? String(t.km) : '');
+    v.setAttribute(TURN_TRACK_ATTR, trackIdOf(t.train));
     const label = v.getAttribute('label');
     if (label !== null) v.setAttribute('label', trainLabelFor(label, t.direction));
     model.setValue(t.cell, v);

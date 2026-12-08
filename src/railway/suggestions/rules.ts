@@ -18,6 +18,7 @@ import type { RoutePath } from '../routes';
 import { buildSpeedProfile } from '../speed-profile/profile';
 import { computeBraking, normalizeTrainParams, presetParams, readTrainParams } from '../speed-profile/braking';
 import type { CurveInput, Step } from '../speed-profile/braking';
+import { pickLrbg, turnPosition } from '../lrbg';
 import { setStateOnCells } from '../state-apply';
 import type { TopoLocation } from '../topology';
 import { parseNumber } from '../catalogue';
@@ -247,7 +248,15 @@ function maCurveBody(c: Ctx): SuggestionBody | null {
 function confidenceBody(c: Ctx): SuggestionBody | null {
   const head = trainHead(c);
   if (!head) return null;
-  const lrbg = objectsAhead(c.topo, c.located, turnAround(head), 3000, (o) => o.kind.id === 'baliseGroup')[0];
+  const isGroup = (o: RailObject): boolean => o.kind.id === 'baliseGroup';
+  // one LRBG rule (railway/lrbg.ts): in rear of the front; after a change of orientation the group ahead of the new front
+  const train = c.subject;
+  const turnS = turnPosition(train.cell, train.values.trackId || readAttr(train.cell, 'rdTrackId'), parseNumber(train.values.km || readAttr(train.cell, 'rdKm'), 'km'), c.direction === 'reverse' ? -1 : 1, 1000);
+  const pick = pickLrbg([
+    ...objectsAhead(c.topo, c.located, turnAround(head), 3000, isGroup).map((m) => ({ item: m, s: -m.metres })),
+    ...(turnS !== null ? objectsAhead(c.topo, c.located, head, 3000, isGroup).map((m) => ({ item: m, s: m.metres })) : []),
+  ], turnS, 1e-6);
+  const lrbg = pick?.item;
   if (!lrbg) return null;
   const conf = Math.round(5 + 0.05 * lrbg.metres);
   const back = walk(c.topo, turnAround(head), conf);
@@ -257,11 +266,11 @@ function confidenceBody(c: Ctx): SuggestionBody | null {
   const g = new EdgeGroupXml({ rdConfidence: id, rdLrbg: lrbg.o.id, rdConfidenceM: String(conf) });
   g.edge([lift(back.point, back.dir), lift(front.point, front.dir)],
     'endArrow=baseDash;startArrow=baseDash;endFill=0;startFill=0;html=1;rounded=0;strokeWidth=3;strokeColor=light-dark(#6a1b9a,#ce93d8);fontSize=8;fontColor=light-dark(#6a1b9a,#ce93d8);labelBackgroundColor=none;verticalAlign=top;',
-    `±${conf} m (LRBG ${lrbg.o.id})`);
+    `±${conf} m (LRBG ${lrbg.o.id}${pick.ahead ? ' ahead' : ''})`);
   const xml = g.xml();
   return {
-    title: `Position confidence of ${id}: ±${conf} m (5 m + 5 % of ${metresText(lrbg.metres)} since LRBG ${lrbg.o.id}; illustrative odometry)`,
-    creates: [{ kind: 'confidence', id: `±${conf} m`, note: `LRBG ${lrbg.o.id}` }],
+    title: `Position confidence of ${id}: ±${conf} m (5 m + 5 % of ${metresText(lrbg.metres)}${pick.ahead ? ' to' : ' since'} LRBG ${lrbg.o.id}${pick.ahead ? ' ahead of the new front (change of orientation)' : ''}; illustrative odometry)`,
+    creates: [{ kind: 'confidence', id: `±${conf} m`, note: `LRBG ${lrbg.o.id}${pick.ahead ? ' ahead' : ''}` }],
     ghosts: g.lines().map((line) => ({ line })),
     apply: (graph) => insertDraftCells(graph, xml, '', cellsWithAttr(c.model, 'rdConfidence', id)),
   };

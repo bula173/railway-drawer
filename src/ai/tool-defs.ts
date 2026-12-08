@@ -984,7 +984,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
           items: obj({ rbc: str('RBC id (default: every radio link of the train).', 80), session: { type: 'string', enum: ['open', 'establishing', 'closed', 'none'] } }, ['session']),
         },
         frontKm: { type: 'number', minimum: -100000, maximum: 100000, description: 'Front km to show (default: the train\'s at).' },
-        lastBalise: str('LRBG id (default: nearest balise group in rear of the front on its track).', 80),
+        lastBalise: str('LRBG id (default: nearest balise group in rear of the front on its track; after a change of orientation (step direction) the nearest one ahead of the new front until it passes one).', 80),
         locAccuracyM: { type: 'number', minimum: 0, maximum: 100, description: 'Balise location accuracy Q_LOCACC in m (default 5).' },
         odometryPercent: { type: 'number', minimum: 0, maximum: 50, description: 'Odometry error in % of the distance since the LRBG (default 5).' },
         confidence: { type: 'boolean', description: 'Show the confidence interval (default true; false e.g. for an invalid / unknown position).' },
