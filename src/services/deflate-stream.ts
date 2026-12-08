@@ -72,13 +72,22 @@ export async function deflateRawBytes(bytes: Uint8Array): Promise<Uint8Array> {
   return pipe(bytes, new CompressionStream('deflate-raw'), Number.MAX_SAFE_INTEGER);
 }
 
-/** Raw INFLATE with an output cap; throws InflateLimitError / InflateDataError. */
-export async function inflateRawBytes(bytes: Uint8Array, limit = MAX_INFLATED_BYTES): Promise<Uint8Array> {
+async function inflate(bytes: Uint8Array, format: 'deflate-raw' | 'deflate', limit: number): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') throw new NoCompressionStreamError('DecompressionStream');
   try {
-    return await pipe(bytes, new DecompressionStream('deflate-raw'), limit);
+    return await pipe(bytes, new DecompressionStream(format), limit);
   } catch (error) {
     if (error instanceof InflateLimitError) throw error;
     throw new InflateDataError();
   }
+}
+
+/** Raw INFLATE with an output cap; throws InflateLimitError / InflateDataError. */
+export async function inflateRawBytes(bytes: Uint8Array, limit = MAX_INFLATED_BYTES): Promise<Uint8Array> {
+  return inflate(bytes, 'deflate-raw', limit);
+}
+
+/** zlib INFLATE (RFC 1950 header + DEFLATE, as in a PNG `zTXt` / `iTXt` chunk) with an output cap. */
+export async function inflateZlibBytes(bytes: Uint8Array, limit = MAX_INFLATED_BYTES): Promise<Uint8Array> {
+  return inflate(bytes, 'deflate', limit);
 }

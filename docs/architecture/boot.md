@@ -5,6 +5,10 @@
 - `src/main.ts`: sign-in answer pages (GitLab / Entra redirect) only run their auth bridge; otherwise it drops the
   remembered mode of the removed editor switch (`clearRetiredEditorMode()`, `src/services/retired-drawio-mode.ts`)
   and dynamically imports `main-editor.ts` (so auth-bridge loads never download maxGraph). `?editor=` is ignored.
+- Embed mode (`?embed=1`, `src/config/embed-mode.ts` `EMBED_MODE`, [embed.md](embed.md)): `main.ts` sets `rd-embed` on
+  `<html>` (and keeps the retired-mode key alone); `main-editor.ts` skips `bootStartCard` and `bootSharing`, `bootTabs` creates
+  the `TabManager` without autosave and without the cache restore, `bootLeftPanel` skips the AI panel, and after
+  `bootCustomShapes` the lazy `ui/embed/embed-session.ts` chunk starts the host session.
 - The removed draw.io view had its own autosave (`railway-drawer-drawio-doc`, `{xml,title,savedAt}`):
   `install-sharing.ts` opens it once as new tabs after the `#R` link handling (`openDiagramFile` in
   `share/share-open.ts`, blank pages skipped), then removes the key.
@@ -26,7 +30,8 @@
   (`services/plantuml-sequence-svg.ts`, imported by `scenarios/step-uml.ts` on the first rendering). Keep new heavy,
   user-triggered UI lazy the same way. Build chunks (vite.config.ts `manualChunks`): `maxgraph` (@maxgraph/core,
   ~542 kB), `drawio-shapes` (`src/drawio-shapes/js`, ~228 kB, self-contained: only maxGraph imports, so no chunk cycle;
-  preloaded in parallel with `main-editor`, ~780 kB, was ~941 kB); `chunkSizeWarningLimit` 800 (reason in the config).
+  preloaded in parallel with `main-editor`, ~900 kB); `chunkSizeWarningLimit` 900 (reason in the config; it only warns,
+  so check `main-editor` in the build output after adding eager code).
 - Dead code: modules not reachable from `src/main.ts` (and not test-only helpers) are deleted, not kept "for later";
   the old hand-written shape classes (`src/shapes/{uml,bpmn,cloud,...}`), `src/store`, `src/contexts`,
   `src/types`, the color picker/palette controllers etc. were removed in the cleanup.

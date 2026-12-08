@@ -32,6 +32,7 @@ import { createStartCard } from '../ui/start-card';
 import { installNarrowScreen } from '../ui/narrow-screen';
 import { readItem, writeItem } from '../core/safe-storage';
 import { STORAGE_KEYS } from '../core/storage-keys';
+import { EMBED_MODE } from '../config/embed-mode';
 
 /** Left panel tabs, the Railway Script tab and the AI panel; provides the AppContext. */
 export function bootLeftPanel(tabManager: TabManager): LeftPanelTabs {
@@ -49,8 +50,8 @@ export function bootLeftPanel(tabManager: TabManager): LeftPanelTabs {
   leftPanelTabs.registerTabContent('railwayScript', 'railway-script-panel');
   // Railway Script: layout as YAML/JSON text, two-way with the drawing (src/railway-script; lazy chunk)
   installRailwayScript(tabManager, globalNotificationManager, leftPanelTabs, document.getElementById('railway-script-panel')!);
-  // AI assistant: right panel view "AI" (src/ai; lazy chunk, docs/AI.md)
-  installAi(tabManager, globalNotificationManager);
+  // AI assistant: right panel view "AI" (src/ai; lazy chunk, docs/AI.md); none in embed mode (no network)
+  if (!EMBED_MODE) installAi(tabManager, globalNotificationManager);
 
   // The shell objects for code created per tab (menu handlers): ui/app-context.ts
   provideAppContext({ tabManager, notify: globalNotificationManager, saveStatus: globalSaveStatusIndicator, leftPanelTabs });

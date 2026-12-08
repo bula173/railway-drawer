@@ -26,6 +26,7 @@ import { bootKeyboard } from './boot/commands';
 import { bootCanvasDrop, bootLifecycle } from './boot/canvas';
 import { bootCustomShapes, bootLeftPanel, bootNarrowScreen, bootShapesTab, bootStartCard, bootTemplates } from './boot/panels';
 import { logger } from './drawio/logger';
+import { EMBED_MODE } from './config/embed-mode';
 
 /*
  * Boot order: each step is a composition function of src/boot (no module there has top-level side
@@ -44,6 +45,9 @@ import { logger } from './drawio/logger';
  *  9. bootNarrowScreen, bootStartCard, bootTemplates
  * 10. bootSharing          Share dialog, links, providers, Access identity
  * 11. bootCustomShapes     shape designer (lazy chunk) and the custom shapes toolbar
+ *
+ * Embed mode (?embed=1, docs/architecture/embed.md): no start card and no sharing (no network); the
+ * host page protocol (src/ui/embed, lazy chunk) starts last, on the one tab.
  */
 const graphContainer = document.getElementById('graph-container')!;
 
@@ -56,10 +60,15 @@ bootCanvasDrop(tabManager, graphContainer);
 const leftPanelTabs = bootLeftPanel(tabManager);
 const shapesPaletteView = bootShapesTab(tabManager, leftPanelTabs, graphContainer);
 bootNarrowScreen();
-bootStartCard(tabManager, leftPanelTabs, graphContainer, shapesPaletteView);
+if (!EMBED_MODE) bootStartCard(tabManager, leftPanelTabs, graphContainer, shapesPaletteView);
 bootTemplates(tabManager, leftPanelTabs, graphContainer);
-bootSharing(tabManager);
+if (!EMBED_MODE) bootSharing(tabManager);
 bootCustomShapes(tabManager);
+if (EMBED_MODE) {
+  import('./ui/embed/embed-session')
+    .then((embed) => embed.startEmbedSession(tabManager))
+    .catch((error: unknown) => console.error('Failed to start the embed mode:', error));
+}
 
 /**
  * @brief Application initialization complete

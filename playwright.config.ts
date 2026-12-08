@@ -32,6 +32,8 @@ export default defineConfig({
 
   webServer: {
     command: `npx vite --port ${port} --strictPort`,
+    // The embed spec frames the app in a sandboxed iframe (vite.config.ts, docs/architecture/embed.md)
+    env: { RD_EMBED_DEV: '1' },
     url: baseURL,
     reuseExistingServer: !process.env.CI,
   },

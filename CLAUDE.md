@@ -28,6 +28,8 @@ Node version: `.nvmrc` (24).
 npm run dev                 # Vite dev server on http://localhost:3000 (host: true, so also on the LAN)
 npm run build               # tsc (typecheck) + vite build --base ./  -> dist/ (relative base: same build works at / and /railway-drawer/)
 npm run preview             # serve dist/
+npm run dev:embed           # dev server for embed mode (RD_EMBED_DEV=1: ?embed=1 framable, CORS) -> docs/architecture/embed.md
+npm run build:embed         # build + scripts/embed/package.ts -> dist-embed/railway-drawer-embed/ + .zip (ReqManTool's editor)
 npm run typecheck           # tsc --noEmit (src, excluding __tests__)
 npm run typecheck:tests     # tsc --noEmit -p tsconfig.test.json (src/**/__tests__)
 npm run typecheck:e2e       # tsc --noEmit -p tsconfig.e2e.json (tests/e2e + playwright.config.ts)
@@ -49,7 +51,8 @@ tools/mcp-local/src + stylelint), test:run, build, `wrangler deploy --dry-run` a
 Playwright subset (legacy-smoke, drawio-palette, templates, scenarios, style-edit, share, gitlab, ertms-data,
 scenario-uml-text, theme-contrast, remote-persist, scenario-doc, editor-commands, dark-shapes, ertms-routes, railml, drawio-compat,
 interaction, hover-arrows, railway-script, ux-batch, ux-batch2a, ux-batch2b, ux-batch3, move-connect, object-states, canvas-scroll,
-railway-shapes, backlog-ui, ai, ai-scenarios, mcp-setup-script, numbering-live-checks, all-shapes, access-identity, press-to-move, deselect, print-sheets, train-run, interlocking, etcs-data, speed-profile, test-spec-report, smart-suggestions, mcp-skills, compare-review, scenario-from-description, auto-occupancy, csp). No
+railway-shapes, backlog-ui, ai, ai-scenarios, mcp-setup-script, numbering-live-checks, all-shapes, access-identity, press-to-move, deselect, print-sheets, train-run, interlocking, etcs-data, speed-profile, test-spec-report, smart-suggestions, mcp-skills, compare-review, scenario-from-description, auto-occupancy, csp, embed, embed-package; the e2e job packs the verify job's `dist/` with
+`scripts/embed/package.ts` for embed-package). No
 draw.io download is needed (`scripts/drawio-palettes` only runs locally, its output is committed). It does not deploy.
 
 E2E specs (what each covers, helpers, CI rules): [docs/architecture/e2e.md](docs/architecture/e2e.md). CI fails on flaky
@@ -113,6 +116,7 @@ tests (a test that passes only on a retry fails) and on CSP violations; all spec
 | PlantUML (editor tab, step UML) | `src/ui/plantuml-editor.ts`, `src/services/plantuml-*.ts`, `src/services/*-diagram-renderer.ts` | [plantuml.md](docs/architecture/plantuml.md) |
 | AI assistant | `src/ai`, `worker/`, `tools/mcp-local` | [ai.md](docs/architecture/ai.md), docs/AI.md |
 | Sharing, links, remote providers | `src/share` | [sharing.md](docs/architecture/sharing.md), docs/GITLAB.md, docs/SHAREPOINT.md |
+| Embed mode (`?embed=1&proto=json`: draw.io embed protocol for host pages such as ReqManTool, xmlpng, package) | `src/config/embed-mode.ts`, `src/ui/embed`, `src/services/png-mxfile.ts`, `src/styles/embed.css`, `scripts/embed` | [embed.md](docs/architecture/embed.md) |
 | Deploy, security headers / CSP, LAN | `wrangler.jsonc`, `worker/`, `public/_headers`, `vite.config.ts` | [deploy.md](docs/architecture/deploy.md) |
 | Tests (unit setup, e2e) | `src/**/__tests__`, `tests/e2e` | [tests.md](docs/architecture/tests.md), [e2e.md](docs/architecture/e2e.md) |
 

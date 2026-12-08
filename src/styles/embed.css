@@ -1,0 +1,84 @@
+/*
+ * Embed mode (?embed=1, html.rd-embed; src/ui/embed, docs/architecture/embed.md): the host page's
+ * diagram editor. One document (no tab bar, no File > New / Open / imports into new tabs), no browser
+ * storage (no save status, no templates saved in the browser) and no network features (sharing,
+ * cloud storage, AI, PlantUML server, libraries by URL, comparisons). The embed bar takes the place
+ * of the Share button.
+ */
+.rd-embed #tabs-container,
+.rd-embed .save-status,
+.rd-embed #share-btn,
+.rd-embed #file-menu-remote-items,
+.rd-embed .menu-dropdown-item:is(
+    [data-action='new'],
+    [data-action='open'],
+    [data-action='saveAs'],
+    [data-action='saveAsTemplate'],
+    [data-action='importDrawio'],
+    [data-action='importRailml'],
+    [data-action='importRailwayScript'],
+    [data-action='compare'],
+    [data-action='share'],
+    [data-action='print'],
+    [data-action='scenarioFromDescription']
+  ),
+.rd-embed [data-right-panel='ai'],
+.rd-embed #ai-panel,
+.rd-embed .rd-tpl-popover-item[data-action='open'],
+.rd-embed .rd-tpl-save,
+.rd-embed .rd-dp-add-menu [data-action='url'],
+.rd-embed .rd-scn-editor-server-btn,
+.rd-embed .rd-scn-editor-server {
+  display: none !important;
+}
+
+.rd-embed-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rd-embed-status {
+  font-size: 12px;
+  color: var(--rd-text-muted);
+  white-space: nowrap;
+}
+
+.rd-embed-status-unsaved {
+  color: var(--rd-dirty);
+  font-weight: 500;
+}
+
+.rd-embed-btn {
+  padding: 5px 12px;
+  border: 1px solid var(--rd-border-strong);
+  border-radius: 4px;
+  background: var(--rd-button-bg);
+  color: var(--rd-button-text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.rd-embed-btn:hover:not(:disabled) {
+  background: var(--rd-hover);
+}
+
+.rd-embed-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.rd-embed-btn-primary {
+  border-color: var(--rd-accent);
+  background: var(--rd-accent);
+  color: var(--rd-accent-text);
+}
+
+.rd-embed-btn-primary:hover:not(:disabled) {
+  background: var(--rd-accent-hover);
+}
+
+.rd-embed-btn:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 1px;
+}

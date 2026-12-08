@@ -7,7 +7,9 @@
   "license": "Apache-2.0",
   "scripts": {
     "dev": "vite",
+    "dev:embed": "RD_EMBED_DEV=1 vite",
     "build": "tsc --version && tsc && vite build --base ./",
+    "build:embed": "npm run build && node scripts/embed/package.ts",
     "preview": "vite preview",
     "preview:cf": "npm run build && wrangler dev",
     "deploy": "npm run build && wrangler deploy",

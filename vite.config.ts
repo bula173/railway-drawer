@@ -83,7 +83,17 @@ function securityHeaders(): Plugin {
         res.end(JSON.stringify(reports))
         return
       }
-      for (const [name, value] of list) res.setHeader(name, value)
+      // RD_EMBED_DEV=1 (the e2e run, `npm run dev:embed`): the app may be framed as a sandboxed host page's
+      // editor (?embed=1, docs/architecture/embed.md). The sandboxed frame's origin is opaque ('null'), so
+      // every file it loads is a cross-origin request (CORS, as ReqManTool serves the package) and the
+      // embed page itself may be framed. Production keeps frame-ancestors 'none' (public/_headers).
+      const embedDev = process.env.RD_EMBED_DEV === '1'
+      const embedPage = embedDev && /[?&]embed=1(&|$)/.test(req.url ?? '')
+      for (const [name, value] of list) {
+        if (embedPage && name.toLowerCase() === 'x-frame-options') continue
+        res.setHeader(name, embedPage ? value.replace("frame-ancestors 'none'", 'frame-ancestors *') : value)
+      }
+      if (embedDev) res.setHeader('Access-Control-Allow-Origin', '*')
       next()
     })
   }
@@ -120,6 +130,8 @@ export default defineConfig(({ mode }) => {
   server: {
     port: 3000,
     host: true,
+    // RD_EMBED_DEV=1: the sandboxed embed frame (origin 'null') loads modules and the HMR socket too
+    ...(process.env.RD_EMBED_DEV === '1' ? { cors: { origin: true } } : {}),
   },
   build: {
         outDir: 'dist',

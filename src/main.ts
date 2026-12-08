@@ -11,6 +11,7 @@
  * @version 0.6.0
  */
 
+import { EMBED_MODE } from './config/embed-mode';
 import { clearRetiredEditorMode } from './services/retired-drawio-mode';
 import { isGitLabAuthResponseUrl } from './share/providers/gitlab/config';
 import { isAuthResponseUrl } from './share/providers/sharepoint/config';
@@ -32,7 +33,9 @@ if (isGitLabAuthResponseUrl(window.location)) {
     .then((bridge) => bridge.runAuthBridge())
     .catch((error: unknown) => console.error('Failed to complete the sign-in:', error));
 } else {
-  clearRetiredEditorMode();
+  // Embed mode (?embed=1, docs/architecture/embed.md): the chrome it hides is hidden from the first paint
+  if (EMBED_MODE) document.documentElement.classList.add('rd-embed');
+  else clearRetiredEditorMode();
   import('./main-editor').catch((error: unknown) => {
     console.error('Failed to start the editor:', error);
   });

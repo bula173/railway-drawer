@@ -8,6 +8,7 @@ import { TabManager } from '../ui/tabs';
 import { CacheService } from '../services/cache-service';
 import { ProjectNameEditor } from '../ui/project-name-editor';
 import { APP_VERSION, BUILD_ID, BUILD_TIME } from '../config/build-id';
+import { EMBED_MODE } from '../config/embed-mode';
 import { globalNotificationManager } from '../ui/notification';
 import { globalSaveStatusIndicator } from '../ui/save-status';
 import { ServiceRegistry } from '../services/service-registry';
@@ -23,7 +24,8 @@ export function bootTabs(): TabManager {
    * The active tab provides access to the graph instance and command services.
    */
   installDarkModeToggle();
-  const tabManager = new TabManager('tabs-container', 'graph-container');
+  // Embed mode (?embed=1): no autosave and no restore, the host page keeps the diagram
+  const tabManager = new TabManager('tabs-container', 'graph-container', { autosave: !EMBED_MODE });
   // Register with service registry instead of polluting window object
   ServiceRegistry.setTabManager(tabManager);
   ServiceRegistry.setNotificationManager(globalNotificationManager);
@@ -37,7 +39,7 @@ export function bootTabs(): TabManager {
    * content from browser cache. Otherwise, creates a new empty diagram for the user.
    */
   try {
-    if (CacheService.exists()) {
+    if (!EMBED_MODE && CacheService.exists()) {
       // Read before restoring: autosave clears the marker once a save succeeds again
       const staleSince = CacheService.getStaleSince();
       if (tabManager.restoreFromCache()) {

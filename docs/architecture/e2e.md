@@ -316,3 +316,19 @@
 - `tests/e2e/style-edit.spec.ts` (any port): line color/width/dash and fill through the Properties panel on cells from an
   ERTMS template, a user template and the draw.io/ERTMS palettes (group first click, child second click); checks the
   cell's own style and the SVG. Reads the graph via `import('/src/services/service-registry.ts')` (dev server only).
+- `tests/e2e/embed.spec.ts` (dev server with `RD_EMBED_DEV=1`, playwright.config.ts; any port): embed mode as ReqManTool
+  frames it ([embed.md](embed.md)): a routed host page on `127.0.0.1` (file-level `--disable-features=LocalNetworkAccessChecks`:
+  an address-less routed page framing localhost is blocked otherwise) frames `?embed=1&proto=json&…&lang=pl` in
+  `<iframe sandbox="allow-scripts allow-downloads">`. Opaque origin (`window.origin === 'null'`, localStorage throws);
+  hidden tabs / Share / AI / save status, the Polish bar; load xmlpng (draw.io file with an unknown shape and an
+  `image=data:image/png,…` picture) -> drag a shape -> Save (whole `<mxfile>`, unknown style and picture unchanged) ->
+  export xmlpng (ReqManTool's PNG reader finds the saved file, data URL <= 2,800,000 chars) -> status -> Close
+  (`modified:false`); no request outside the host and the editor. Lossless Save and close of an unchanged draw.io file,
+  Ctrl+S, Close with changes (confirm: Cancel / discard -> `modified:true`); `load` with `xml: ''` and the trimmed File menu.
+  Host helpers: `tests/e2e/embed-host.ts`.
+- `tests/e2e/embed-package.spec.ts` (own `node:http` server on a free port): the BUILT package
+  (`dist-embed/railway-drawer-embed`, `npm run build:embed`; skipped locally when missing, required in CI where the e2e
+  job packs the verify job's `dist/`) served below `/plugin/reqman/drawio/` with ALM OS's content types, `ACAO: *` and
+  its editor CSP without `'unsafe-eval'` (plus a report-uri), framed by `/plugin/reqman/view/index.html` (same server).
+  The xmlpng flow must work with no CSP console message or report, no failed request (except the fixture's unknown
+  `stencils/vendor.xml`) and no request outside `/plugin/reqman/`.

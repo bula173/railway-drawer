@@ -88,11 +88,15 @@ export class TabManager {
   /** Cancels the autosave scheduled for the next idle period. */
   private cancelIdleSave: (() => void) | null = null;
 
-  constructor(tabBarContainerId: string, graphContainerId: string) {
+  /** False in embed mode: the host page keeps the diagram, nothing goes to browser storage. */
+  private readonly autosave: boolean;
+
+  constructor(tabBarContainerId: string, graphContainerId: string, opts: { autosave?: boolean } = {}) {
     this.tabBarContainer = document.getElementById(tabBarContainerId)!;
     this.graphContainer = document.getElementById(graphContainerId)!;
     this.views = createSessionViews();
-    this.startAutoSave();
+    this.autosave = opts.autosave !== false;
+    if (this.autosave) this.startAutoSave();
     on(GRID_SETTINGS_EVENT, this.onGridSettings);
   }
 
@@ -257,7 +261,7 @@ export class TabManager {
   private saveToCache(): boolean {
     this.cancelIdleSave?.();
     this.cancelIdleSave = null;
-    if (this.tabs.size === 0 || !this.activeTabId) return true;
+    if (!this.autosave || this.tabs.size === 0 || !this.activeTabId) return true;
 
     const now = Date.now();
     const tabs: CachedTabJson[] = Array.from(this.tabs.values()).map((tab) => ({ id: tab.id, json: this.tabCacheJson(tab, now) }));

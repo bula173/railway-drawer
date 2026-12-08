@@ -8,7 +8,8 @@ import { Cell, Geometry, GraphDataModel } from '@maxgraph/core';
 import type { KindId } from '../catalogue';
 import { buildDataValue } from '../object-data';
 import { CSV_BOM, REPORTS, buildReportFromModel, csvField, fileBaseName, getReport, tableToCsv } from '../report';
-import { buildXlsx, buildZip, columnName, crc32, sheetNames } from '../xlsx';
+import { crc32 } from '../../core/crc32';
+import { buildXlsx, buildZip, columnName, sheetNames } from '../xlsx';
 
 function model(objects: Array<[KindId, Record<string, string>, string?]>): GraphDataModel {
   const m = new GraphDataModel();
