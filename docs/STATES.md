@@ -99,6 +99,8 @@ Route commands (`runRouteCommand`, one undo step each):
 
 - **Set Route**: route edge Set (green), its `rdSections` reserved, `rdOverlap` sections overlap, its
   `rdPoints` in the required positions (previous positions saved in `rdRouteRestore`), entry signal proceed.
+  A section that is already occupied (a train stands in it: OS / permissive route) stays occupied; the
+  result lists it in `keptOccupied`.
 - **Occupy Route**: route In use (red), its sections occupied, entry signal stop (train passed it).
 - **Release Route**: route, sections and overlap free, entry signal stop, points back to the saved positions.
 

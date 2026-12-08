@@ -42,8 +42,23 @@
   also draws Railway Script borders (`bordersOnTrack`), mode profiles, SR distance, markers, other trains and the
   radio session per RBC (radio edges restyled, `rdRadioStroke` keeps the drawn colour); SvL = EoA + `overlapM`
   (`overlapMetres`). `tabs` (`page-tools.ts` `tabsTool`, `AiTarget.tabs`): list / new / rename / select;
-  `nameFreshTab` names a fresh tab after the applied script. `export_drawing` png / svg adds the reverse-points
-  fade as cells (`withPointsFade`), since the fade is a view overlay. Route search: `passShuntingSignals` (routes
+  `nameFreshTab` names a fresh tab after the applied script, unless the tab was named by `tabs` (new with name /
+  rename) and still has that name. `export_drawing` png / svg adds the reverse-points fade as cells (`withPointsFade`),
+  since the fade is a view overlay; text formats return the whole file up to `MAX_EXPORT_PART_CHARS` (600 000), longer
+  ones in parts (`offset` / `maxChars` in, `truncated` + `nextOffset` + `contentHash` (FNV-1a) out; `exportPart` never
+  splits a surrogate pair; download only with the first part). set_states / step states: `direction` turns a train
+  round where it stands (`applyTurns`: rdDirection, rdKm = old rear end, label arrow via `trainLabelFor`; a move in the
+  same item starts at the new front), `coupledTo` sets `rdCoupledTo` (`applyCouplings`); `applyMoves` then runs
+  `placeLabels(model, movedTrains)` (the train ID off border / detection labels) and re-routes the radio links.
+  `routes set` keeps occupied sections occupied (`runRouteCommand` `keptOccupied`). `add_shapes` `place {park: true}`
+  (`parkPlacement`: the RBC row above the layout, right of the RBCs or centred over the tracks); a box placed relative to
+  a track-bound railway object never falls back to below it (parked instead). show_etcs_state (round 2): mode ceilings
+  (`modeCeiling`: SR / SH / OS / LS defaults or `nationalValues`, RV V_REVERSE of P139) cap the MRSP before the analysis
+  (`capSteps`: own mode everywhere, a modeProfile over its length), V perm = permitted curve at the front under the
+  ceilings, `overspeed` + warning; `levelTransition` (ack window from L_ACKLEVELTR of P41, else the announcement
+  border); modeProfile `RV` (P138 / P139 defaults, D_REVERSE arrow); LRBG over the rear junction (`rearJunction`,
+  distance via `findJunction`, `lrbgTrack`); `declutterOverlay` moves colliding overlay texts (priority order;
+  beside, then staggered rows; lint thresholds) and the strip moves down when a row would reach the layout. Route search: `passShuntingSignals` (routes
   tool, route checks, Railway Script routes, speed profiles) searches again past shunting signals when a train
   route finds no path, and the problem names the signal that ended the search. Tests: `skills.test.ts` (lint + every worked example
   headless with 0 errors / 0 layout issues + lessons doc in sync), `mcp-skills.test.ts` (prompts / resources over
