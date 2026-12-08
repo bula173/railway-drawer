@@ -38,6 +38,15 @@
   track at the snap gap (centre along the track and side kept), trains 20 high, TC joint marker groups 10x12
   ([symbol-sizes.md](symbol-sizes.md)); `template-semantics.test.ts` pins objects, routes, interlocking and rule
   checks of every template to the snapshot taken before (`fixtures/template-semantics.json`).
+  Data for the live checks (last step, script docstring step 6): **an inserted template shows no problem badge**
+  (no error, no warning, no note on a cell; `rule-checks.test.ts` "no problem badge" checks all of them). The L0 | L1
+  divider of both "Level transition L0 → L1" templates is an ETCS level `border` LT1 (0 → 1), so S2_Exit in the L0
+  area needs no balise group; main signals without a balise group in rear got one (balise in rear of the mast plus a
+  small `BG<n>` label, numbered after the drawn groups); tracks have km 0.000 .. length, and signals, balises, groups
+  and joints `rdKm` + `rdTrackId` from a piecewise x → km mapping (about 3 m per px, stretched so every BG is 0..45 m
+  in rear of its signal and main signals of a direction are >= 210 m apart); points legs have `rdLength`. Routes are
+  not part of the templates: a route drawn later to S40 / S6 may report `overlap-length` (the last section beyond
+  them, drawn short, is 25..41 m; `template-semantics.json` lists them), a real property of those partial drawings.
   Sections drawn ON the track = topology.ts "sections on tracks" (names the pieces, not separate links), so routes,
   snap and the railML export (tracks + `tvdSection`s) work; recolouring a section = its own edge's strokeColor.
   The library stores no `rdState`/`rdAspect` (state feature: defaults free/stop/normal). `insertTemplate` renumbers
