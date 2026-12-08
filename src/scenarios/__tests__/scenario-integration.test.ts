@@ -43,8 +43,9 @@ async function settle(): Promise<void> {
 /** Fills and confirms the app's name/description modal. */
 async function answerDialog(name?: string, description?: string): Promise<void> {
   await settle();
+  // the step editor is loaded on first use (dynamic import): wait for its modal
+  await vi.waitFor(() => expect(document.querySelector('.rd-tpl-modal')).not.toBeNull());
   const dialog = document.querySelector('.rd-tpl-modal');
-  expect(dialog).not.toBeNull();
   if (name !== undefined) (dialog!.querySelector('input[name="template-name"]') as HTMLInputElement).value = name;
   if (description !== undefined) (dialog!.querySelector('input[name="template-description"]') as HTMLInputElement).value = description;
   (dialog!.querySelector('.rd-tpl-btn-primary, .rd-tpl-btn-danger') as HTMLButtonElement).click();

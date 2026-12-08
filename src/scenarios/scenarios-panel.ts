@@ -18,7 +18,6 @@ import type { PaletteEntry } from '../ui/drawio-palette/contracts';
 import { extractShapeNames } from '../ui/drawio-palette/library-adapter';
 import type { ScenarioData, ScenarioSet, ScenarioStepData } from './scenario-model';
 import type { ScenarioViewState } from './scenario-view';
-import { openStepEditor } from './step-editor';
 import { actionMenu, closeActionMenu, closeActionMenuWithin, exportMenu } from './action-menu';
 import type { MenuAction } from './action-menu';
 import type { StepEditorOptions, StepEditorResult } from './step-editor';
@@ -121,7 +120,10 @@ export function stepThumbnailEntry(step: ScenarioStepData): PaletteEntry {
 export function createScenariosPanel(options: ScenariosPanelOptions): ScenariosPanel {
   const { container, viewer, notify } = options;
   const dialogs = options.dialogs ?? defaultDialogs;
-  const stepEditor = options.stepEditor ?? openStepEditor;
+  /** The step editor is user-triggered: loaded on first use (keeps the main chunk small). */
+  const stepEditor =
+    options.stepEditor ??
+    (async (opts: StepEditorOptions): Promise<StepEditorResult | null> => (await import('./step-editor')).openStepEditor(opts));
   const thumbnails = options.thumbnails ?? null;
   /** Expanded scenarios, per tab (`<tab id> <scenario id>`). */
   const expanded = new Set<string>();
