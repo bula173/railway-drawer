@@ -7,13 +7,15 @@
  *        is a diagonal from the points' km on its track to the nearer end of the diverging track
  *        (that end is moved so the leg is at least one lane spacing long). Objects sit on their
  *        track at their km; signals/LEUs beside it like the snap puts them (snap.ts), balises and
- *        axle counters centred, trains on the line (nose at the km). `x`/`y` in the script override a centre (a track:
+ *        axle counters centred, trains standing on the line (nose at the km). `x`/`y` in the script override a centre (a track:
  *        its first point / its line).
  */
 import type { KindId } from '../railway/catalogue';
 import type { Pt } from '../railway/geometry';
+import { upNormal } from '../railway/geometry';
 import { handFromGeometry, legSide } from '../railway/hand';
 import { snapOffset } from '../railway/snap';
+import { TRAIN_ABOVE_TRACK } from '../railway/train-symbol';
 import type { PointsObject, ScriptModel, ScriptObject, SectionObject, TrackObject } from './model';
 import type { JsonPath } from './validate';
 
@@ -274,11 +276,13 @@ export function layoutScript(model: ScriptModel): Layout {
 
 /** Centre of an object of `size` on the track (side offset like the snap), before overrides. */
 export function centreOnTrack(kind: KindId, direction: string, at: { point: Pt; dir: Pt }, size: { w: number; h: number }, laneSpacing: number): Pt {
-  // a train on its track line, the nose (its front) at the km: the body lies behind it
+  // a train stands on its track line (train-symbol.ts), the nose (its front) at the km: the body lies behind it
   if (kind === 'train') {
     const back = direction === 'reverse' ? -1 : 1;
     void laneSpacing;
-    return { x: at.point.x - at.dir.x * back * (size.w / 2), y: at.point.y - at.dir.y * back * (size.w / 2) };
+    const up = upNormal(at.dir);
+    const lift = TRAIN_ABOVE_TRACK + size.h / 2;
+    return { x: at.point.x - at.dir.x * back * (size.w / 2) + up.x * lift, y: at.point.y - at.dir.y * back * (size.w / 2) + up.y * lift };
   }
   const off = snapOffset(kind, direction, { x: 0, y: 0, width: size.w, height: size.h }, at.dir);
   return { x: at.point.x + off.x, y: at.point.y + off.y };

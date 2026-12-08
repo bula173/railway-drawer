@@ -118,3 +118,9 @@ export function projectOnPolyline(p: Pt, line: Pt[]): Projection {
   }
   return best;
 }
+
+/** Unit normal of `dir` pointing up the screen (vertical lines: to the left). */
+export function upNormal(dir: Pt): Pt {
+  const n = { x: dir.y, y: -dir.x };
+  return n.y < -1e-9 || (Math.abs(n.y) <= 1e-9 && n.x < 0) ? n : { x: -n.x, y: -n.y };
+}

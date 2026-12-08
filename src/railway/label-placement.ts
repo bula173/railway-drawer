@@ -63,16 +63,21 @@ const VERTEX_PLACES: Record<string, Record<string, string>> = {
   leftBottomFar: { ...place('left', 'bottom', 'right', 'top'), spacingRight: String(FAR) },
 };
 
-/** A train's ID and arrow: above its body (the generated place), beside it, higher, below. */
-const TRAIN_LIFT = 12;
+/**
+ * A train's ID and arrow: above its pictogram (the generated place), beside it, higher, below. The
+ * pictogram stands on the track line (train-symbol.ts): a label below it clears the line and a
+ * balise group frame (half height 12).
+ */
+const TRAIN_LIFT = 1;
+const TRAIN_BELOW = 11;
 const TRAIN_PLACES: Array<Record<string, string>> = [
   place('center', 'top', 'center', 'bottom', TRAIN_LIFT),
   place('right', 'top', 'left', 'bottom', TRAIN_LIFT),
   place('left', 'top', 'right', 'bottom', TRAIN_LIFT),
   place('center', 'top', 'center', 'bottom', TRAIN_LIFT + 14),
-  place('center', 'bottom', 'center', 'top', 2),
-  place('right', 'bottom', 'left', 'top', 2),
-  place('left', 'bottom', 'right', 'top', 2),
+  place('center', 'bottom', 'center', 'top', TRAIN_BELOW),
+  place('right', 'bottom', 'left', 'top', TRAIN_BELOW),
+  place('left', 'bottom', 'right', 'top', TRAIN_BELOW),
   place('center', 'top', 'center', 'bottom', TRAIN_LIFT + 28),
 ];
 
@@ -300,3 +305,34 @@ export function placeLabels(model: GraphDataModel, only?: ReadonlySet<Cell>): nu
   return moved;
 }
 
+/**
+ * The movable IDs (sections, axle counters, points...) whose label lies under one of `cells` (a
+ * train that moved onto them): placeLabels moves them clear together with the trains' own IDs.
+ */
+export function labelsCoveredBy(model: GraphDataModel, cells: readonly Cell[]): Set<Cell> {
+  const out = new Set<Cell>();
+  const boxes = cells.flatMap((c) => {
+    const b = absoluteBounds(c);
+    return b ? [shrink({ x: b.x, y: b.y, w: b.width, h: b.height }, 0.5)] : [];
+  });
+  const root = model.getRoot();
+  if (!root || boxes.length === 0) return out;
+  for (const layer of root.getChildren()) {
+    for (const c of layer.getChildren()) {
+      const kind = getCellKind(c);
+      const text = displayedLabel(c);
+      if (!kind || !MOVABLE.has(kind) || !text || cells.includes(c)) continue;
+      let box: Rect | null = null;
+      if (c.isEdge()) {
+        const pts = edgePolyline(c);
+        const g = c.getGeometry();
+        if (pts && pts.length >= 2) box = edgeLabelBox(pts, styleOf(c), text, { x: g?.relative ? Number(g.x) || 0 : 0, offset: { x: Number(g?.offset?.x) || 0, y: Number(g?.offset?.y) || 0 } });
+      } else {
+        const b = absoluteBounds(c);
+        if (b) box = vertexLabelBox({ x: b.x, y: b.y, w: b.width, h: b.height }, styleOf(c), text);
+      }
+      if (box && boxes.some((t) => overlapArea(shrink(box!, 0.5), t) > 0)) out.add(c);
+    }
+  }
+  return out;
+}

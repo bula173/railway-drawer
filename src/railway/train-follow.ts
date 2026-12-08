@@ -21,6 +21,7 @@ import type { RailObject } from './validation';
 import type { Cell, GraphDataModel } from '@maxgraph/core';
 import { styleOf } from './layout-lint';
 import { parsePointsList } from './routes';
+import { mirrorChildren, pictogramFacing } from './train-symbol';
 
 /** Tolerance (km) for "touches" when comparing km ranges: 1 m. */
 const EPS_KM = 0.001;
@@ -109,11 +110,18 @@ function withStyleKey(raw: unknown, key: string, value: string): unknown {
 }
 
 /**
- * Points a train symbol (a group: body + a nose triangle, direction east) in its direction of
- * travel: for reverse the parts are mirrored inside the group and the nose points west. Returns
- * whether anything changed (changes go through the model: call inside an update).
+ * Points a train symbol in its direction of travel: the library pictogram (train-symbol.ts, its
+ * direction arrow tells where it points) is mirrored inside its group; an older generated train
+ * (body + a nose triangle, direction east) gets its parts mirrored and the nose pointing west for
+ * reverse. Returns whether anything changed (changes go through the model: call inside an update).
  */
 export function orientTrain(model: GraphDataModel, cell: Cell, direction: string): boolean {
+  const facing = pictogramFacing(cell);
+  if (facing) {
+    if (facing === (direction === 'reverse' ? 'west' : 'east')) return false;
+    mirrorChildren(model, cell);
+    return true;
+  }
   const g = cell.getGeometry();
   const kids = cell.getChildren?.() ?? [];
   const nose = kids.find((k) => ['east', 'west'].includes(styleOf(k).direction ?? ''));

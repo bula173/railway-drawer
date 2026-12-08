@@ -152,6 +152,11 @@ default removes it. "Generate from drawing" writes the non-default states.
 - Labels: signals and boards show their ID (`%rdId%`): nominal below the track, reverse above; points
   show their ID next to the junction; trains `TR1 ▶` / `◀ TR1` by direction. Tracks are drawn in a
   neutral grey (light and dark theme).
+- Trains are the toolbox train (ERTMS library "Train Connected": locomotive with cars, direction
+  arrow) standing on the track line with the front at `at`; the text on it shows `etcsLevel`
+  ("ETCS L2", "NTC"), the radio mark only for level 2 / 3, a reverse train is mirrored. With a
+  `length` the train is drawn to it at `page.scale`: the pictogram at the front and a bar behind it
+  (at least the pictogram, at most 240 units).
 - RBCs without `x` / `y` are parked above the layout, centred.
 - Routes are edges on the Routes layer (`rd-routes`), like the Route tool makes them: thin and
   translucent, label offset from the line; routes leaving the same entry signal stagger their labels.

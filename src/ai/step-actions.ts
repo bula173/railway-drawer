@@ -18,7 +18,7 @@ import { kmScaleOf } from '../railway/km';
 import { readAttr } from '../railway/object-data';
 import { describeFollow, findJunction, orientTrain, planTrainFollow, refreshConsistLabels, trackIdOf, trainLabelFor } from '../railway/train-follow';
 import type { FollowPlan } from '../railway/train-follow';
-import { placeLabels } from '../railway/label-placement';
+import { labelsCoveredBy, placeLabels } from '../railway/label-placement';
 import { findObject, validIdsText } from './tool-kit';
 import type { Input } from './tool-kit';
 
@@ -58,6 +58,8 @@ export interface TrainTurn {
   direction: 'nominal' | 'reverse';
   /** New front km (the old rear end). */
   km: number | null;
+  /** Drawing x of the new front on the track line (the symbol moves there when it is not drawn to its length). */
+  x?: number;
 }
 
 /** A train coupled to another one (joining) or uncoupled (coupledTo ""). */
@@ -235,8 +237,9 @@ function drawnLengthKm(train: RailObject, track: RailObject | undefined): number
 }
 
 /**
- * Turns a train round where it stands (change of cab, reversing): the symbol stays, the front km
- * becomes the old rear end, the direction and the arrow of its label flip. null: already that way.
+ * Turns a train round where it stands (change of cab, reversing): the front km becomes the old rear
+ * end (by its length, else its drawn width), the direction and the arrow of its label flip, the
+ * symbol is mirrored with its nose at the new front. null: already that way.
  */
 function resolveTurn(o: RailObject, direction: unknown, objects?: RailObject[]): TrainTurn | string | null {
   if (o.kind.id !== 'train') return `${o.id}: only trains have a direction`;
@@ -245,11 +248,13 @@ function resolveTurn(o: RailObject, direction: unknown, objects?: RailObject[]):
   if (now === direction) return null;
   const fromKm = parseNumber(o.values.km || readAttr(o.cell, 'rdKm'), 'km');
   const track = objects ? findObject(objects, trackIdOf(o), 'track')[0] : undefined;
-  const len = drawnLengthKm(o, track) ?? (parseNumber(o.values.length || readAttr(o.cell, 'rdLength'), 'number') ?? 200) / 1000;
+  const metres = parseNumber(o.values.length || readAttr(o.cell, 'rdLength'), 'number');
+  const len = metres !== null && metres > 0 ? metres / 1000 : drawnLengthKm(o, track) ?? 0.2;
   const km = fromKm === null ? null : Math.round((fromKm - (now === 'reverse' ? -1 : 1) * len) * 1e5) / 1e5;
+  const scale = track ? kmScaleOf(track) : null;
   // the follow planning of a move in the same item reads the new direction
   o.values.direction = direction;
-  return { cell: o.cell, train: o, direction, km };
+  return { cell: o.cell, train: o, direction, km, ...(scale && km !== null ? { x: pointOnScale(scale, km).x } : {}) };
 }
 
 /** Where a train goes for `at` (km on its own track, or on `trackRef`), or the problem. */
@@ -343,8 +348,12 @@ export function applyMoves(graph: Graph, moves: TrainMove[], objects: RailObject
       reports?.push({ train: m.train.id, report: { ...describeFollow(plan), ...(m.withConsist ? { withConsist: m.withConsist } : {}) } });
     }
   });
-  // the train's ID ("TR1 ▶") off the labels it now stands next to (a border board, an axle counter ID)
-  if (moves.length > 0) n += placeLabels(model, new Set(moves.map((m) => m.cell)));
+  // the train's ID ("TR1 ▶") off the labels it now stands next to (a border board, an axle counter
+  // ID); a section / axle counter ID the train now stands on moves clear of it
+  if (moves.length > 0) {
+    const trains = moves.map((m) => m.cell);
+    n += placeLabels(model, new Set([...trains, ...labelsCoveredBy(model, trains)]));
+  }
   // radio links (preset radio) come down onto the train where it now is (clear of its ID's new place)
   rerouteRadioLinks(graph, moves.map((m) => m.cell));
   return n;
@@ -410,6 +419,16 @@ export function applyTurns(graph: Graph, turns: TrainTurn[]): number {
     if (label !== null) v.setAttribute('label', trainLabelFor(label, t.direction));
     model.setValue(t.cell, v);
     orientTrain(model, t.cell, t.direction);
+    // the nose at the new front (a symbol longer than its train, e.g. a loco, moves)
+    const geo = t.cell.getGeometry();
+    if (geo && t.x !== undefined) {
+      const x = Math.round((t.direction === 'reverse' ? t.x : t.x - geo.width) * 100) / 100;
+      if (Math.abs(x - geo.x) > 0.01) {
+        const g = geo.clone();
+        g.x = x;
+        model.setGeometry(t.cell, g);
+      }
+    }
     n++;
   }
   return n;

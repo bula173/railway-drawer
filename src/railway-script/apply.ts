@@ -106,9 +106,9 @@ function sameGeometry(a: Geometry | null, b: Geometry | null): boolean {
 }
 
 /**
- * A train's parts (body, nose) follow the generated symbol: its length (drawn to scale) and its
- * direction (mirrored, nose west for reverse). Only geometry and the nose direction: the rest of
- * the parts' style (state colours) stays.
+ * A train's parts follow the generated symbol: its length drawn to scale (the pictogram at the
+ * front, the length bar behind it: train-symbol.ts). Only geometry: the parts' style (state
+ * colours) stays; another direction or level is another symbol (replaced).
  */
 function syncTrainParts(model: GraphDataModel, current: Cell, desired: Cell): boolean {
   const have = current.getChildren?.() ?? [];
@@ -119,13 +119,6 @@ function syncTrainParts(model: GraphDataModel, current: Cell, desired: Cell): bo
     const g = want[i].getGeometry();
     if (g && !sameGeometry(child.getGeometry(), g)) {
       model.setGeometry(child, g.clone());
-      changed = true;
-    }
-    const dWant = want[i].getStyle() as unknown as Record<string, unknown> | null;
-    const dHave = child.getStyle() as unknown as Record<string, unknown> | null;
-    const wd = dWant && typeof dWant === 'object' ? dWant.direction : undefined;
-    if (typeof wd === 'string' && dHave && typeof dHave === 'object' && dHave.direction !== wd) {
-      model.setStyle(child, { ...dHave, direction: wd } as never);
       changed = true;
     }
   });

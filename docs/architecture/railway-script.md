@@ -18,17 +18,28 @@
   strict mode with `allowUnionTypes` + the `x-expected` annotation keyword); `model.ts` = semantic checks.
 - Drawing rules in `layout.ts` / `build.ts` (checked by the drawing quality rounds, [drawing-quality.md](drawing-quality.md)):
   the top lane sits at `origin.y` (loops above stay on the page); with an RBC and no x/y every track moves down by
-  `RBC_BAND` and the RBC is parked above; a train is the `TRAIN_SYMBOL` (blue body + nose) on its track line with
-  the nose at its km and its ID above the body (`TRAIN_LABEL_STYLE`: the group label inside was painted over by the body); a border
+  `RBC_BAND` and the RBC is parked above; a train is the toolbox train: the ERTMS library pictogram "Train Connected"
+  (`src/railway/train-symbol.ts`: the library cells and styles unchanged, standard size 50×20; its text shows the
+  train's level "ETCS L1" / "NTC" / "ETCS"; the radio mark only for L2 / L3; a reverse train is the mirror image)
+  standing on its track line (bottom `TRAIN_ABOVE_TRACK` 3 units above the line centre, like the ERTMS templates), the
+  nose at its km, its ID above the pictogram (`TRAIN_LABEL_STYLE`); a border
   board at the km of a signal stands on the other side of the track (label follows); reverse balise groups list members from the higher km; members are `BALISE_PITCH_KM` (2 m: whole metres either side of the group km) apart in
   the data; a group drawn too close to an axle counter / joint is shifted clear in the drawing only (km unchanged; rule
   checks use km on one track); detection points closer than 16 drawing units are spread apart in the drawing (a signal at
   the same km moves with its detection point, section ends follow; km unchanged); main signals stand off balise group frames; points legs on short diverging tracks are
   capped (warning "...its points legs are steep; use a larger page.scale..."); after import `placeLabels`
   (`src/railway/label-placement.ts`) moves labels to the least-overlapping candidate place, then the trains' IDs
-  (`placeLabels(model, trains)`: above the body, beside it, higher, below). A train with `length` is drawn to it at
-  `page.scale` (`scaleTrains`, `TRAIN_MIN_W` 16 .. `TRAIN_MAX_W` 240 units, parts stretched, front kept at the km); its
-  label arrow and the symbol (nose mirrored, `orientTrain`) follow `direction` (an existing generated "TR1 ▶" label flips on apply). Trains: `coupledTo` ->
+  (`placeLabels(model, trains)`: above the pictogram, beside it, higher, below; after a move in a step also the
+  section / axle counter IDs the train now stands on, `labelsCoveredBy`). A train with `length` is drawn to it at
+  `page.scale` (`scaleTrains` / `stretchTrain`): the pictogram keeps its standard size at the front and a length bar
+  (`rdTrainBar=1`, a plain car body) runs back to the tail; shorter than the pictogram: drawn as the pictogram (a 30 m
+  loco is 50 units long), longer than `TRAIN_MAX_W` 240 units: capped; the front stays at the km and occupancy uses
+  the km and `length`, not the drawing. The label arrow and the symbol follow `direction` (`orientTrain` mirrors the
+  pictogram: every cell mirrored in its parent, pictures `flipH`, the radio mark's rotation negated, texts only
+  move; an existing generated "TR1 ▶" label flips on apply). The symbol title (`rdScriptShape`
+  `symbol:train etcs l2 right`) holds level and direction: another level / direction replaces the cell; an older
+  drawing's blue capsule train (`symbol:train right`) is replaced by the pictogram on the next apply, and
+  `orientTrain` still turns a capsule (nose triangle) in steps. Trains: `coupledTo` ->
   `rdCoupledTo` (one consist: check_layout does not count the pair as symbol-overlap; the partner id is checked,
   an unknown or own id is a warning; generate writes it back). A consist gets one label on the lead
   (`refreshConsistLabels`: "TR1+TR2 ▶", coupled vehicles' labels hidden in `rdConsistLabel`, restored on split).

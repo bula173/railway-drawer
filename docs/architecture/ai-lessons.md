@@ -54,10 +54,14 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
   signal near the page top used to fall back to below the track, inside the ETCS strip; a box is no
   longer put under a railway object unless asked for). The radio link RBC to train: preset radio (Fixed: a
   straight edge to a train far along the line ran along the track through its symbols, and the
-  train was only a small "TR1 ▶" text the edge ended at; trains are now a train symbol on the track
-  line, nose at the km, and the radio link comes down onto it and follows it between steps).
-- Trains with a length are drawn to it at the page scale (16 to 240 units): a 30 m loco is shorter
-  than a 200 m train (Fixed). Coupled vehicles (joining, sleeping / non-leading units): coupledTo in
+  train was only a small "TR1 ▶" text the edge ended at; trains are now the toolbox train symbol
+  standing on the track line, nose at the km, and the radio link comes down onto it and follows it
+  between steps).
+- Trains are the toolbox train (the ERTMS library "Train Connected" pictogram) with the train's level
+  on it ("ETCS L1", "NTC"; the radio mark only for L2 / L3); give etcsLevel so the text is right
+  (Fixed: a custom blue capsule was drawn). Trains with a length are drawn to it at the page scale:
+  the pictogram at the front, a length bar behind it up to 240 units; a vehicle shorter than the
+  pictogram (a 30 m loco) is drawn as the pictogram, its front at its km. Coupled vehicles (joining, sleeping / non-leading units): coupledTo in
   the Railway Script trains or set_states {id: "TR2", coupledTo: "TR1"} ("" splits); check_layout does
   not count a coupled pair as symbol-overlap (Fixed). Moving one vehicle of a consist moves the whole consist
   (same delta, gap kept; result.movedWithConsist) and follow occupies the sections under all of it (Fixed); a

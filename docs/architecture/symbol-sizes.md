@@ -63,7 +63,10 @@ The legacy `src/shapes/ertms` placeholder shapes (render-only, for old files) ke
   standard (axle counter 10×10 -> 12×12, buffer stop 6×24 -> 14×20 drawn as a stop bar, level
   crossing 30×40 -> 20×40, LEU 34×18 -> 30×20, RBC 50×30 -> 40×30, fallback signal 20×20 -> 50×20);
   ETCS marker boards (10×16 rectangles) -> `markerBoardSymbol`, a board on a post in the 30×20 box
-  with the ID above. Signals, balises, joints and trains come from the ERTMS library (now standard).
+  with the ID above. Signals, balises, joints and trains come from the ERTMS library (now standard):
+  a train is the "Train Connected" pictogram at 50×20 (`src/railway/train-symbol.ts`; a longer train
+  keeps the pictogram at 50×20 at its front and gets a length bar behind it, never a stretched
+  pictogram).
 - **Train run**: a new train is 50×20 (`NEW_TRAIN_SIZE` from the standard).
 - **Click / drag insert, hover-arrow clones**: insert the entry as stored (so the standard); a
   hover-arrow clone copies its source's size (`cloneForConnect`).
@@ -334,7 +337,7 @@ are listed below).
 #### Schematic builder (`src/railway/schematic.ts`: railML import, Railway Script)
 
 Signals, balises, joints / TC and trains use the ERTMS library entries above ("Signal Right 3",
-"SIgnal Right 4", "Signal Left 3", "Single Balise Right", "Balise Left", "TC", "Train"); the
+"SIgnal Right 4", "Signal Left 3", "Single Balise Right", "Balise Left", "TC"; trains: "Train Connected"); the
 other kinds were drawn with fallback shapes of `defaultSize`:
 
 | Kind | Fallback w×h |

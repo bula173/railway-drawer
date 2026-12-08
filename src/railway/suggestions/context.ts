@@ -12,7 +12,7 @@ import type { Graph } from '@maxgraph/core';
 import type { KindId } from '../catalogue';
 import { formatStoredNumber, getKind } from '../catalogue';
 import type { Box, Pt } from '../geometry';
-import { centerOf } from '../geometry';
+import { centerOf, upNormal } from '../geometry';
 import { kmAtPoint, kmScaleOf, roundKm } from '../km';
 import type { KmScale } from '../km';
 import { ID_PLACEHOLDER, readAttr, usedIds } from '../object-data';
@@ -22,6 +22,7 @@ import { BALISE_GROUP_STYLE, ModelBuilder, Symbols, defaultSize, fallbackStyle }
 import type { LibrarySymbol } from '../schematic';
 import { snapOffset } from '../snap';
 import { SYMBOL_SIZES } from '../symbol-sizes';
+import { TRAIN_ABOVE_TRACK, TRAIN_LABEL_STYLE, trainLabel } from '../train-symbol';
 import type { Topology, TopoLocation } from '../topology';
 import { locateObject } from '../topology';
 import type { RailObject } from '../validation';
@@ -167,11 +168,6 @@ export function pointAtKm(scale: KmScale, km: number): Pt {
   return scale.line[0];
 }
 
-/** Unit normal of `dir` pointing up the screen (vertical lines: to the left). */
-export function upNormal(dir: Pt): Pt {
-  const n = { x: dir.y, y: -dir.x };
-  return n.y < -1e-9 || (Math.abs(n.y) <= 1e-9 && n.x < 0) ? n : { x: -n.x, y: -n.y };
-}
 
 export const add = (a: Pt, b: Pt, k = 1): Pt => ({ x: a.x + b.x * k, y: a.y + b.y * k });
 
@@ -246,10 +242,10 @@ export class Draft {
     return { w, h, sym: null };
   }
 
-  /** Centre of an object of `kind` at `at`: signals beside the track (snap side), trains above, others on it. */
+  /** Centre of an object of `kind` at `at`: signals beside the track (snap side), trains standing on the line, others on it. */
   centreFor(kind: KindId, values: Record<string, string>, at: Placement): Pt {
     const { w, h } = this.sizeOf(kind, values);
-    if (kind === 'train') return add(at.point, upNormal(at.dir), 12 + h / 2);
+    if (kind === 'train') return add(at.point, upNormal(at.dir), TRAIN_ABOVE_TRACK + h / 2);
     const off = snapOffset(kind, values.direction ?? '', { x: 0, y: 0, width: w, height: h }, at.dir);
     return add(at.point, off);
   }
@@ -270,7 +266,10 @@ export class Draft {
     const attrs = this.attrs(kind, v);
     if (sym) {
       const board = kind === 'signal' && (v.signalType === 'markerBoard' || v.signalType === 'etcsStopMarker');
-      this.b.symbol(sym, board ? { ...attrs, label: ID_PLACEHOLDER, placeholders: '1' } : attrs, centre, v.id);
+      if (kind === 'train') {
+        // the train's ID and direction above its pictogram, as the Railway Script draws it
+        this.b.symbol(sym, { ...attrs, label: trainLabel(v.direction ?? ''), placeholders: '1' }, centre, v.id, TRAIN_LABEL_STYLE);
+      } else this.b.symbol(sym, board ? { ...attrs, label: ID_PLACEHOLDER, placeholders: '1' } : attrs, centre, v.id);
     } else {
       this.b.vertex(attrs, fallbackStyle(kind), centre, { w, h }, true);
     }

@@ -22,6 +22,7 @@ import { BALISE_GROUP_STYLE, ModelBuilder, SECTION_LINE_STYLE, Symbols, borderTr
 import { importDrawioXmlIntoModel, registerDrawioCodecs } from '../services/drawio-xml';
 import { placeLabels } from '../railway/label-placement';
 import { orientTrain, refreshConsistLabels } from '../railway/train-follow';
+import { TRAIN_LABEL_STYLE, TRAIN_MAX_W, stretchTrain, trainLabel as trainLabelText } from '../railway/train-symbol';
 import type { Layout, LayoutIssue } from './layout';
 import { RBC_BAND, centreOnTrack, layoutScript } from './layout';
 import type { BaliseGroupObject, ScriptModel, ScriptObject } from './model';
@@ -38,14 +39,11 @@ export interface BuildResult {
   counts: Partial<Record<KindId, number>>;
 }
 
-/** Cell id of a generated object (stable across applies). */
-/** Drawn length bounds of a train (drawing units): a 30 m loco stays visible, a long train stays on the page. */
-export const TRAIN_MIN_W = 16;
-export const TRAIN_MAX_W = 240;
-
 /**
- * A train with a `length` is drawn to that length at the page scale (within TRAIN_MIN_W ..
- * TRAIN_MAX_W), its front kept at its km: a 30 m loco is shorter than a 200 m train.
+ * A train with a `length` is drawn to that length at the page scale, its front kept at its km: the
+ * library pictogram keeps its standard size at the front, a length bar runs back to the tail
+ * (train-symbol.ts). Shorter than the pictogram: the pictogram (a 30 m loco is drawn 50 units
+ * long); longer than TRAIN_MAX_W: capped (the km data, not the drawing, drive occupancy).
  */
 function scaleTrains(model: ScriptModel, scratch: GraphDataModel): void {
   // one label per consist (coupledTo): "TR1+TR2 ▶" on the vehicle the others are coupled to
@@ -54,24 +52,14 @@ function scaleTrains(model: ScriptModel, scratch: GraphDataModel): void {
   for (const o of model.objects) {
     if (o.kind !== 'train') continue;
     const cell = scratch.getCell(scriptCellId(o.key));
-    // the symbol points in the direction of travel (the nose of a reverse train on its left)
+    // the symbol points in the direction of travel (built so; a no-op unless the symbol changed)
     if (cell) orientTrain(scratch, cell, (o.values.direction ?? o.attrs.rdDirection) === 'reverse' ? 'reverse' : 'nominal');
     const len = Number(o.values.length);
     if (!(len > 0) || o.x !== undefined) continue;
     const g = cell?.getGeometry();
     if (!cell || !g || g.width <= 0) continue;
-    const w = Math.round(Math.min(TRAIN_MAX_W, Math.max(TRAIN_MIN_W, len * model.page.scale)) * 100) / 100;
-    if (Math.abs(w - g.width) < 0.5) continue;
-    // the symbol's parts (body, cab) stretch with it
-    const f = w / g.width;
-    for (const child of cell.getChildren()) {
-      const cg = child.getGeometry();
-      if (!cg || cg.relative) continue;
-      const ncg = cg.clone();
-      ncg.x = Math.round(cg.x * f * 100) / 100;
-      ncg.width = Math.round(cg.width * f * 100) / 100;
-      scratch.setGeometry(child, ncg);
-    }
+    const w = Math.round(Math.min(TRAIN_MAX_W, Math.max(g.width, len * model.page.scale)) * 100) / 100;
+    if (Math.abs(w - g.width) < 0.5 || !stretchTrain(scratch, cell, w)) continue;
     const ng = g.clone();
     if ((o.values.direction ?? o.attrs.rdDirection) !== 'reverse') ng.x = Math.round((g.x + g.width - w) * 100) / 100;
     ng.width = w;
@@ -79,6 +67,7 @@ function scaleTrains(model: ScriptModel, scratch: GraphDataModel): void {
   }
 }
 
+/** Cell id of a generated object (stable across applies). */
 export function scriptCellId(key: string): string {
   return `rs-${key.replace(/[^A-Za-z0-9_.:-]/g, '_')}`;
 }
@@ -118,16 +107,15 @@ function withStroke(style: string, color: string): string {
 /** Axle counter with its ID below the track (a reverse signal stands above at the same km). */
 export const AXLE_COUNTER_LABEL_BELOW = 'ellipse;whiteSpace=wrap;html=1;fillColor=#000000;strokeColor=#000000;labelPosition=center;verticalLabelPosition=bottom;align=center;verticalAlign=top;fontSize=9;';
 
-/**
- * A train's ID above its body (the library draws it white inside the group, where the body and nose
- * children paint over it: no ID on the canvas or in exports).
- */
-export const TRAIN_LABEL_STYLE = 'labelPosition=center;verticalLabelPosition=top;align=center;verticalAlign=bottom;spacingBottom=12;fontSize=8;fontStyle=1;fontColor=light-dark(#0d47a1, #90caf9);';
-
 export function signalLabelStyle(direction: string): string {
   return direction === 'reverse'
     ? 'labelPosition=center;verticalLabelPosition=top;align=center;verticalAlign=bottom;spacingBottom=-2;fontSize=9;'
     : 'labelPosition=center;verticalLabelPosition=bottom;align=center;verticalAlign=top;spacingTop=-2;fontSize=9;';
+}
+
+/** The object as the symbol builder sees it: a train's direction (an rd attribute, no catalogue field) with its values. */
+function symbolItem(o: ScriptObject): ScriptObject {
+  return o.kind === 'train' && !o.values.direction && o.attrs.rdDirection ? { ...o, values: { ...o.values, direction: o.attrs.rdDirection } } : o;
 }
 
 export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): BuildResult {
@@ -194,7 +182,7 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
   for (const o of model.objects) {
     if (o.kind === 'points' || o.kind === 'trackSection' || o.kind === 'baliseGroup') continue;
     const at = layout.onTrack.get(o);
-    const sym = symbols.forItem(o);
+    const sym = symbols.forItem(symbolItem(o));
     const size = sym ? { w: sym.w, h: sym.h } : (([w, h]) => ({ w, h }))(defaultSize(o.kind, o.values.signalType));
     let c: Pt | null = at ? centreOnTrack(o.kind, o.values.direction ?? o.attrs.rdDirection ?? '', at, size, model.page.laneSpacing) : null;
     // a border board at the km of a signal / marker board (a level or RBC border at a marker board)
@@ -228,11 +216,11 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
       // stands below a left-to-right track: ID below; a reverse one above: ID above)
       const signal = o.kind === 'signal' || o.kind === 'border';
       // a train shows its ID and its direction of travel (the library text says only "ETCS L2")
-      const trainLabel = o.kind === 'train' ? ((o.values.direction ?? o.attrs.rdDirection) === 'reverse' ? `◀ ${ID_PLACEHOLDER}` : `${ID_PLACEHOLDER} ▶`) : null;
+      const trainLabel = o.kind === 'train' ? trainLabelText(o.values.direction ?? o.attrs.rdDirection ?? '') : null;
       // a border shows the transition it stands for after its ID ("LT1 L1→L2")
       const transition = o.kind === 'border' ? borderTransitionText(o.values) : '';
       const label: Record<string, string> = signal ? { label: transition ? `${ID_PLACEHOLDER} ${transition}` : ID_PLACEHOLDER, placeholders: '1' } : trainLabel ? { label: trainLabel, placeholders: '1' } : {};
-      b.symbol(sym, { ...dataAttrs(o, `symbol:${symbols.titleFor(o) ?? ''}`), ...label }, c, o.id, signal ? signalLabelStyle(flipped.has(o) ? ((o.values.direction ?? '') === 'reverse' ? 'nominal' : 'reverse') : (o.values.direction ?? '')) : trainLabel ? TRAIN_LABEL_STYLE : '');
+      b.symbol(sym, { ...dataAttrs(o, `symbol:${symbols.titleFor(symbolItem(o)) ?? ''}`), ...label }, c, o.id, signal ? signalLabelStyle(flipped.has(o) ? ((o.values.direction ?? '') === 'reverse' ? 'nominal' : 'reverse') : (o.values.direction ?? '')) : trainLabel ? TRAIN_LABEL_STYLE : '');
     } else {
       const at = layout.onTrack.get(o)?.point;
       const below = o.kind === 'axleCounter' && !!at && near(reverseSignals, at) && !near(nominalSignals, at);
@@ -272,7 +260,7 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
     const left = geos.length > 0 ? Math.min(...geos.map((g) => Math.min(g.start.x, g.end.x))) : model.page.originX;
     const right = geos.length > 0 ? Math.max(...geos.map((g) => Math.max(g.start.x, g.end.x))) : left;
     rbcs.forEach((o, i) => {
-      const sym = symbols.forItem(o);
+      const sym = symbols.forItem(symbolItem(o));
       const size = sym ? { w: sym.w, h: sym.h } : (([w, h]) => ({ w, h }))(defaultSize(o.kind, o.values.signalType));
       // several RBCs (RBC-RBC handover): each over its share of the line, far enough apart that an
       // interlocking or an NRBC link fits between them and their radio links stay apart
@@ -284,7 +272,7 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
   if (others.length > 0) {
     const y = b.maxY() + 80;
     others.forEach((o, i) => {
-      const sym = symbols.forItem(o);
+      const sym = symbols.forItem(symbolItem(o));
       const size = sym ? { w: sym.w, h: sym.h } : (([w, h]) => ({ w, h }))(defaultSize(o.kind, o.values.signalType));
       place(o, { x: model.page.originX + 30 + i * 80, y }, sym, size);
     });
