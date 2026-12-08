@@ -164,7 +164,15 @@ describe('remote bindings in the tab cache', () => {
     const nativeConfirm = vi.spyOn(window, 'confirm');
     const closeBtn = document.querySelector<HTMLElement>(`.tab-button[data-tab-id="${bound.id}"] .tab-close-btn`)!;
     closeBtn.click();
-    const dialog = document.querySelector<HTMLElement>('[data-testid="remote-confirm-dialog"]')!;
+    // the remote dialogs load on first use
+    const dialog = await vi.waitFor(
+      () => {
+        const d = document.querySelector<HTMLElement>('[data-testid="remote-confirm-dialog"]');
+        if (!d) throw new Error('no remote confirm dialog yet');
+        return d;
+      },
+      { timeout: 5000 }
+    );
     expect(dialog.textContent).toMatch(/not saved to Test storage/);
     Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Cancel')!.click();
     await new Promise((r) => setTimeout(r, 0));
@@ -176,7 +184,11 @@ describe('remote bindings in the tab cache', () => {
     expect(evt.defaultPrevented).toBe(true);
 
     document.querySelector<HTMLElement>(`.tab-button[data-tab-id="${bound.id}"] .tab-close-btn`)!.click();
-    document.querySelector<HTMLElement>('[data-testid="remote-confirm-ok"]')!.click();
+    (await vi.waitFor(() => {
+      const ok = document.querySelector<HTMLElement>('[data-testid="remote-confirm-ok"]');
+      if (!ok) throw new Error('no remote confirm dialog yet');
+      return ok;
+    })).click();
     await new Promise((r) => setTimeout(r, 0));
     expect(app.tabManager.getAllTabs()).toHaveLength(1);
     expect(nativeConfirm).not.toHaveBeenCalled();
