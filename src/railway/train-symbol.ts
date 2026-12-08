@@ -53,6 +53,8 @@ const radioLevel = (level: string | undefined): boolean => ['2', '3'].includes((
 const inner = (el: Element): Element => (el.nodeName === 'mxCell' ? el : el.getElementsByTagName('mxCell')[0] ?? el);
 const geoOf = (el: Element): Element | null => Array.from(inner(el).children).find((c) => c.nodeName === 'mxGeometry') ?? null;
 const num = (el: Element | null, k: string): number => Number(el?.getAttribute(k)) || 0;
+/** Width (units) of the level text box left of the radio mark (the mark starts at 32.35 + 2.22). */
+const TEXT_LEFT_OF_RADIO = 33;
 const styleNames = (style: string): string[] => style.split(';').filter((p) => p && !p.includes('='));
 
 /** A style string with keys set (null: removed). */
@@ -140,6 +142,13 @@ export function trainSymbol(entry: LibrarySymbol | null, values: Record<string, 
     if (!(mx.getAttribute('style') ?? '').startsWith('text;')) continue;
     if (el === mx) mx.setAttribute('value', trainLevelText(level));
     else el.setAttribute('label', trainLevelText(level));
+    // the library centres the text over the whole pictogram, under the radio mark ("ETCS L2"
+    // half hidden): with the mark, centre it over the part left of the mark instead
+    const g = geoOf(el);
+    if (g && radioLevel(level)) {
+      g.setAttribute('x', '0');
+      g.setAttribute('width', String(TEXT_LEFT_OF_RADIO));
+    }
   }
   // the length bar: a car body (the pictogram's widest part) from the tail, under the rear car
   const abs = (el: Element): { x: number; y: number } => {
