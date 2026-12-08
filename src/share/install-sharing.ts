@@ -15,8 +15,7 @@ import type { PopupMenuItem } from './ui/remote-menu';
 import { renderXmlToPngBlob, renderXmlToSvgDocument } from '../ui/diagram-image-export';
 import { createStorageProviders } from './providers/registry';
 import { RemoteSession } from './remote-session';
-import { openShareDialog } from './share-dialog';
-import type { ShareDialogHandle } from './share-dialog';
+import { reportLoadFailure } from '../core/load-failure';
 import { buildShareMxfile } from './share-mxfile';
 import { installShareLinkHandler, openDiagramFile } from './share-open';
 import type { ShareOpenHost } from './share-open';
@@ -32,7 +31,8 @@ export interface SharingNotifier {
 
 export interface SharingHandle {
   remoteSession: RemoteSession;
-  openShareDialog(): ShareDialogHandle;
+  /** Opens the Share dialog (share-dialog.ts, a separate chunk loaded on first use). */
+  openShareDialog(): void;
   /** Resolves once a `#R` link in the start URL was handled (number of tabs opened). */
   sharedLinkHandled: Promise<number>;
   /** Number of open tabs with changes not saved to their remote provider. */
@@ -184,8 +184,10 @@ export function installSharing(tabManager: TabManager, notify: SharingNotifier):
     else void remoteSession.shareLink(providerId);
   };
 
-  const showShareDialog = (): ShareDialogHandle =>
-    openShareDialog({
+  // the dialog is a separate chunk (user-triggered UI is lazy), loaded on first use
+  const showShareDialog = (): void => {
+    void import('./share-dialog')
+      .then(({ openShareDialog }) => openShareDialog({
       getShareXml: shareXml,
       getTabCount: () => tabManager.getAllTabs().length,
       getFileBaseName: () => safeFileName(documentTitle()),
@@ -210,7 +212,11 @@ export function installSharing(tabManager: TabManager, notify: SharingNotifier):
         void remoteSession.openIncomingLinks();
       },
       notify,
-    });
+    }))
+      .catch((error: unknown) => {
+        if (reportLoadFailure('error', 'Share', 'share dialog could not be loaded', error)) notify.error('Could not open the Share dialog');
+      });
+  };
 
   document.getElementById('share-btn')?.addEventListener('click', () => {
     showShareDialog();

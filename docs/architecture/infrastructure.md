@@ -58,7 +58,7 @@ ERTMS library download in `drawio-shapes/ertms-library.ts`; features ask for the
 `ui/setup-graph.ts` `setupGraph(graph, 'editor' | 'view' | 'thumbnail')`: the ordered installer list (the order is the
 composition of the method wrappers; `src/__tests__/ui/setup-graph.test.ts` pins it), `teardownGraph` before
 `graph.destroy()`, `installGlobalGraphPatches()` once per page. Per-graph behaviour that must also hold for background
-tabs is an installer here (e.g. `layer-default-parent`, `popup-selection-off`, `auto-occupancy`), not a panel listener.
+tabs is an installer here (e.g. `layer-default-parent`, `popup-selection-off`, `auto-occupancy`, `auto-sections`), not a panel listener.
 
 ## The tab: document, session, controllers
 

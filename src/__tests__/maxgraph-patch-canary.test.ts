@@ -16,6 +16,7 @@ import {
   ConnectionHandler,
   ConnectorShape,
   ConstraintHandler,
+  EventObject,
   EdgeHandler,
   Graph,
   GraphDataModel,
@@ -162,5 +163,20 @@ describe('@maxgraph/core patch canary', () => {
 
   it("CellEditorHandler.getInitialValue escapes the label (the editor's innerHTML is not a sanitizer sink)", () => {
     expect(String(proto(CellEditorHandler).getInitialValue)).toContain('htmlEntities');
+  });
+
+  it('a listener added while an event fires is called in the same dispatch (railway/auto-sections-hook.ts runs its pass last)', () => {
+    const model = new GraphDataModel();
+    const calls: string[] = [];
+    const late = (): void => {
+      calls.push('late');
+      model.removeListener(late);
+    };
+    model.addListener('probe', () => {
+      calls.push('first');
+      if (!calls.includes('late')) model.addListener('probe', late);
+    });
+    model.fireEvent(new EventObject('probe'));
+    expect(calls).toEqual(['first', 'late']);
   });
 });

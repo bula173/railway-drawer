@@ -59,6 +59,34 @@
   `#00a8ff`, class `rd-track-snap-highlight`, graph div `data-rd-track-snap=<track id>`; `previewSnap`). Railway > Snap
   to Track, localStorage `rd.railway.snapToTrack` (default on). Installed on every tab graph (`installRailwayRoutes`
   sweeps on start/`tab-changed`). `SNAP_DISTANCE` 40 is only the "belongs to the track" distance (Railway Script sync).
+- **Track sections from detection points** (`track-sections.ts`, lazy; user-confirmed behaviour): a track with TC
+  joints (insulatedJoint) and/or axle counters is split into track sections at them. Boundaries: points whose centre is
+  within `ON_TRACK_DISTANCE` 12 of the track line (or naming the track via `rdTrackId`, within `SNAP_DISTANCE` 40), not
+  within `MIN_SECTION` 4 of a track end; points closer than 4 to each other are one boundary. n boundaries -> n + 1
+  sections covering the whole track (track end pieces too). Each section = an edge on the track's parent right above the
+  track (`SECTION_STYLE` = Railway Script's blue section line, label `%rdId%`), `trackId`, `sectionType` `tc` (all its
+  boundaries joints) / `axleCounter` (one is an axle counter), with a km scale `kmStart`/`kmEnd`, with a metre scale
+  (`length` or km) `length` [m]. Existing sections lying on the track (topology rule: ends + middle within 8) are reused:
+  greedy by overlap, each piece keeps the cell, ID and data of the section it overlaps most (a tie: the first piece / the
+  first section); an unchanged span (ends within 1) keeps its values (only an empty `trackId` / `sectionType` is filled);
+  a moved span gets the new geometry (a section drawn as a shape or with terminals is replaced by a section line with its
+  value); pieces without one get the next free `TS<n>`; left-over sections are deleted and their IDs leave every
+  detection point's `sections` (routes naming them: route checks, Update Route Paths). Each boundary point's `sections` =
+  its two sections first, then IDs of sections on other tracks it already listed. Tracks with `rdScript` (Railway Script)
+  are skipped: the script owns their sections. One model update.
+  - **Auto** (`auto-sections-hook.ts`, eager and small; setup-graph installer `auto-sections`, editor graphs): Railway >
+    Auto-split Tracks into Sections (`toggleAutoSections`, localStorage `rd.railway.autoSections`, default on). On the
+    model's BEFORE_UNDO, an edit that inserted / moved / deleted a joint or axle counter or changed its `rdTrackId`
+    (`classifySectionEdit`) gets the split of the tracks within 40 of the point's old and new centre appended to the SAME
+    edit (one Ctrl+Z). The pass is added as a one-shot listener while the event fires, so it runs last in that dispatch,
+    after snap to track (maxGraph's EventSource iterates its live listener array; canary test). RootChange (load, page
+    switch) and edits that insert a track section (template, paste of a layout) are left alone; undo / redo replay
+    without BEFORE_UNDO. Logic lazy (loaded at install while on); an edit before it loaded gets its own edit.
+  - **Command** `railwayRoute:splitSections`: Railway > Split Tracks into Sections, context menu "Split into Sections"
+    (shown for tracks, track sections, joints, axle counters): the selected tracks, else the tracks of the selected
+    joints / axle counters / sections, else every track with a detection point; toast with created / resized / removed
+    counts or "up to date" (and the skipped Railway Script tracks).
+  - Tests: `src/railway/__tests__/track-sections.test.ts`, `tests/e2e/track-sections.spec.ts`.
 - **km** (`km.ts`): linear from km start (first point of the centre line) to km end; Railway > Recalculate km sets `rdKm`
   of objects naming a track with km start/end (within 60, rounded to metres, one undo step). Railway > km Ruler (toolbar `#btn-km-ruler`)
   (localStorage `rd.railway.kmRuler`): ticks/labels (`12+345`) along the selected track(s) in an overlay; round step so
@@ -66,7 +94,7 @@
 - **Train run** (Railway > Train Run…, `railwayRoute:trainRun`, handled by `train-run/install-train-run.ts`): animated run
   over a route chain, see [train-run.md](train-run.md).
 - Wiring (`install-railway-routes.ts`, one call in `boot/features.ts`): menu items `data-action="railwayRoute:<cmd>"`
-  (tool, routeTable, conflictTable, conflictMatrix, ruleSettings, updateRoutes, recalcKm, toggleSnap, toggleRoutes, toggleKmRuler) -> the `railwayRoute:` command
+  (tool, routeTable, conflictTable, conflictMatrix, ruleSettings, updateRoutes, recalcKm, splitSections, toggleSnap, toggleRoutes, toggleKmRuler) -> the `railwayRoute:` command
   emits the bus event `railway-route-request` (also the toolbar route tool / km ruler buttons); `aria-checked` kept in sync.
 - Tests: `src/railway/__tests__/routes.test.ts` (topology incl. sections/vertex points, path search over points and
   signal directions, route tool, route object draw.io round trip + undo, conflicts/tables, route checks, snapping math +

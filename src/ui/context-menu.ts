@@ -553,6 +553,12 @@ export class ContextMenuController {
       const cells = this.selectedCells.length > 0 ? this.selectedCells : this.currentCell ? [this.currentCell] : [];
       etcsItem.style.display = type === 'cell' && cells.some((c) => ['baliseGroup', 'balise'].includes(getCellKind(c) ?? '')) ? '' : 'none';
     }
+    // Split into Sections only for tracks, their sections and detection points (railway/track-sections.ts)
+    const splitItem = this.contextMenu.querySelector<HTMLElement>('[data-action="railwayRoute:splitSections"]');
+    if (splitItem) {
+      const cells = this.selectedCells.length > 0 ? this.selectedCells : this.currentCell ? [this.currentCell] : [];
+      splitItem.style.display = type === 'cell' && cells.some((c) => ['track', 'trackSection', 'insulatedJoint', 'axleCounter'].includes(getCellKind(c) ?? '')) ? '' : 'none';
+    }
     updateDrawioMenuItems(this.contextMenu, this.graph, type === 'cell' ? this.currentCell : null);
     this.closeStateSubmenus();
     this.renderStateSection(type === 'cell' ? buildStateMenu(this.selectedCells) : []);

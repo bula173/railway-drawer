@@ -219,6 +219,8 @@
               <div class="menu-dropdown-item" data-action="railwayRoute:conflictMatrix" title="Routes × routes: S shared section, O overlap, P points, F flank, D opposing direction">Conflict Matrix…</div>
               <div class="menu-dropdown-item" data-action="railwayRoute:updateRoutes">Update Route Paths</div>
               <div class="menu-dropdown-item" data-action="railwayRoute:recalcKm">Recalculate km</div>
+              <div class="menu-dropdown-item" data-action="railwayRoute:splitSections" title="Track sections between the TC joints / axle counters of the selected tracks (nothing selected: every track with one); existing sections keep their ID and data (one undo step)">Split Tracks into Sections</div>
+              <div class="menu-dropdown-item" data-action="toggleAutoSections" role="menuitemcheckbox" aria-checked="true" title="Placing, moving or deleting a TC joint or an axle counter on a track splits the track into sections at them (one undo step with the edit)">Auto-split Tracks into Sections</div>
               <div class="menu-dropdown-item" data-action="railwayRoute:renumber" title="Number signals, points, sections, balise groups, axle counters, joints and routes along the line by a convention; references follow (one undo step)">Renumber Objects…</div>
               <div class="menu-dropdown-item" data-action="railwayRoute:trainRun" title="Animate a train over the selected route (or a chain of routes): sections occupied and released, timeline, scenario">Train Run…</div>
               <div class="menu-dropdown-item" data-action="railwayRoute:speedProfile" title="Static speed profile, gradients, markers and simplified ETCS braking curves of the selected route(s) or between two selected signals">Speed Profile…</div>
@@ -1020,6 +1022,7 @@
       <div class="context-menu-item" data-action="editStyle">Edit Style...</div>
       <div class="context-menu-item" data-action="editData">Edit Data...</div>
       <div class="context-menu-item" data-action="etcsData">ETCS Data...</div>
+      <div class="context-menu-item" data-action="railwayRoute:splitSections">Split into Sections</div>
       <div class="context-menu-item" data-action="addComment">Add Comment</div>
       <div class="context-menu-item" data-action="reviewStatus:dialog">Set Review Status…</div>
       <!-- Delete stays last (context-menu.ts moves it after the draw.io table/lane items) -->

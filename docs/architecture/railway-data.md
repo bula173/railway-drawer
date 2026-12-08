@@ -15,7 +15,7 @@
   "Railway engineering tools" below. Every kind has `id`
   (required, generated `S1`, `BG1`, ... from `idPrefix`, case-insensitive unique per kind).
 - **Pre-assigned kinds**: the ERTMS library entries store them (generated, see Templates); on insert also by title (`kindForLibraryTitle`: Signal Left/Right n -> signal with
-  direction reverse/nominal and n aspects, (Single) Balise Left/Right -> balise, TC -> insulatedJoint (the tile is the 10x12 joint marker; sections are lines on the track), Track ->
+  direction reverse/nominal and n aspects, (Single) Balise Left/Right -> balise, TC -> insulatedJoint (the tile is the 10x12 joint marker; sections are lines on the track, split automatically at the joints: [railway-tools.md](railway-tools.md) "Track sections from detection points"), Track ->
   track, Point Left/Right -> points (hand NOT from the title: from the leg geometry, `handOfLegCell` in
   `prepareRailwayInsert`; the user's "Point Left" leg falls to the right = right-hand, "Point Right" = left-hand;
   titles kept), Train/Train Connected -> train; MA/Distance/Line/Gradient/SSP: none)

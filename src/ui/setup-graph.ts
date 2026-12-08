@@ -83,6 +83,7 @@ import {
 import { installPanning } from './pan';
 import { installHoverArrowConnectionHooks } from './hover-arrows';
 import { installAutoOccupancy } from '../railway/auto-occupancy-hook';
+import { installAutoSections } from '../railway/auto-sections-hook';
 
 export type GraphProfile = 'editor' | 'view' | 'thumbnail';
 
@@ -221,6 +222,8 @@ export const GRAPH_INSTALLERS: readonly GraphInstaller[] = [
   // ---- railway
   // track sections under trains become occupied in the edit that moved the train (one undo step; logic lazy)
   { name: 'auto-occupancy', profiles: EDITOR, install: installAutoOccupancy },
+  // a track with TC joints / axle counters is split into track sections in the edit that placed them (logic lazy)
+  { name: 'auto-sections', profiles: EDITOR, install: installAutoSections },
 ];
 
 /** The installer names of a profile, in order (tests, diagnostics). */

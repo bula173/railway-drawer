@@ -41,6 +41,7 @@ export type RouteCommand =
   | 'speedProfile'
   | 'updateRoutes'
   | 'recalcKm'
+  | 'splitSections'
   | 'toggleSnap'
   | 'toggleRoutes'
   | 'toggleKmRuler';
@@ -248,6 +249,26 @@ export function installRailwayRoutes(tabManager: TabManager, notify: RailwayNoti
         const byCell = new Map(updates.map((u) => [u.cell, u.km]));
         setRailwayData(graph.getDataModel(), [...byCell.keys()], (cell) => ({ values: { km: byCell.get(cell) ?? '' } }));
         notify.success(`Recalculated km of ${updates.length} object${updates.length === 1 ? '' : 's'}`);
+        break;
+      }
+      case 'splitSections': {
+        if (!graph) break;
+        // Railway > Split Tracks into Sections (track-sections.ts, lazy): the selected tracks, the
+        // tracks of the selected detection points / sections, else every track with a joint / axle counter
+        const selection = graph.getSelectionCells();
+        const tracks = selection.filter((c) => getCellKind(c) === 'track');
+        const points = selection.filter((c) => ['insulatedJoint', 'axleCounter', 'trackSection'].includes(getCellKind(c) ?? ''));
+        import('./track-sections')
+          .then(({ splitTracksIntoSections, centersOf }) => {
+            const model = graph.getDataModel();
+            const r = tracks.length > 0 ? splitTracksIntoSections(model, { tracks }) : points.length > 0 ? splitTracksIntoSections(model, { near: centersOf(points) }) : splitTracksIntoSections(model);
+            const script = r.scriptTracks.length > 0 ? ` (Railway Script tracks ${r.scriptTracks.join(', ')} skipped: the script owns their sections)` : '';
+            if (r.tracks.length === 0) notify.success(`Track sections are up to date${script}`);
+            else notify.success(`Split ${r.tracks.join(', ')}: ${r.created.length} new, ${r.resized.length} resized, ${r.removed.length} removed section${r.removed.length === 1 ? '' : 's'}${script}`);
+          })
+          .catch((error: unknown) => {
+            if (reportLoadFailure('error', 'Railway', 'track sections could not be loaded', error)) notify.error('Could not split the tracks');
+          });
         break;
       }
       case 'toggleSnap':

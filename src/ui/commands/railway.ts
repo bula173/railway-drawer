@@ -12,6 +12,7 @@ import { STATE_SHORTCUTS, stateShortcutCommand } from '../../railway/state-short
 import { DRAWIO_MENU_PREFIX, executeDrawioMenuAction } from '../../drawio-shapes/behaviour/menu';
 import { isCanvasProblemsOn, toggleCanvasProblems } from '../../railway/live-problems';
 import { isAutoOccupancyOn, toggleAutoOccupancy } from '../../railway/auto-occupancy-hook';
+import { isAutoSectionsOn, toggleAutoSections } from '../../railway/auto-sections-hook';
 import type { ShortcutSpec } from '../shortcut-keys';
 import { isMod } from './keymap';
 import type { Command } from './types';
@@ -91,6 +92,8 @@ export const railwayCommands: readonly Command[] = [
     isChecked: () => isAutoOccupancyOn(),
     run: () => toggleAutoOccupancy(),
   },
+  // Railway > Auto-split Tracks into Sections (src/railway/auto-sections-hook.ts, persisted, default on)
+  { id: 'toggleAutoSections', label: 'Auto-split Tracks into Sections', isChecked: () => isAutoSectionsOn(), run: () => toggleAutoSections() },
   // ---- problems on the canvas (src/railway/live-problems.ts: badges from the live checks run)
   {
     id: 'toggleCanvasProblems',

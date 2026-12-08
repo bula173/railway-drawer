@@ -181,6 +181,12 @@
   (one undo); Data panel State select; route Set (sections/route green, W1 reverse, S1 proceed) / Railway > Object State >
   Occupy Route / Release (W1 back); State Legend; scenario "Show changes" lists `TC2: free → occupied` and `S2: aspect stop →
   proceed`; dark theme renders the state colours unchanged; Reset All States. Screenshots `test-results/object-states/`.
+- `tests/e2e/track-sections.spec.ts` (any port, real mouse; track T1 km 1-1.6 with TC joints J1 / J2 inserted in one
+  edit, no sections): Auto-split Tracks into Sections (default on) -> TS1-TS3 between the joints and the track ends, rendered,
+  joints' `sections` = their two sections; dragging J1 moves the boundary (IDs kept), ONE Ctrl+Z undoes the drag and the
+  split; Delete on J2 merges its sections (a tie keeps the first ID). Switched off (Railway menu checkbox, persisted) a drag
+  changes no section; the track's context menu "Split into Sections" brings them up to date (toast "Split T1 …"), Railway >
+  Split Tracks into Sections then reports "up to date". Screenshot `test-results/track-sections/split.png`.
 - `tests/e2e/train-run.spec.ts` (any port; layout TC1-TC4 200 m, S1-S3, R1/R2, train TR1 ETCS L2 72 km/h 100 m via
   `tab.document.load`): Railway > Train Run… (defaults from TR1, routes "R1, R2", 13 events), t = 0 reserved green /
   overlap / S1 proceed in the view graph, play at 10×: a MutationObserver log of `data-occupied` = '' → TC1 → TC1,TC2 →

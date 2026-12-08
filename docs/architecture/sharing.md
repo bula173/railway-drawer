@@ -1,7 +1,7 @@
 # Sharing
 
 - `install-sharing.ts` (called from `boot/features.ts`) wires everything: top-bar `#share-btn` and File > Share…
-  (`data-action="share"` -> `window` event `share-request`) open `share-dialog.ts`; File-menu items
+  (`data-action="share"` -> `window` event `share-request`) open `share-dialog.ts` (a separate chunk, `import()` on first use); File-menu items
   "Open from/Save to <provider>…" are generated into `#file-menu-remote-items` for available providers.
 - **Link with the diagram** (`share-link.ts`, `share-mxfile.ts`): all tabs (+ each tab's preserved pages) as one
   `<mxfile>` (`buildShareMxfile`, unique page ids) -> `#R` + base64url(deflateRaw(encodeURIComponent(xml)))
