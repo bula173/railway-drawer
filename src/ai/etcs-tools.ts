@@ -6,12 +6,13 @@
  *        refused while it has errors; one undo step) and recompute_balise_data (values from the
  *        drawing, mismatches with hand-set values; `apply` stores them, one undo step).
  */
-import type { EtcsGroupData, EtcsPacket } from '../railway/etcs/etcs-data';
+import type { EtcsBlock, EtcsGroupData, EtcsPacket } from '../railway/etcs/etcs-data';
 import { buildTelegrams, cloneEtcsData, withDefaults, emptyEtcsData, normalizeEtcsData, serializeEtcsData, setEtcsData, validateEtcsData } from '../railway/etcs/etcs-data';
 import type { EtcsEnv, GroupInfo } from '../railway/etcs/etcs-compute';
 import { etcsEnvFromModel } from '../railway/etcs/etcs-compute';
 import { recomputeGroup } from '../railway/etcs/etcs-recompute';
-import { getPacketDef } from '../railway/etcs/etcs-schema';
+import { getPacketDef, itemKey } from '../railway/etcs/etcs-schema';
+import type { PacketItem } from '../railway/etcs/etcs-schema';
 import { sortedGroups } from '../railway/etcs/etcs-export';
 import { fail, ok } from './tool-kit';
 import type { Executor } from './tool-kit';
@@ -56,6 +57,52 @@ export const getBaliseData: Executor = async (target, input) => {
   return ok(`${env.groups.length} balise group(s), ${env.groups.filter((g) => g.data).length} with ETCS data`, { groups });
 };
 
+/** Keys of the variables of a packet layout level (conditions included, iterations not). */
+function flatKeys(items: PacketItem[], out = new Set<string>()): Set<string> {
+  for (const it of items) {
+    if ('v' in it) out.add(itemKey(it));
+    else if ('if' in it) flatKeys(it.items, out);
+  }
+  return out;
+}
+
+/**
+ * Multi-iteration packets (41, 46, 79, 80 ...) carry the first iteration flat in vars and the
+ * further ones in the array (`profiles`, `levels`, ...). Every iteration written in the array (none
+ * flat) is accepted too: the first entry moves into vars (an explicit N_ITER is lowered by one).
+ * Returns a note when it moved one.
+ */
+export function flattenFirstIteration(packet: EtcsPacket): string | null {
+  const def = getPacketDef(packet.nid);
+  if (!def) return null;
+  for (const it of def.items) {
+    if (!('iter' in it)) continue;
+    const entries = packet.vars[it.iter];
+    if (!Array.isArray(entries) || entries.length === 0) continue;
+    const own = [...flatKeys(it.items)];
+    const top = flatKeys(def.items);
+    if (!own.every((k) => top.has(k)) || own.some((k) => packet.vars[k] !== undefined)) continue;
+    const [first, ...rest] = entries;
+    const vars: EtcsBlock = { ...packet.vars, ...first, [it.iter]: rest };
+    for (const counter of [`${it.iter}_N_ITER`, 'N_ITER']) {
+      const n = Number(vars[counter]);
+      if (vars[counter] !== undefined && n === entries.length) vars[counter] = rest.length;
+    }
+    packet.vars = vars;
+    return `packet ${packet.nid}: the first of ${entries.length} ${it.iter} moved into vars (the first iteration is flat, further ones in ${it.iter})`;
+  }
+  return null;
+}
+
+/** The shape of a multi-iteration packet, for error messages. */
+function iterationHint(nid: number): string | null {
+  const def = getPacketDef(nid);
+  const it = def?.items.find((x): x is Extract<PacketItem, { iter: string }> => 'iter' in x);
+  if (!def || !it) return null;
+  const keys = [...flatKeys(it.items)].join(', ');
+  return `packet ${nid}: the first iteration is flat in vars (${keys}), further ones in vars.${it.iter} = [{${keys}}, ...]`;
+}
+
 export const setBalisePackets: Executor = async (target, input) => {
   const model = target.graph.getDataModel();
   const env = etcsEnvFromModel(model);
@@ -63,6 +110,7 @@ export const setBalisePackets: Executor = async (target, input) => {
   const mode = input.mode === 'append' ? 'append' : 'replace';
   const base = mode === 'append' && g.data ? cloneEtcsData(g.data) : g.data ? { ...cloneEtcsData(g.data), packets: [] as EtcsPacket[] } : emptyEtcsData();
   const incoming = normalizeEtcsData({ header: input.header ?? {}, packets: input.packets ?? [], balises: input.baliseHeaders });
+  const notes = incoming.data.packets.map(flattenFirstIteration).filter((n): n is string => n !== null);
   const data: EtcsGroupData = {
     ...base,
     header: { ...base.header, ...(input.header ? incoming.data.header : {}) },
@@ -70,11 +118,14 @@ export const setBalisePackets: Executor = async (target, input) => {
     ...(input.baliseHeaders ? { balises: incoming.data.balises } : {}),
   };
   const errors = [...incoming.problems, ...validateEtcsData(data, g.ctx)].filter((p) => p.severity === 'error');
-  if (errors.length > 0) fail(`ETCS data of ${g.o.id} not stored, ${errors.length} error(s): ${errors.slice(0, 8).map((p) => p.message).join('; ')}`);
+  if (errors.length > 0) {
+    const hints = [...new Set(incoming.data.packets.map((p) => p.nid))].map(iterationHint).filter((h): h is string => h !== null);
+    fail(`ETCS data of ${g.o.id} not stored, ${errors.length} error(s): ${errors.slice(0, 8).map((p) => p.message).join('; ')}${hints.length > 0 ? `. Shape: ${hints.join('; ')}` : ''}`);
+  }
   const before = g.data ? serializeEtcsData(g.data) : '';
   if (serializeEtcsData(data) !== before) setEtcsData(model, [g.o.cell], data);
   const warnings = validateEtcsData(data, g.ctx).filter((p) => p.severity === 'warning');
-  return ok(`Stored ${data.packets.length} packet(s) on ${g.o.id}`, { group: g.o.id, packets: data.packets.map((p) => p.nid), telegramBits: buildTelegrams(data, g.ctx).map((t) => t.bits), warnings: warnings.map((w) => w.message) });
+  return ok(`Stored ${data.packets.length} packet(s) on ${g.o.id}`, { group: g.o.id, packets: data.packets.map((p) => p.nid), telegramBits: buildTelegrams(data, g.ctx).map((t) => t.bits), warnings: warnings.map((w) => w.message), ...(notes.length > 0 ? { notes } : {}) });
 };
 
 /** Variables recompute_balise_data computes per packet (left empty in created packets). */

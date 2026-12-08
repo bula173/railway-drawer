@@ -210,8 +210,9 @@ export function overlapMetres(model: GraphDataModel, input: unknown): number {
 }
 
 /** Round km tick step for a span (at most about 8 ticks). */
-export function kmTickStep(spanKm: number): number {
-  for (const step of [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10]) if (Math.abs(spanKm) / step <= 8) return step;
+export function kmTickStep(spanKm: number, widthPx = Infinity, labelPx = 54): number {
+  // at most 8 ticks, and never closer than a tick label is wide (a short MA on a narrow chart)
+  for (const step of [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10]) if (Math.abs(spanKm) / step <= 8 && (Math.abs(spanKm) / step) * labelPx <= widthPx) return step;
   return 20;
 }
 
@@ -359,6 +360,9 @@ export const showEtcsState: Executor = async (target, input) => {
   const profileLengthM = profileIn && typeof profileIn.lengthM === 'number' ? profileIn.lengthM : ((rvGroup ? packetValue([rvGroup], 138, 'L_REVERSEAREA') : null) ?? 300);
   const national = input.nationalValues && typeof input.nationalValues === 'object' ? (input.nationalValues as Record<string, unknown>) : {};
   const profileCap = profileIn ? (typeof profileIn.speedKmh === 'number' ? profileIn.speedKmh : modeCeiling(allGroups, pmode, national)) : null;
+  // the reversing area is information until RV is selected: V_REVERSE / D_REVERSE supervise RV only
+  const profileInfoOnly = pmode === 'RV' && mode !== 'RV';
+  const profileLimit = profileInfoOnly ? null : profileCap;
   // the train's own mode (SR / SH / RV / OS / LS) limits the whole chart
   const ownCap = mode ? modeCeiling(allGroups, mode, national) : null;
 
@@ -393,9 +397,9 @@ export const showEtcsState: Executor = async (target, input) => {
       // the MRSP under the mode ceilings: the train's own mode everywhere, a mode profile over its length
       let ssp = built.profile.ssp;
       if (ownCap !== null) ssp = capSteps(ssp, -1e9, 1e9, ownCap);
-      if (profileCap !== null && profileStartKm !== null) {
+      if (profileLimit !== null && profileStartKm !== null) {
         const a = (profileStartKm - entryKm!) * dir * 1000;
-        ssp = capSteps(ssp, a, a + profileLengthM, profileCap);
+        ssp = capSteps(ssp, a, a + profileLengthM, profileLimit);
       }
       const analysis = analyseSpeedProfile({ ...built.profile, ssp, svlM: built.profile.eoaM + overlapM }, params);
       const p = analysis.profile;
@@ -423,10 +427,10 @@ export const showEtcsState: Executor = async (target, input) => {
     const at = samples.filter((q) => q.s <= frontM + 1e-6).pop() ?? samples[0];
     permitted = at ? at.v.permitted! : ma.analysis.braking.keyPoints.lineSpeedKmh;
   }
-  for (const cap of [ownCap, inProfile ? profileCap : null]) if (cap !== null) permitted = permitted === null ? cap : Math.min(permitted, cap);
+  for (const cap of [ownCap, inProfile ? profileLimit : null]) if (cap !== null) permitted = permitted === null ? cap : Math.min(permitted, cap);
   if (typeof input.permittedKmh === 'number') permitted = input.permittedKmh;
   const overspeed = typeof input.speedKmh === 'number' && permitted !== null && input.speedKmh > permitted + 0.5;
-  if (overspeed) warnings.push(`overspeed: V ${Math.round(input.speedKmh as number)} km/h is above the permitted ${Math.round(permitted!)} km/h at the front${ownCap !== null || inProfile ? ` (${inProfile ? `${pmode} profile` : mode} ceiling)` : ''}: lower speedKmh, or show the intervention (SBI / EBI)`);
+  if (overspeed) warnings.push(`overspeed: V ${Math.round(input.speedKmh as number)} km/h is above the permitted ${Math.round(permitted!)} km/h at the front${ownCap !== null || (inProfile && profileLimit !== null) ? ` (${inProfile && profileLimit !== null ? `${pmode} profile` : mode} ceiling)` : ''}: lower speedKmh, or show the intervention (SBI / EBI)`);
 
   // ---- borders and the visible km range
   const borders = bordersOnTrack(objects, track!.id);
@@ -519,7 +523,8 @@ export const showEtcsState: Executor = async (target, input) => {
     const eoaX = xAt(ma.eoaKm);
     const svlX = xAt(ma.svlKm);
     line([{ x: frontX, y: rows.ma }, { x: eoaX, y: rows.ma }], `endArrow=block;endFill=1;endSize=5;html=1;strokeColor=${C.ma};strokeWidth=2;`);
-    const maText = `MA → EoA ${ma.eoaId} ${formatChainage(ma.eoaKm)}`;
+    // the arrow in the text points the way the MA does (decreasing x: ←)
+    const maText = eoaX < frontX ? `EoA ${ma.eoaId} ${formatChainage(ma.eoaKm)} ← MA` : `MA → EoA ${ma.eoaId} ${formatChainage(ma.eoaKm)}`;
     // the text never goes beyond the SvL: inside the arrow when it fits, else ending at the SvL
     // (travel to the right) / starting at it (travel to the left), at worst over the train
     const maTextW = maText.length * 5.5 + 8;
@@ -565,7 +570,11 @@ export const showEtcsState: Executor = async (target, input) => {
     const ox = xAt(okm);
     line([{ x: ox, y: rows.position - 7 }, { x: ox, y: rows.position + 7 }], 'endArrow=none;html=1;strokeColor=#78909c;strokeWidth=2;');
     const omode = typeof raw.mode === 'string' ? raw.mode : '';
-    const olabel = `${other.id}${omode ? ` ${omode}` : ''}${typeof raw.label === 'string' && raw.label ? ` – ${raw.label}` : ''}`;
+    // the id once: a label that starts with it ("TR2 stands in TS2") does not repeat it
+    const given = typeof raw.label === 'string' ? raw.label.trim() : '';
+    const idRe = new RegExp(`^${other.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b[\\s:–-]*`, 'i');
+    const rest = given.replace(idRe, '');
+    const olabel = `${other.id}${omode ? ` ${omode}` : ''}${rest ? ` – ${rest}` : ''}`;
     text(olabel, ox + 4, rows.position + 4, Math.min(200, olabel.length * 4.6 + 6), 'left', '#546e7a');
     othersShown.push(olabel);
   }
@@ -584,10 +593,10 @@ export const showEtcsState: Executor = async (target, input) => {
     const maxRevM = pmode === 'RV' ? (typeof profileIn.maxDistanceM === 'number' ? profileIn.maxDistanceM : (rvGroup ? packetValue([rvGroup], 139, 'D_REVERSE') : null)) : null;
     const label =
       pmode === 'RV'
-        ? `RV area (P138) ${Math.round(lengthM)} m${profileCap !== null ? `, V_REVERSE ${Math.round(profileCap)} km/h` : ''}${maxRevM !== null ? `, D_REVERSE ${Math.round(maxRevM)} m` : ''}`
+        ? `RV area (P138) ${Math.round(lengthM)} m${profileCap !== null ? `, V_REVERSE ${Math.round(profileCap)} km/h` : ''}${maxRevM !== null ? `, D_REVERSE ${Math.round(maxRevM)} m` : ''}${profileInfoOnly ? ' (in RV)' : ''}`
         : `${pmode} profile (P80) ${Math.round(lengthM)} m${profileCap !== null ? `, ${Math.round(profileCap)} km/h` : ''}`;
     text(label, Math.min(xs, xe), rows.profile + 3, Math.min(230, label.length * 4.4 + 8), 'left', color);
-    if (maxRevM !== null && maxRevM > 0) {
+    if (maxRevM !== null && maxRevM > 0 && !profileInfoOnly) {
       const xr = xAt(frontKm! - (dir * maxRevM) / 1000);
       line([{ x: frontX, y: rows.profile + 1 }, { x: xr, y: rows.profile + 1 }], `endArrow=block;endFill=0;endSize=4;html=1;strokeColor=${color};strokeWidth=1;dashed=1;dashPattern=4 2;`);
     }
@@ -602,6 +611,7 @@ export const showEtcsState: Executor = async (target, input) => {
       startKm: Math.round(startKm * 1e4) / 1e4,
       endKm: Math.round(endKm * 1e4) / 1e4,
       ...(profileCap !== null ? { ceilingKmh: Math.round(profileCap) } : {}),
+      ...(profileInfoOnly ? { informationOnly: `ceiling and D_REVERSE apply in RV only (mode ${mode || 'not given'})` } : {}),
       ...(ackM > 0 ? { ackFromKm: Math.round((startKm - (dir * ackM) / 1000) * 1e4) / 1e4 } : {}),
       ...(maxRevM !== null ? { maxReverseM: Math.round(maxRevM), reverseLimitKm: Math.round((frontKm! - (dir * maxRevM) / 1000) * 1e4) / 1e4 } : {}),
     };
@@ -715,14 +725,20 @@ export const showEtcsState: Executor = async (target, input) => {
       if (thin.length >= 2) line(thin, `endArrow=none;html=1;rounded=0;strokeColor=${color};strokeWidth=${id === 'mrsp' ? 1 : 1.5};${dashed ? 'dashed=1;' : ''}`);
       return thin.length;
     };
-    const drawn = { mrsp: curve('mrsp', '#757575'), permitted: curve('permitted', '#2e7d32'), sbi: curve('sbi', '#f9a825', true), ebi: curve('ebi', '#ef6c00'), ebd: curve('ebd', '#d50000', true) };
-    text('— permitted  - - SBI  — EBI  - - EBD  — MRSP', narrow ? x0 : x1 - 230, top - 14, 230, narrow ? 'left' : 'right');
+    // LS: no target information on the DMI; the chart shows the MRSP under the LS ceiling only
+    const limited = mode === 'LS';
+    const drawn = limited
+      ? { mrsp: curve('mrsp', '#757575'), permitted: 0, sbi: 0, ebi: 0, ebd: 0 }
+      : { mrsp: curve('mrsp', '#757575'), permitted: curve('permitted', '#2e7d32'), sbi: curve('sbi', '#f9a825', true), ebi: curve('ebi', '#ef6c00'), ebd: curve('ebd', '#d50000', true) };
+    if (limited && ownCap !== null) line([{ x: x0, y: ym(ownCap) }, { x: x1, y: ym(ownCap) }], `endArrow=none;html=1;strokeColor=${PROFILE_COLORS.LS};strokeWidth=1.5;dashed=1;dashPattern=6 3;`);
+    const legend = limited ? `— MRSP  - - LS ceiling${ownCap !== null ? ` ${Math.round(ownCap)} km/h` : ''} (no target info)` : '— permitted  - - SBI  — EBI  - - EBD  — MRSP';
+    text(legend, narrow ? x0 : x1 - 230, top - 14, 230, narrow ? 'left' : 'right');
     // the current speed at the front (on the chart's edge when the front is still before the MA start)
     if (typeof input.speedKmh === 'number') vertex('', Math.max(x0, Math.min(x1, frontX)) - 3, ym(input.speedKmh) - 3, 6, 6, `ellipse;html=1;fillColor=${C.confidence};strokeColor=${C.confidence};`);
     // x axis: km of the line under the chart (round steps)
     const kmA = ma.entryKm;
     const kmB = ma.entryKm + (dir * p.svlM) / 1000;
-    const step = kmTickStep(kmB - kmA);
+    const step = kmTickStep(kmB - kmA, x1 - x0);
     const ticks: number[] = [];
     for (let i = Math.ceil((Math.min(kmA, kmB) - 1e-9) / step); i * step <= Math.max(kmA, kmB) + 1e-9; i++) ticks.push(Math.round(i * step * 1e4) / 1e4);
     for (const km of ticks) {
@@ -731,7 +747,7 @@ export const showEtcsState: Executor = async (target, input) => {
       text(formatChainage(km), x - 24, top + h + 4, 48, 'center');
     }
     text('km', x1 + 4, top + h - 6, 20, 'left');
-    chart = { curves: drawn, vmaxKmh: Math.round(vmax / 1.15), kmTicks: ticks, svlM: Math.round(p.svlM) };
+    chart = { curves: drawn, vmaxKmh: Math.round(vmax / 1.15), kmTicks: ticks, svlM: Math.round(p.svlM), ...(limited ? { lsCeilingKmh: ownCap !== null ? Math.round(ownCap) : null, targetCurves: 'not shown in LS' } : {}) };
   }
 
   // texts that collide move to free rows (staggered); when that takes them up into the layout, the

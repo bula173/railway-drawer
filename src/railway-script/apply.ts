@@ -21,6 +21,7 @@ import { applyObjectStates, cellSchemeId } from '../railway/state-apply';
 import type { StateItem } from '../railway/state-apply';
 import { ASPECT_ATTR, BASE_STYLE_ATTR, DIMENSION_ATTR, STATE_ATTR, effectiveValue, schemeDimensions } from '../railway/states';
 import { SCRIPT_ATTR, SCRIPT_SHAPE_ATTR } from './build';
+import { HIDDEN_LABEL_ATTR } from '../railway/train-follow';
 import { EXTRA_ATTRS, matchKey } from './language';
 
 export interface ApplyCounts {
@@ -35,6 +36,7 @@ const OWNED_ATTRS: ReadonlySet<string> = new Set([
   ...ALL_DATA_ATTRS,
   SCRIPT_ATTR,
   SCRIPT_SHAPE_ATTR,
+  HIDDEN_LABEL_ATTR,
   ...Object.values(EXTRA_ATTRS).flatMap((m) => Object.values(m ?? {})),
 ]);
 
@@ -130,7 +132,13 @@ function syncTrainParts(model: GraphDataModel, current: Cell, desired: Cell): bo
   return changed;
 }
 
-const sameTrainLabel = (a: string, b: string | null): boolean => b !== null && /[◀▶]/.test(b) && a.replace(/[◀▶\s]/g, '') === b.replace(/[◀▶\s]/g, '');
+/** The generated label of a train (arrow label, or hidden in a consist), as its id core ("TR1+TR2 ▶" -> "TR1"); null: the user's own. */
+function generatedTrainLabel(el: Element): string | null {
+  const label = el.getAttribute('label');
+  if (label === null) return null;
+  const text = label === '' ? el.getAttribute(HIDDEN_LABEL_ATTR) ?? '' : label;
+  return /[◀▶]/.test(text) ? text.replace(/[◀▶\s]/g, '').split('+')[0] : null;
+}
 
 /** The desired value merged with the user's own attributes (and the current label) of `current`. */
 function mergedValue(current: unknown, desired: Element): Element | null {
@@ -138,7 +146,7 @@ function mergedValue(current: unknown, desired: Element): Element | null {
   if (isElementValue(current)) {
     for (const attr of Array.from(current.attributes)) {
       // a train's generated direction arrow ("TR1 ▶" / "◀ TR1") follows the script's direction
-      if (attr.name === 'label' && /[◀▶]/.test(attr.value) && sameTrainLabel(attr.value, next.getAttribute('label'))) continue;
+      if (attr.name === 'label' && generatedTrainLabel(current) !== null && generatedTrainLabel(current) === generatedTrainLabel(next)) continue;
       if (attr.name === 'label' || attr.name === 'placeholders' || !OWNED_ATTRS.has(attr.name)) next.setAttribute(attr.name, attr.value);
     }
     for (const name of ['label', 'placeholders']) if (!current.hasAttribute(name)) next.removeAttribute(name);

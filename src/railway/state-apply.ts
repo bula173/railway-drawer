@@ -13,7 +13,7 @@
  */
 import type { Cell, Graph } from '@maxgraph/core';
 import { applyStyleToCells, effectiveColor, resolvedStyle } from '../services/style-edit';
-import { splitRefList } from './catalogue';
+import { parseNumber, splitRefList } from './catalogue';
 import type { KindId } from './catalogue';
 import { absoluteBounds, projectOnPolyline, trackPolyline } from './geometry';
 import type { Pt } from './geometry';
@@ -347,7 +347,7 @@ export interface RouteStateResult {
   missing: string[];
   /** Cells whose value or style changed. */
   changed: Cell[];
-  /** Set: sections a train occupies, left occupied (occupancy wins over the reservation). */
+  /** Set / release: sections a train occupies, left occupied (occupancy wins over the reservation / release). */
   keptOccupied?: string[];
 }
 
@@ -375,8 +375,9 @@ export function runRouteCommand(graph: Graph, route: Cell, command: RouteCommand
       return;
     }
     for (const cell of cells) {
-      // a section a train stands in stays occupied when a route is set over it
-      if (command === 'set' && cell !== route && readAttr(cell, DIMENSION_ATTR.state).trim() === 'occupied' && change.state) {
+      // a section a train stands in stays occupied when a route is set over it, or released
+      const occupied = cell !== route && !!change.state && readAttr(cell, DIMENSION_ATTR.state).trim() === 'occupied';
+      if (occupied && (command === 'set' || (command === 'release' && underTrains().has(cell)))) {
         if (!kept.includes(id.trim())) kept.push(id.trim());
         continue;
       }
@@ -384,6 +385,8 @@ export function runRouteCommand(graph: Graph, route: Cell, command: RouteCommand
     }
   };
   const kept: string[] = [];
+  let under: Set<Cell> | null = null;
+  const underTrains = (): Set<Cell> => (under ??= sectionsUnderStandingTrains(graph));
   const sections = splitRefList(readAttr(route, 'rdSections'));
   const overlap = splitRefList(readAttr(route, 'rdOverlap')).filter((id) => !sections.some((s) => s.toUpperCase() === id.toUpperCase()));
   const points = parsePointsList(readAttr(route, 'rdPoints')).entries;
@@ -449,6 +452,35 @@ export function sectionsUnderTrain(graph: Graph, train: Cell): Cell[] {
     });
   const sections = near('trackSection');
   return sections.length > 0 ? sections : near('track');
+}
+
+/**
+ * The track sections trains stand on: by km (front rdKm, rdLength or 200 m, rdDirection, rdTrackId)
+ * against the sections' km range on the same track (a train without a km is not counted).
+ */
+export function sectionsUnderStandingTrains(graph: Graph): Set<Cell> {
+  const cells = allCells(graph.getDataModel());
+  const sections = cells.filter((c) => getCellKind(c) === 'trackSection');
+  const out = new Set<Cell>();
+  const num = (c: Cell, attr: string): number | null => parseNumber(readAttr(c, attr), 'km');
+  for (const t of cells) {
+    if (getCellKind(t) !== 'train') continue;
+    const front = num(t, 'rdKm');
+    const track = readAttr(t, 'rdTrackId').trim().toUpperCase();
+    if (front === null || !track) continue;
+    const lengthM = parseNumber(readAttr(t, 'rdLength'), 'number');
+    const len = (lengthM !== null && lengthM > 0 ? lengthM : 200) / 1000;
+    const rear = front - (readAttr(t, 'rdDirection') === 'reverse' ? -1 : 1) * len;
+    const lo = Math.min(front, rear);
+    const hi = Math.max(front, rear);
+    for (const s of sections) {
+      const a = num(s, 'rdKmStart');
+      const b = num(s, 'rdKmEnd');
+      if (a === null || b === null || readAttr(s, 'rdTrackId').trim().toUpperCase() !== track) continue;
+      if (Math.min(hi, Math.max(a, b)) - Math.max(lo, Math.min(a, b)) > 0.001) out.add(s);
+    }
+  }
+  return out;
 }
 
 /** Occupies (or frees) the sections under the given trains. */

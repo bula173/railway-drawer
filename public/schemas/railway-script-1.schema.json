@@ -1606,6 +1606,10 @@
           ],
           "description": "Direction of travel"
         },
+        "coupledTo": {
+          "$ref": "#/definitions/id",
+          "description": "ID of the train this one is coupled to (one consist: joining, multiple traction; moves with it)"
+        },
         "x": {
           "type": "number",
           "description": "Layout override: x of the centre (a track: of its first point), drawing units"

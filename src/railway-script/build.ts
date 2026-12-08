@@ -21,7 +21,7 @@ import type { LibraryEntry } from '../drawio-shapes/engine';
 import { BALISE_GROUP_STYLE, ModelBuilder, SECTION_LINE_STYLE, Symbols, borderTransitionText, defaultSize, fallbackStyle } from '../railway/schematic';
 import { importDrawioXmlIntoModel, registerDrawioCodecs } from '../services/drawio-xml';
 import { placeLabels } from '../railway/label-placement';
-import { orientTrain } from '../railway/train-follow';
+import { orientTrain, refreshConsistLabels } from '../railway/train-follow';
 import type { Layout, LayoutIssue } from './layout';
 import { RBC_BAND, centreOnTrack, layoutScript } from './layout';
 import type { BaliseGroupObject, ScriptModel, ScriptObject } from './model';
@@ -48,6 +48,9 @@ export const TRAIN_MAX_W = 240;
  * TRAIN_MAX_W), its front kept at its km: a 30 m loco is shorter than a 200 m train.
  */
 function scaleTrains(model: ScriptModel, scratch: GraphDataModel): void {
+  // one label per consist (coupledTo): "TR1+TR2 ▶" on the vehicle the others are coupled to
+  const trainCells = model.objects.filter((o) => o.kind === 'train').map((o) => scratch.getCell(scriptCellId(o.key))).filter((c): c is NonNullable<typeof c> => !!c);
+  if (model.objects.some((o) => o.kind === 'train' && o.attrs.rdCoupledTo)) refreshConsistLabels(scratch, trainCells);
   for (const o of model.objects) {
     if (o.kind !== 'train') continue;
     const cell = scratch.getCell(scriptCellId(o.key));

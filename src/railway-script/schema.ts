@@ -213,6 +213,7 @@ export function buildRailwayScriptSchema(): JsonSchema {
         track: { ...ref('id'), description: 'Track ID (implied inside a track item)' },
         at: { ...ref('km'), description: 'km of the train front' },
         direction: { enum: ['nominal', 'reverse'], description: 'Direction of travel' },
+        coupledTo: { ...ref('id'), description: 'ID of the train this one is coupled to (one consist: joining, multiple traction; moves with it)' },
       },
       ['id', 'at']
     ),

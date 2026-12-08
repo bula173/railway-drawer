@@ -13,10 +13,11 @@ import type { StateItem } from '../railway/state-apply';
 import { schemeDimensions, stateOption } from '../railway/states';
 import type { StateDimension } from '../railway/states';
 import type { RailObject } from '../railway/validation';
-import { parseNumber } from '../railway/catalogue';
+import { parseNumber, splitRefList } from '../railway/catalogue';
 import { kmScaleOf } from '../railway/km';
 import { readAttr } from '../railway/object-data';
-import { describeFollow, orientTrain, planTrainFollow, trackIdOf, trainLabelFor } from '../railway/train-follow';
+import { describeFollow, findJunction, orientTrain, planTrainFollow, refreshConsistLabels, trackIdOf, trainLabelFor } from '../railway/train-follow';
+import type { FollowPlan } from '../railway/train-follow';
 import { placeLabels } from '../railway/label-placement';
 import { findObject, validIdsText } from './tool-kit';
 import type { Input } from './tool-kit';
@@ -40,6 +41,8 @@ export interface TrainMove {
   fromKm: number | null;
   /** Drive the infrastructure (sections, signals, routes, points) along the way. */
   follow: boolean;
+  /** Moved along with this coupled train (one consist): its id. */
+  withConsist?: string;
 }
 
 /** What a following move did (set_states / step result). */
@@ -70,13 +73,15 @@ export interface ResolvedStates {
   couplings: TrainCoupling[];
   resetCells: Cell[];
   problems: string[];
+  /** Coupled vehicles moved along with a listed train (one consist). */
+  consistMoves: Array<{ train: string; with: string; at: number; track: string }>;
   /** Ids that match no object. */
   unknown: string[];
 }
 
 /** Resolves `[{id, kind?, state?, aspect?, position?, reset?}]` against the drawing's objects. */
 export function resolveStateItems(objects: RailObject[], items: Input[]): ResolvedStates {
-  const out: ResolvedStates = { stateItems: [], moves: [], turns: [], couplings: [], resetCells: [], problems: [], unknown: [] };
+  const out: ResolvedStates = { stateItems: [], moves: [], turns: [], couplings: [], resetCells: [], problems: [], consistMoves: [], unknown: [] };
   for (const item of items) {
     const found = findObject(objects, String(item.id), item.kind as string | undefined);
     if (found.length === 0) {
@@ -138,7 +143,86 @@ export function resolveStateItems(objects: RailObject[], items: Input[]): Resolv
       if (Object.keys(change).length > 0) out.stateItems.push({ cell: o.cell, change });
     }
   }
+  addConsistMoves(objects, out);
   return out;
+}
+
+/**
+ * The trains coupled with `train` (one consist, transitively over rdCoupledTo in either direction),
+ * with the couplings of the same call applied first. Without `train` itself.
+ */
+export function consistOf(objects: readonly RailObject[], train: RailObject, pending: readonly TrainCoupling[] = []): RailObject[] {
+  const trains = objects.filter((o) => o.kind.id === 'train');
+  const partnerOf = new Map<RailObject, string>();
+  for (const o of trains) {
+    const p = pending.find((c) => c.cell === o.cell);
+    const to = (p ? p.coupledTo : readAttr(o.cell, 'rdCoupledTo')).trim().toUpperCase();
+    if (to) partnerOf.set(o, to);
+  }
+  const seen = new Set<RailObject>([train]);
+  const queue = [train];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const o of trains) {
+      if (seen.has(o)) continue;
+      if (partnerOf.get(o) === cur.id.toUpperCase() || partnerOf.get(cur) === o.id.toUpperCase()) {
+        seen.add(o);
+        queue.push(o);
+      }
+    }
+  }
+  seen.delete(train);
+  return [...seen];
+}
+
+/**
+ * A move of one vehicle of a consist moves the others too (same distance along the path, gaps
+ * kept, the same follow), unless they have their own `at` in the call.
+ */
+function addConsistMoves(objects: RailObject[], out: ResolvedStates): void {
+  const movedCells = new Set(out.moves.map((m) => m.cell));
+  for (const m of [...out.moves]) {
+    if (m.fromKm === null) continue;
+    for (const p of consistOf(objects, m.train, out.couplings)) {
+      if (movedCells.has(p.cell)) continue;
+      const pKm = parseNumber(p.values.km || readAttr(p.cell, 'rdKm'), 'km');
+      const pTrack = findObject(objects, trackIdOf(p), 'track')[0];
+      if (pKm === null || !pTrack) continue;
+      if (pTrack !== m.fromTrack) {
+        out.problems.push(`${p.id}: coupled to ${m.train.id} but on another track (${pTrack.id}): give it its own {id, at, track} in the same call`);
+        continue;
+      }
+      const target = consistTarget(objects, m, pKm);
+      if (typeof target === 'string') {
+        out.problems.push(`${p.id} (coupled to ${m.train.id}): ${target}`);
+        continue;
+      }
+      const move = resolveMove(objects, p, target.km, target.track.id, m.follow);
+      if (typeof move === 'string') {
+        out.problems.push(`${move} (moved with the coupled ${m.train.id})`);
+        continue;
+      }
+      move.withConsist = m.train.id;
+      out.moves.push(move);
+      movedCells.add(p.cell);
+      out.consistMoves.push({ train: p.id, with: m.train.id, at: move.km, track: target.track.id });
+    }
+  }
+}
+
+/** Where a coupled vehicle (front at `pKm` on the mover's old track) goes when `m` moves. */
+function consistTarget(objects: RailObject[], m: TrainMove, pKm: number): { km: number; track: RailObject } | string {
+  const r5 = (x: number): number => Math.round(x * 1e5) / 1e5;
+  if (m.toTrack === m.fromTrack) return { km: r5(pKm + (m.km - m.fromKm!)), track: m.toTrack };
+  // onto another track over the points: keep the gap along the path through the junction
+  const j = findJunction(objects, m.fromTrack, m.toTrack);
+  if (!j) return `no points join ${m.fromTrack.id} and ${m.toTrack.id}`;
+  const dirB = j.kmA === m.fromKm ? 1 : Math.sign(j.kmA - m.fromKm!);
+  const gap = (m.fromKm! - pKm) * dirB; // > 0: the vehicle is behind the mover
+  const dirA = m.km === j.kmB ? 1 : Math.sign(m.km - j.kmB);
+  const onTo = Math.abs(m.km - j.kmB);
+  if (gap <= onTo) return { km: r5(m.km - gap * dirA), track: m.toTrack };
+  return { km: r5(j.kmA - (gap - onTo) * dirB), track: m.fromTrack };
 }
 
 /** Width of a drawn train in km of its track (the km scale of the track line). */
@@ -220,10 +304,12 @@ export function applyMoves(graph: Graph, moves: TrainMove[], objects: RailObject
   const model = graph.getDataModel();
   let n = 0;
   const movedCells: Cell[] = [];
-  for (const m of moves) {
+  const plans = moves.map((m) => (m.follow && m.fromKm !== null ? planTrainFollow(objects, { train: m.train, fromKm: m.fromKm, toKm: m.km, fromTrack: m.fromTrack, toTrack: m.toTrack, explicit }) : null));
+  keepOccupiedUnderTrains(plans, objects);
+  moves.forEach((m, i) => {
     const geo = m.cell.getGeometry();
-    if (!geo) continue;
-    const plan = m.follow && m.fromKm !== null ? planTrainFollow(objects, { train: m.train, fromKm: m.fromKm, toKm: m.km, fromTrack: m.fromTrack, toTrack: m.toTrack, explicit }) : null;
+    if (!geo) return;
+    const plan = plans[i];
     const g = geo.clone();
     // the front of the train at the km (as the Railway Script and the train run draw it): the body behind
     const reverse = (plan ? plan.direction : readAttr(m.cell, 'rdDirection')) === 'reverse';
@@ -253,9 +339,9 @@ export function applyMoves(graph: Graph, moves: TrainMove[], objects: RailObject
     }
     if (plan) {
       if (plan.items.length > 0) n += applyObjectStates(graph, plan.items).length;
-      reports?.push({ train: m.train.id, report: describeFollow(plan) });
+      reports?.push({ train: m.train.id, report: { ...describeFollow(plan), ...(m.withConsist ? { withConsist: m.withConsist } : {}) } });
     }
-  }
+  });
   // the train's ID ("TR1 ▶") off the labels it now stands next to (a border board, an axle counter ID)
   if (moves.length > 0) n += placeLabels(model, new Set(moves.map((m) => m.cell)));
   // radio links (preset radio) come down onto the train where it now is (clear of its ID's new place)
@@ -272,6 +358,29 @@ export function applyMoves(graph: Graph, moves: TrainMove[], objects: RailObject
     }
   }
   return n;
+}
+
+/**
+ * Several trains moved in one call (a consist, or two trains): one train's plan must not free a
+ * section another train now stands on, nor release a route over it.
+ */
+function keepOccupiedUnderTrains(plans: Array<FollowPlan | null>, objects: readonly RailObject[]): void {
+  const live = plans.filter((p): p is FollowPlan => p !== null);
+  if (live.length < 2) return;
+  const under = new Set(live.flatMap((p) => p.extent.map((id) => id.toUpperCase())));
+  const kindOf = new Map(objects.map((o) => [o.cell, o.kind.id]));
+  for (const p of live) {
+    p.items = p.items.filter((item) => {
+      if (item.change.state !== 'free') return true;
+      const kind = kindOf.get(item.cell);
+      const id = readAttr(item.cell, 'rdId').toUpperCase();
+      if (kind === 'trackSection') return !under.has(id);
+      if (kind === 'route') return !splitRefList(readAttr(item.cell, 'rdSections')).some((x) => under.has(x.toUpperCase()));
+      return true;
+    });
+    p.freed = p.freed.filter((id) => !under.has(id.toUpperCase()));
+    p.routesReleased = p.routesReleased.filter((id) => p.items.some((item) => readAttr(item.cell, 'rdId') === id));
+  }
 }
 
 /** Turns trains round (inside the caller's update): rdDirection, rdKm, the label arrow. */
@@ -294,7 +403,7 @@ export function applyTurns(graph: Graph, turns: TrainTurn[]): number {
 }
 
 /** Couples / uncouples trains (rdCoupledTo; check_layout does not count a coupled pair as overlapping). */
-export function applyCouplings(graph: Graph, couplings: TrainCoupling[]): number {
+export function applyCouplings(graph: Graph, couplings: TrainCoupling[], objects: readonly RailObject[] = []): number {
   const model = graph.getDataModel();
   let n = 0;
   for (const c of couplings) {
@@ -306,6 +415,8 @@ export function applyCouplings(graph: Graph, couplings: TrainCoupling[]): number
     model.setValue(c.cell, v);
     n++;
   }
+  // one label per consist ("TR1+TR2 ▶")
+  if (couplings.length > 0) n += refreshConsistLabels(model, objects.filter((o) => o.kind.id === 'train').map((o) => o.cell));
   return n;
 }
 
@@ -374,7 +485,7 @@ export function prepareStepActions(graph: Graph, objects: RailObject[], actions:
         for (const r of routeCalls) changed += runRouteCommand(graph, r.cell, r.action).changed.length;
         if (states.resetCells.length > 0) changed += resetObjectStates(graph, states.resetCells).length;
         if (states.stateItems.length > 0) changed += applyObjectStates(graph, states.stateItems).length;
-        changed += applyTurns(graph, states.turns) + applyCouplings(graph, states.couplings);
+        changed += applyTurns(graph, states.turns) + applyCouplings(graph, states.couplings, objects);
         if (states.moves.length > 0) changed += applyMoves(graph, states.moves, objects, explicitIds(states), reports);
       } finally {
         model.endUpdate();

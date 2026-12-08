@@ -259,7 +259,7 @@ const setStates: Executor = async (target, input) => {
   try {
     if (resetCells.length > 0) changed += resetObjectStates(graph, resetCells).length;
     if (stateItems.length > 0) changed += applyObjectStates(graph, stateItems).length;
-    changed += applyTurns(graph, turns) + applyCouplings(graph, couplings);
+    changed += applyTurns(graph, turns) + applyCouplings(graph, couplings, objects);
     if (moves.length > 0) changed += applyMoves(graph, moves, objects, explicitIds(resolved), follow);
   } finally {
     model.endUpdate();
@@ -272,6 +272,7 @@ const setStates: Executor = async (target, input) => {
       changedCells: changed,
       problems,
       ...(turns.length > 0 ? { turned: turns.map((t) => ({ train: t.train.id, direction: t.direction, frontKm: t.km })) } : {}),
+      ...(resolved.consistMoves.length > 0 ? { movedWithConsist: resolved.consistMoves } : {}),
       ...(couplings.length > 0 ? { coupled: couplings.map((c) => ({ train: readAttr(c.cell, 'rdId'), coupledTo: c.coupledTo || null })) } : {}),
       ...(follow.length > 0 ? { follow: Object.fromEntries(follow.map((f) => [f.train, f.report])) } : {}), ...(unknown.length > 0 ? { validIds: validIdsText(objects) } : {}) },
   };
@@ -317,7 +318,7 @@ const routesTool: Executor = async (target, input) => {
   const routeId = typeof input.id === 'string' ? input.id : fail(`"id" (route id) is required for ${action}`);
   const route = findObject(objects, routeId, 'route')[0] ?? fail(`route ${routeId} not found`);
   const res = runRouteCommand(graph, route.cell, action as 'set' | 'occupy' | 'release');
-  return ok(`Route ${route.id}: ${action}`, { id: route.id, changedCells: res.changed.length, missing: res.missing, ...(res.keptOccupied ? { keptOccupied: res.keptOccupied, note: `occupied by a train, so not reserved: ${res.keptOccupied.join(', ')}` } : {}) });
+  return ok(`Route ${route.id}: ${action}`, { id: route.id, changedCells: res.changed.length, missing: res.missing, ...(res.keptOccupied ? { keptOccupied: res.keptOccupied, note: `occupied by a train, so not ${action === 'release' ? 'freed' : 'reserved'}: ${res.keptOccupied.join(', ')}` } : {}) });
 };
 
 const renumberObjects: Executor = async (target, input) => {

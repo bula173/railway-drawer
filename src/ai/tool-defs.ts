@@ -505,7 +505,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'routes',
     title: 'Routes',
     description:
-      'Route operations on the drawn topology. list: routes with entry/exit, points, sections, conflicts. find: possible paths from signal `from` to signal `to` (in the signal direction). add: creates route `id` (default R<n>) along path index `path` (default 0) of find. set|occupy|release: sets the route (sections reserved, points positioned, entry signal proceed; a section a train occupies stays occupied, listed in keptOccupied), occupies or releases it (runtime states). Routes can also be written in the Railway Script `routes` list.',
+      'Route operations on the drawn topology. list: routes with entry/exit, points, sections, conflicts. find: possible paths from signal `from` to signal `to` (in the signal direction). add: creates route `id` (default R<n>) along path index `path` (default 0) of find. set|occupy|release: sets the route (sections reserved, points positioned, entry signal proceed; a section a train occupies stays occupied, listed in keptOccupied), occupies or releases it (runtime states; release frees the route and its sections except those a train stands on: keptOccupied, e.g. End of Mission with the train parked). Routes can also be written in the Railway Script `routes` list.',
     input_schema: obj(
       {
         action: { type: 'string', enum: ['list', 'find', 'add', 'set', 'occupy', 'release'] },
@@ -641,7 +641,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'set_balise_packets',
     title: 'Set balise packets',
     description:
-      'Stores ETCS packets (and optionally header values) on a balise group, validated against the packet schema (SUBSET-026 v3.6.0: packets 5, 12, 21, 27, 41, 42 session management, 44, 46, 65, 66, 72, 79, 80 mode profile OS/SH/LS, 131 RBC transition order, 132, 136, 137, 138 reversing area, 139 reversing supervision; 255 is added automatically). Packet = {nid, vars, pig?}: vars hold Q_DIR (0 reverse, 1 nominal, 2 both), Q_SCALE (0 10 cm, 1 1 m, 2 10 m) and the variables by name with physical values; iterations as arrays under their key (5: links, 12: sections, 21/27: steps, 27 diff, 41/46: levels, 79: positions, 80: profiles); NID_RADIO = up to 16 hex digits (padded with F). Missing variables that have a schema default take it. NID_C / NID_BG / N_TOTAL / N_PIG come from the drawing. mode replace (default) or append. Refused with the errors when invalid; one undo step. Use recompute_balise_data to fill distances from the drawing.',
+      'Stores ETCS packets (and optionally header values) on a balise group, validated against the packet schema (SUBSET-026 v3.6.0: packets 5, 12, 21, 27, 41, 42 session management, 44, 46, 65, 66, 72, 79, 80 mode profile OS/SH/LS, 131 RBC transition order, 132, 136, 137, 138 reversing area, 139 reversing supervision; 255 is added automatically). Packet = {nid, vars, pig?}: vars hold Q_DIR (0 reverse, 1 nominal, 2 both), Q_SCALE (0 10 cm, 1 1 m, 2 10 m) and the variables by name with physical values; multi-iteration packets: the FIRST iteration flat in vars, the further ones as arrays under their key (5: links, 12: sections, 21/27: steps, 27 diff, 41/46: levels, 79: positions, 80: profiles), e.g. 80 = {Q_DIR:1, Q_SCALE:1, D_MAMODE, M_MAMODE, V_MAMODE, L_MAMODE, L_ACKMAMODE, Q_MAMODE, profiles: [{...second profile}]}; all iterations in the array (none flat) are accepted too: the first moves into vars (result.notes); NID_RADIO = up to 16 hex digits (padded with F). Missing variables that have a schema default take it. NID_C / NID_BG / N_TOTAL / N_PIG come from the drawing. mode replace (default) or append. Refused with the errors when invalid; one undo step. Use recompute_balise_data to fill distances from the drawing.',
     input_schema: obj(
       {
         group: str('Balise group id, e.g. BG1.', 80),
@@ -666,7 +666,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
           items: obj(
             {
               nid: { type: 'integer', enum: [5, 12, 21, 27, 41, 42, 44, 46, 65, 66, 72, 79, 80, 131, 132, 136, 137, 138, 139] },
-              vars: { type: 'object', description: 'Variables by name (physical values), iterations as arrays of objects.' },
+              vars: { type: 'object', description: 'Variables by name (physical values); the first iteration flat, further iterations as arrays of objects under their key.' },
               pig: { type: 'array', maxItems: 8, items: { type: 'integer', minimum: 0, maximum: 7 }, description: 'N_PIG of the balises carrying the packet (default all).' },
               auto: { type: 'array', maxItems: 200, items: { type: 'string', maxLength: 80 } },
             },

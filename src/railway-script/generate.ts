@@ -224,6 +224,8 @@ export function generateScript(model: GraphDataModel, name = ''): GenerateResult
     if (kind === 'train') {
       const dir = readAttr(o.cell, 'rdDirection');
       if (dir) item.direction = dir;
+      const coupled = readAttr(o.cell, 'rdCoupledTo');
+      if (coupled) item.coupledTo = coupled;
     }
     if (kind === 'balise' && o.values.groupId) {
       const g = objects.find((x) => x.kind.id === 'baliseGroup' && x.id.toUpperCase() === o.values.groupId.trim().toUpperCase());

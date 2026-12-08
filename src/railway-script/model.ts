@@ -464,6 +464,14 @@ export function readScriptModel(doc: unknown): ReadResult {
       const v = o.values[field];
       if (v && !model.byMatch.has(matchKey(kind, v))) issues.push({ severity: 'warning', path: o.path, message: `${getKind(o.kind)!.label} ${o.id}: unknown ${getKind(kind)!.label} "${v}"` });
     }
+    // coupledTo: the partner of a consist is another train
+    const coupled = o.kind === 'train' ? o.attrs.rdCoupledTo : undefined;
+    if (coupled) {
+      const partner = model.byMatch.get(matchKey('train', coupled));
+      if (!partner) issues.push({ severity: 'warning', path: [...o.path, 'coupledTo'], message: `Train ${o.id}: coupledTo unknown train "${coupled}"` });
+      else if (partner === o) issues.push({ severity: 'warning', path: [...o.path, 'coupledTo'], message: `Train ${o.id}: cannot be coupled to itself` });
+      else o.attrs.rdCoupledTo = partner.id;
+    }
   }
   return { model, issues };
 }

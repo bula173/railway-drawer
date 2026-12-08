@@ -41,6 +41,63 @@ export function trainLabelFor(label: string, direction: string): string {
   return direction === 'reverse' ? `◀ ${core}` : `${core} ▶`;
 }
 
+/** Attribute keeping the generated label of a coupled (non-leading) vehicle while its consist shows one label. */
+export const HIDDEN_LABEL_ATTR = 'rdConsistLabel';
+
+/** The id core of a generated train label ("TR1+TR2 ▶" -> "TR1"; "◀ %rdId%" -> "%rdId%"). */
+const labelBase = (label: string): string => label.replace(/[◀▶]/g, '').trim().split('+')[0].trim();
+
+/**
+ * One label per consist: the vehicle the others are coupled to shows "TR1+TR2 ▶" (its generated
+ * label plus the coupled ids), the coupled vehicles show none; uncoupled, each shows its own again.
+ * Only generated labels (with the direction arrow) change. Inside the caller's update.
+ */
+export function refreshConsistLabels(model: GraphDataModel, trains: readonly Cell[]): number {
+  const idOf = (c: Cell): string => readAttr(c, 'rdId');
+  const byId = new Map(trains.map((c) => [idOf(c).toUpperCase(), c]));
+  const leadOf = (c: Cell): Cell => {
+    let cur = c;
+    for (let i = 0; i < trains.length; i++) {
+      const next = byId.get(readAttr(cur, 'rdCoupledTo').trim().toUpperCase());
+      if (!next || next === c) break;
+      cur = next;
+    }
+    return cur;
+  };
+  let n = 0;
+  for (const c of trains) {
+    const value = c.getValue() as unknown;
+    if (!(value instanceof Element)) continue;
+    const label = value.getAttribute('label') ?? '';
+    const hidden = value.getAttribute(HIDDEN_LABEL_ATTR);
+    const lead = leadOf(c);
+    const direction = readAttr(c, 'rdDirection') || 'nominal';
+    let next = label;
+    let keep: string | null = hidden;
+    if (lead !== c) {
+      if (/[◀▶]/.test(label)) {
+        keep = direction === 'reverse' ? `◀ ${labelBase(label)}` : `${labelBase(label)} ▶`;
+        next = '';
+      }
+    } else {
+      if (label === '' && hidden !== null) next = trainLabelFor(hidden, direction);
+      keep = null;
+      if (/[◀▶]/.test(next)) {
+        const members = trains.filter((t) => t !== c && leadOf(t) === c).map(idOf);
+        next = trainLabelFor(`${labelBase(next)}${members.map((m) => `+${m}`).join('')} ▶`, direction);
+      }
+    }
+    if (next === label && keep === hidden) continue;
+    const v = value.cloneNode(true) as Element;
+    v.setAttribute('label', next);
+    if (keep === null) v.removeAttribute(HIDDEN_LABEL_ATTR);
+    else v.setAttribute(HIDDEN_LABEL_ATTR, keep);
+    model.setValue(c, v);
+    n++;
+  }
+  return n;
+}
+
 /** A style with one key changed (string or maxGraph style object). */
 function withStyleKey(raw: unknown, key: string, value: string): unknown {
   if (typeof raw === 'string') {
@@ -88,6 +145,8 @@ export interface FollowPlan {
   /** New travel direction of the train (changes when it runs onto a branch in the other km sense). */
   direction: 'nominal' | 'reverse';
   occupied: string[];
+  /** Every section under the new train extent (occupied before or now). */
+  extent: string[];
   freed: string[];
   signalsToStop: string[];
   routesInUse: string[];
@@ -237,6 +296,7 @@ export function planTrainFollow(objects: readonly RailObject[], input: FollowInp
   const items: StateItem[] = [];
   const finalState = new Map<string, string>();
   const occupied: string[] = [];
+  const extent: string[] = [];
   const freed: string[] = [];
   const sections = objects.filter((o) => o.kind.id === 'trackSection');
   const pathTracks = new Set(path.map((t) => up(t.trackId)));
@@ -244,6 +304,7 @@ export function planTrainFollow(objects: readonly RailObject[], input: FollowInp
   for (const s of sections) {
     const now = readStates(s.cell).state || 'free';
     finalState.set(up(s.id), now);
+    if (overlaps(s, newExtent)) extent.push(s.id);
     if (explicit.has(up(s.id))) continue;
     if (overlaps(s, newExtent)) {
       if (now !== 'occupied' && now !== 'disturbed') {
@@ -311,7 +372,7 @@ export function planTrainFollow(objects: readonly RailObject[], input: FollowInp
     const p = objects.find((o) => o.kind.id === 'points' && up(o.id) === up(id));
     if (p && (readStates(p.cell).position || 'normal') !== position) items.push({ cell: p.cell, change: { position } });
   }
-  return { items, direction: dirAfter === 1 ? 'nominal' : 'reverse', occupied, freed, signalsToStop, routesInUse, routesReleased, points, warnings };
+  return { items, direction: dirAfter === 1 ? 'nominal' : 'reverse', occupied, extent, freed, signalsToStop, routesInUse, routesReleased, points, warnings };
 }
 
 /** Compact report of a plan for tool results (empty lists left out). */
