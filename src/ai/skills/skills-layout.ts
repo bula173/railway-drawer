@@ -137,7 +137,7 @@ const LINE_BODY = `
 - Block / entry / exit signals with km and direction; detection points (axle counters) at signals.
 - Sections covering every track end to end; line speed and gradient per track if relevant
   (speedLimit, gradient "km:+x; km:-y" in per mille).
-- Routes per signal pair; level crossings (levelCrossings, at, name) if asked.
+- Routes per signal pair; level crossings (levelCrossings: id, track, at, protection) if asked.
 
 ## Steps (tool sequence)
 1. list_templates {query: "..."} (conventional block, passing loop, level transition...).

@@ -16,7 +16,7 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
 - check_drawing finds data problems (routes, detection, ETCS data). It says nothing about how the
   drawing looks.
 - check_layout finds visual problems: symbol-overlap, label-overlap, label-on-track, off-page,
-  not-on-track, non-standard-size, edge-through-symbol, too-close. apply_railway_script also returns a
+  not-on-track, non-standard-size, edge-through-symbol, too-close, label-crossed. apply_railway_script also returns a
   short layout summary. It works on the model, so it does not see the route an orthogonal connector
   takes around boxes (only the straight line between its ends) nor labels over the thin foot / mast
   lines of signals: the png is still needed.
@@ -52,9 +52,10 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
 - Gradient of a track: a text "km:+x; km:-y" in per mille (20.000:+3; 23.000:-5).
 - RBCs without x/y are parked above the layout, centred (Fixed). Interlocking / GSM-R boxes are
   library shapes: use a small box (90 x 26) placed relative to the RBC (place rightOf RBC1, gap 200);
-  a large box near the top goes off the page. The radio link RBC to train is a straight dashed edge
-  (preset straight, style "dashed=1;endArrow=none;"): an orthogonal edge to a train that moves
-  between scenario steps detours through the boxes and the RBC–IXL label.
+  a large box near the top goes off the page. The radio link RBC to train: preset radio (Fixed: a
+  straight edge to a train far along the line ran along the track through its symbols, and the
+  train was only a small "TR1 ▶" text the edge ended at; trains are now a train symbol on the track
+  line, nose at the km, and the radio link comes down onto it and follows it between steps).
 - Edges between block-diagram boxes: avoid a label on a short edge between two boxes (it collides
   with them); prefer fromPort / toPort and enough gap.
 - Tracks of ERTMS kinds were red and route overlays covered tracks and section labels. Fixed: tracks

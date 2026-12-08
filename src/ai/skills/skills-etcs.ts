@@ -47,7 +47,7 @@ const IXL_BLOCK: SkillCall = {
     shapes: [{ key: 'ixl', shape: 'Rectangle', label: 'Interlocking', width: 90, height: 26, place: { rightOf: 'RBC1', gap: 200 } }],
     edges: [
       { from: 'RBC1', to: 'ixl', preset: 'bidirectional', label: 'RBC–IXL' },
-      { from: 'RBC1', to: 'TR1', preset: 'straight', style: 'dashed=1;endArrow=none;' },
+      { from: 'RBC1', to: 'TR1', preset: 'radio' },
     ],
   },
 };
@@ -75,9 +75,8 @@ const L2_BODY = `
    speed changes, side "below" for the nominal direction (like nominal signals; keeps them clear of
    the radio edge from the RBC above).
 6. add_shapes: interlocking box right of the RBC (rightOf RBC1, gap 200) with a bidirectional
-   RBC–IXL edge, and a straight dashed radio edge RBC to the train (preset straight, style
-   "dashed=1;endArrow=none;"): an orthogonal edge to a moving train takes detours through boxes and
-   labels.
+   RBC–IXL edge, and the radio link RBC to the train (preset radio: down from the RBC, across
+   above the layout, down onto the train; it follows the train when set_states moves it).
 7. get_balise_data {group: "BG1"} and get_speed_profile {routes: ["R1", "R2"]}: packets valid, EoA,
    SvL, braking indication.
 8. Verify.

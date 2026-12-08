@@ -197,14 +197,23 @@ export const showEtcsState: Executor = async (target, input) => {
   const frontX = xAt(frontKm!);
   const rows = { position: y0, ma: y0 + 28, dmi: y0 + 50 };
   // position + confidence interval
+  // the position text right of the front, else left of it, else a row up: never across the EoA / SvL markers
+  const markers = ma ? [xAt(ma.eoaKm), xAt(ma.svlKm)] : [];
+  const positionText = (label: string, left: number, right: number): void => {
+    const w = Math.min(230, label.length * 8 * 0.55 + 4);
+    const free = (x: number): boolean => x >= 4 && !markers.some((m) => m > x - 3 && m < x + w + 3);
+    if (free(right + 6)) text(label, right + 6, rows.position - 6, w, 'left', C.confidence);
+    else if (free(left - 6 - w)) text(label, left - 6 - w, rows.position - 6, w, 'right', C.confidence);
+    else text(label, Math.max(4, right + 6), rows.position - 22, w, 'left', C.confidence);
+  };
   if (showConfidence && err !== null) {
     const lo = xAt(frontKm! - (dir * err) / 1000);
     const hi = xAt(frontKm! + (dir * err) / 1000);
     const xl = Math.min(lo, hi);
     vertex('', xl, rows.position - 3, Math.max(2, Math.abs(hi - lo)), 6, `rounded=0;html=1;fillColor=${C.confidence};strokeColor=${C.confidence};opacity=45;`);
-    text(`${train!.id} front ${formatChainage(frontKm!)} ±${Math.round(err)} m (LRBG ${lrbg!.id}, ${Math.round(since!)} m)`, Math.max(xl, Math.min(lo, hi)) + Math.abs(hi - lo) + 6, rows.position - 6, 230, 'left', C.confidence);
+    positionText(`${train!.id} front ${formatChainage(frontKm!)} ±${Math.round(err)} m (LRBG ${lrbg!.id}, ${Math.round(since!)} m)`, xl, xl + Math.abs(hi - lo));
   } else {
-    text(`${train!.id} front ${formatChainage(frontKm!)}${lrbg ? '' : ' (position unknown: no balise group passed)'}`, frontX + 6, rows.position - 6, 230, 'left', C.confidence);
+    positionText(`${train!.id} front ${formatChainage(frontKm!)}${lrbg ? '' : ' (position unknown: no balise group passed)'}`, frontX, frontX);
   }
   line([{ x: frontX, y: rows.position - 9 }, { x: frontX, y: rows.position + 9 }], `endArrow=none;html=1;strokeColor=${C.confidence};strokeWidth=2;`);
   // dotted guide from the train on the track down to its strip
@@ -214,7 +223,11 @@ export const showEtcsState: Executor = async (target, input) => {
     const eoaX = xAt(ma.eoaKm);
     const svlX = xAt(ma.svlKm);
     line([{ x: frontX, y: rows.ma }, { x: eoaX, y: rows.ma }], `endArrow=block;endFill=1;endSize=5;html=1;strokeColor=${C.ma};strokeWidth=2;`);
-    text(`MA → EoA ${ma.eoaId} ${formatChainage(ma.eoaKm)}`, Math.min(frontX, eoaX) + 4, rows.ma - 13, 200, 'left', C.ma);
+    const maText = `MA → EoA ${ma.eoaId} ${formatChainage(ma.eoaKm)}`;
+    // a short MA: the text goes beyond the EoA / SvL markers instead of across them
+    const maTextW = maText.length * 5.5 + 8;
+    const maTextX = Math.abs(eoaX - frontX) - 8 >= maTextW ? Math.min(frontX, eoaX) + 4 : Math.max(frontX, eoaX, svlX) + 6;
+    text(maText, maTextX, rows.ma - 13, 200, 'left', C.ma);
     line([{ x: eoaX, y: rows.position - 10 }, { x: eoaX, y: rows.ma + 8 }], `endArrow=none;html=1;strokeColor=${C.eoa};strokeWidth=3;`);
     text('EoA', eoaX - 30, rows.ma + 8, 28, 'right', C.eoa);
     if (Math.abs(svlX - eoaX) > 1) {
@@ -242,17 +255,21 @@ export const showEtcsState: Executor = async (target, input) => {
   let chart: Record<string, unknown> | null = null;
   // speed-distance chart
   if (ma && input.chart !== false) {
-    const top = rows.dmi + dmiH + 24;
+    const top = rows.dmi + dmiH + 36;
     const h = 90;
     const samples = ma.analysis.braking.samples;
     const p = ma.analysis.profile;
     const xm = (m: number): number => xAt(ma!.entryKm + (dir * m) / 1000);
-    const vmax = Math.max(40, ...p.ssp.map((s) => s.value ?? 0)) * 1.15;
+    // the curves above the line speed (EBI / EBD start above it) stay inside the chart, not across its title
+    const curveMax = Math.max(0, ...samples.flatMap((q) => Object.values(q.v).filter((x): x is number => typeof x === 'number' && Number.isFinite(x))));
+    const vmax = Math.max(40, ...p.ssp.map((s) => s.value ?? 0), curveMax / 1.1) * 1.15;
     const ym = (kmh: number): number => top + h - (Math.max(0, kmh) / vmax) * h;
     const x0 = Math.min(xm(0), xm(p.svlM));
     const x1 = Math.max(xm(0), xm(p.svlM));
     vertex('', x0, top, x1 - x0, h, 'rounded=0;html=1;fillColor=none;strokeColor=light-dark(#b0b0b0, #606060);');
-    text(`v (km/h) – speed / distance, ${p.title} (simplified model)`, x0, top - 14, 260);
+    // a short MA gives a narrow chart: the legend then goes on its own row under the title
+    const narrow = x1 - x0 < 260 + 230 + 10;
+    text(`v (km/h) – speed / distance, ${p.title} (simplified model)`, x0, top - (narrow ? 26 : 14), 260);
     text(`${Math.round(vmax / 1.15)}`, x0 - 34, ym(vmax / 1.15) - 6, 30, 'right');
     const curve = (id: 'mrsp' | 'permitted' | 'sbi' | 'ebi' | 'ebd', color: string, dashed = false): number => {
       const pts = samples.filter((q) => q.v[id] !== null && q.v[id] !== undefined).map((q) => ({ x: xm(q.s), y: ym(q.v[id]!) }));
@@ -262,8 +279,9 @@ export const showEtcsState: Executor = async (target, input) => {
       return thin.length;
     };
     const drawn = { mrsp: curve('mrsp', '#757575'), permitted: curve('permitted', '#2e7d32'), sbi: curve('sbi', '#f9a825', true), ebi: curve('ebi', '#ef6c00'), ebd: curve('ebd', '#d50000', true) };
-    text('— permitted  - - SBI  — EBI  - - EBD  — MRSP', x1 - 230, top - 14, 230, 'right');
-    if (typeof input.speedKmh === 'number') vertex('', frontX - 3, ym(input.speedKmh) - 3, 6, 6, `ellipse;html=1;fillColor=${C.confidence};strokeColor=${C.confidence};`);
+    text('— permitted  - - SBI  — EBI  - - EBD  — MRSP', narrow ? x0 : x1 - 230, top - 14, 230, narrow ? 'left' : 'right');
+    // the current speed at the front (on the chart's edge when the front is still before the MA start)
+    if (typeof input.speedKmh === 'number') vertex('', Math.max(x0, Math.min(x1, frontX)) - 3, ym(input.speedKmh) - 3, 6, 6, `ellipse;html=1;fillColor=${C.confidence};strokeColor=${C.confidence};`);
     chart = { curves: drawn, vmaxKmh: Math.round(vmax / 1.15) };
   }
 
