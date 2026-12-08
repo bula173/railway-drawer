@@ -122,9 +122,13 @@ So Ctrl+Z / redo, "Undo AI turn" and Discard in confirm mode revert scenario dat
 The app writes the tab cache right after a scenario change (like the panel). Headless MCP: scenarios
 are read from and written to the file's step pages (`scenario-format.ts`).
 
-**Skills (guided workflows).** `src/ai/skills/` is the one source of nine workflows: `draw-station`,
+**Skills (guided workflows).** `src/ai/skills/` is the one source of ten workflows: `draw-station`,
 `draw-line-section`, `etcs-l2-section`, `build-scenario`, `etcs-train-movement-scenario`,
-`subset026-procedure-scenario`, `interlocking-review`, `uml-message-flow`, `pkp-numbering`. Each gives
+`subset026-procedure-scenario`, `scenario-from-description`, `interlocking-review`, `uml-message-flow`,
+`pkp-numbering`. `scenario-from-description {description (required), language}` turns a pasted
+free-text scenario (Polish or English) into the layout, the train and an animated scenario (it picks one
+of the three scenario skills for the details; its worked example is the description "Pociąg TR1 rusza
+ze stacji A w SR, mija BG1, dostaje MA od RBC do S4, przejście L1→L2 na km 12.3."). Each gives
 the data checklist, the steps with the exact tool sequence, the conventions, a worked example (tool
 calls as JSON) and the verification (`check_drawing` + `check_layout` + `export_drawing` png and look).
 They are served as MCP **prompts** (`prompts/list`, `prompts/get` with string arguments, e.g.
@@ -221,6 +225,27 @@ Anthropic details (claude-api skill): `client.beta.messages.stream` (official SD
 tools), server-side refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`)
 for models that support it, append-only history (thinking blocks sent back unchanged), at most 30
 tool rounds per turn.
+
+### Scenario from Description
+
+**Extras > Scenario from Description…** (also **From description…** in the Scenarios panel toolbar):
+paste a free-text scenario in Polish or English, e.g. "Pociąg TR1 rusza ze stacji A w SR, mija BG1,
+dostaje MA od RBC do S4, przejście L1→L2 na km 12.3." Options: **Language** of step names, texts and
+DMI messages (same as the description / Polski / English), **ETCS level** hint (from the description,
+Level 1/2/3, no ETCS = interlocking only), **Start from a matching template**, **Draw in a new tab**
+(default; off = into the current drawing, keeping its objects). **Draw scenario** runs the same tool
+loop as the chat with the provider and key of **Connect AI API**, with a dedicated system prompt (the
+chat prompt + the skill `scenario-from-description`, which points the model to
+`subset026-procedure-scenario`, `etcs-train-movement-scenario` or `build-scenario`) and the description
+plus the options as the message; at most 80 tool rounds. The dialog shows the tool log and the model's
+text while it runs; **Cancel** (or Esc) stops it. When a scenario was built the dialog closes, the
+scenario view opens at step 1 and plays (autoplay), and the notification offers **Undo** for the whole
+run (every edit of the run, as long as they are still the newest of their tab). Without a scenario
+(error, cancelled, the model gave up) the dialog stays with the reason and **Undo changes**. Confirm
+mode does not apply here (review the result in the scenario view, then Undo). With no provider ready the
+dialog says what is missing and **Open the AI tab** leads to Connect AI API; nothing is sent. The key is
+read from the AI settings only (never logged, never stored elsewhere). MCP clients get the same workflow
+as the prompt `scenario-from-description {description, language}`.
 
 ### Security of the key
 

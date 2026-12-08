@@ -11,6 +11,7 @@ import { openDrawioFile } from '../../../tools/mcp-local/src/headless-core';
 import { checkInput } from '../schema-check';
 import { SKILLS, SKILL_NAMES, getSkill, renderSkill } from '../skills';
 import { LESSONS_MD } from '../skills/lessons';
+import { DESCRIPTION_EXAMPLE } from '../skills/skills-description';
 import { RESOURCES, getResource } from '../skills/resources';
 import { AI_TOOLS } from '../tool-defs';
 import { executeAiTool } from '../tools';
@@ -19,7 +20,7 @@ import { createTestTarget } from './helpers';
 const PUBLIC = resolve(__dirname, '../../../public');
 const TOOL_NAMES = new Set<string>(AI_TOOLS.map((t) => t.name));
 /** Not available headless (png rendering, browser downloads). */
-const BROWSER_ONLY = new Set(['export_drawing', 'export_scenario']);
+const BROWSER_ONLY = new Set(['export_drawing', 'export_scenario', 'view_scenario']);
 
 let dir = '';
 afterEach(() => {
@@ -90,6 +91,33 @@ function errorCount(r: Record<string, unknown>): number {
   const issues = (r.issues ?? r.problems) as Array<{ severity?: string }> | undefined;
   return (issues ?? []).filter((i) => i.severity === 'error').length;
 }
+
+describe('scenario-from-description', () => {
+  it('renders the pasted description and routes to the detailed scenario skills', () => {
+    const text = renderSkill(getSkill('scenario-from-description')!, { description: DESCRIPTION_EXAMPLE, language: 'pl' });
+    expect(text).toContain(`- description: ${DESCRIPTION_EXAMPLE}`);
+    for (const name of ['subset026-procedure-scenario', 'etcs-train-movement-scenario', 'build-scenario']) expect(text).toContain(name);
+    expect(text).toMatch(/set_states[\s\S]*show_etcs_state[\s\S]*add_scenario_step/);
+    expect(text).toMatch(/check_drawing[\s\S]*check_layout[\s\S]*view_scenario/);
+  });
+
+  it('worked example: the description becomes one 4-step scenario (names, UML and Expected text per step)', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'rd-skill-'));
+    const s = openDrawioFile(join(dir, 'description.drawio'), PUBLIC);
+    for (const call of getSkill('scenario-from-description')!.example) {
+      if (!BROWSER_ONLY.has(call.tool)) expect((await s.execute(call.tool, call.input)).ok, call.tool).toBe(true);
+    }
+    const list = (await s.execute('list_scenarios', { includeContent: true })).result as { scenarios: Array<{ name: string; description?: string; steps: Array<{ name: string; text?: string; uml?: string }> }> };
+    expect(list.scenarios).toHaveLength(1);
+    const [scenario] = list.scenarios;
+    expect(scenario.description).toBe(DESCRIPTION_EXAMPLE);
+    expect(scenario.steps.map((st) => st.name)).toEqual(['1 Start w SR (stacja A)', '2 Mija BG1', '3 MA od RBC do S4', '4 Przejście L1→L2 (km 12.3)']);
+    for (const st of scenario.steps) {
+      expect(st.text, st.name).toContain('**Expected:**');
+      expect(st.uml, st.name).toContain('@startuml');
+    }
+  });
+});
 
 describe('resources', () => {
   it('serves every resource by uri and id', () => {

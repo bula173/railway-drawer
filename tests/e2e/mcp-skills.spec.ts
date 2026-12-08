@@ -37,7 +37,7 @@ async function example(page: Page, name: string): Promise<Array<{ tool: string; 
   }, name);
 }
 
-const SKILLS = ['draw-station', 'draw-line-section', 'etcs-l2-section', 'build-scenario', 'etcs-train-movement-scenario', 'subset026-procedure-scenario', 'interlocking-review', 'uml-message-flow', 'pkp-numbering'];
+const SKILLS = ['draw-station', 'draw-line-section', 'etcs-l2-section', 'build-scenario', 'etcs-train-movement-scenario', 'subset026-procedure-scenario', 'scenario-from-description', 'interlocking-review', 'uml-message-flow', 'pkp-numbering'];
 
 function errorCount(r: Record<string, unknown>): number {
   if (typeof r.errors === 'number') return r.errors;

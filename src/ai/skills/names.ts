@@ -10,6 +10,7 @@ export const SKILL_NAMES = [
   'build-scenario',
   'etcs-train-movement-scenario',
   'subset026-procedure-scenario',
+  'scenario-from-description',
   'interlocking-review',
   'uml-message-flow',
   'pkp-numbering',

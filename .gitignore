@@ -54,3 +54,4 @@ out/
 
 # drawing quality rounds (docs/architecture/drawing-quality.md)
 .quality/
+.claude/worktrees/

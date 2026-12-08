@@ -52,6 +52,8 @@ export interface ChatSessionOptions {
   fetchImpl?: typeof fetch;
   /** Tests: adapters without dynamic import. */
   loadAdapter?: AdapterLoader;
+  /** Tool rounds per turn (default MAX_TOOL_ROUNDS; a whole scenario from a description needs more). */
+  maxToolRounds?: number;
 }
 
 /** The app's tool definitions as the neutral tool specs (stable order). */
@@ -95,8 +97,9 @@ export class ChatSession {
     this.controller = controller;
     this.messages.push({ role: 'user', text });
     let retries = 0;
+    const maxRounds = this.options.maxToolRounds ?? MAX_TOOL_ROUNDS;
     try {
-      for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+      for (let round = 0; round < maxRounds; round++) {
         if (controller.signal.aborted) return { end: 'stopped' };
         const s = this.settings();
         const active = activeProvider(s);
@@ -153,7 +156,7 @@ export class ChatSession {
         this.messages.push({ role: 'tool', results });
         if (controller.signal.aborted) return { end: 'stopped' };
       }
-      return { end: 'tool_limit', message: `Stopped after ${MAX_TOOL_ROUNDS} tool rounds.` };
+      return { end: 'tool_limit', message: `Stopped after ${maxRounds} tool rounds.` };
     } finally {
       this.controller = null;
     }
