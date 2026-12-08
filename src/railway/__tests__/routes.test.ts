@@ -69,11 +69,11 @@ class Layout {
  *                  \
  *   T2              *=================  y=200 (km 20.0 - 20.6), S3> at x=700
  */
-function smallLayout(): Layout {
+function smallLayout(pointsLength?: string): Layout {
   const l = new Layout();
   l.line('track', { id: 'T1', kmStart: '10', kmEnd: '10.6' }, [[0, 100], [600, 100]]);
   l.line('track', { id: 'T2', kmStart: '20', kmEnd: '20.6' }, [[200, 200], [800, 200]]);
-  l.line('points', { id: 'W1', position: 'normal' }, [[200, 100], [300, 200]]);
+  l.line('points', { id: 'W1', position: 'normal', ...(pointsLength ? { length: pointsLength } : {}) }, [[200, 100], [300, 200]]);
   l.signal('S1', 'nominal', 50, 115);
   l.signal('S2', 'nominal', 550, 115);
   l.signal('S3', 'nominal', 700, 215);
@@ -152,6 +152,14 @@ describe('route path search', () => {
     expect(Math.round(diverging.paths[0].units)).toBe(150 + 141 + 400);
     expect(diverging.paths[0].line[0]).toEqual({ x: 50, y: 100 });
     expect(diverging.paths[0].line[diverging.paths[0].line.length - 1]).toEqual({ x: 700, y: 200 });
+  });
+
+  it('a points leg with a length (metres) has its own scale: the diverging route is measured', () => {
+    const l = smallLayout('300');
+    const topo = buildTopology(l.objects());
+    const diverging = findRoutePaths(topo, l.byId('S1'), l.byId('S3')).paths[0];
+    expect(diverging.approximate).toBe(false);
+    expect(Math.round(diverging.metres)).toBe(150 + 300 + 400);
   });
 
   it('respects the signal direction and the current points positions on request', () => {
