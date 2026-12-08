@@ -70,6 +70,9 @@ The legacy `src/shapes/ertms` placeholder shapes (render-only, for old files) ke
 - **Train run**: a new train is 50×20 (`NEW_TRAIN_SIZE` from the standard).
 - **Click / drag insert, hover-arrow clones**: insert the entry as stored (so the standard); a
   hover-arrow clone copies its source's size (`cloneForConnect`).
+- **Palette tiles** show the standard's proportions: the railway tiles cap the preview scale at 1.25
+  (`RAILWAY_PREVIEW`, `src/ui/drawio-palette/preview-fit.ts`), so a 12×12 balise or a 10×12 joint is
+  drawn smaller than a 50×20 signal instead of filling the tile; the inserted size is unchanged.
 - Lamps stay round filled leaf parts (states), signals and boards stay railway objects (press on the
   body moves, the small-symbol sizer rule), snap offsets come from the box (now one per class).
 

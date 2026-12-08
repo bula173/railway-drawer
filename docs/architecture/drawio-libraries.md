@@ -42,7 +42,8 @@
   Arrows, Flowchart on; every draw.io library off). Search: the inline filter as before, plus `global-search.ts` (lazy,
   150 ms debounce): the search index over palettes that are not shown, grouped by library (sorted by hits, 6 groups
   with up to 24 tiles, others "Show N results", "Show library"), deduped against the visible results. Thumbnails:
-  shared renderer cache + IntersectionObserver as before; dark mode: draw.io libraries use the adaptive rendering,
+  shared renderer cache + IntersectionObserver as before, the palette preview profile (`PALETTE_PREVIEW`: 1 px minimum
+  stroke, long lines / arrows drawn shorter; see drawio-shapes.md) for section tiles and the More shapes preview; dark mode: draw.io libraries use the adaptive rendering,
   vendor icons (images, fixed-colour stencils; `vendorIcons`) are not recoloured.
 - **User libraries** (localStorage `rd.drawioLibraries`, `{ id, title, text }`, text = native `<mxlibrary>`):
   "＋ Add library" (`user-library-actions.ts`, lazy) = import file / open from URL / new empty library; sections have ＋

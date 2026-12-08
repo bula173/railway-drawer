@@ -43,7 +43,15 @@ upstream `file:line` references; `third_party/drawio/` has the license and the u
   the default ERTMS palette, showing only its 18 simple elements — the 19 scenario diagrams are ERTMS templates,
   see Templates below; the `src/shapes/ertms` placeholders are renderers only, for old files), then
   user libraries ("＋ Add library", stored in localStorage `rd.drawioLibraries`; see "All draw.io libraries"). Thumbnails come from one
-  hidden graph (draw.io defaults, table support). Click inserts at the view centre, drag drops at the pointer
+  hidden graph (draw.io defaults, table support), fitted by a preview profile (`preview-fit.ts`, previews
+  only: inserted cells keep their exact draw.io styles and sizes): every tile draws strokes at least 1 px
+  (`minSvgStrokeWidth`, the editor and the image exports keep draw.io's 0.1) and draws entries made only
+  of loose edges (lines, arrows such as ERTMS "Distance") shorter so they render at scale >= 0.5
+  (arrowheads, dashes visible). Captioned railway tiles (ERTMS and the railway libraries) are 56×36:
+  scale capped at 1.25 (a 12×12 balise stays smaller than a 50×20 signal) and wide drawings (gradient /
+  SSP profiles, platforms) enlarged to 40 % of the tile height (at most 2.5 × the fit) and cropped left
+  and right with faded ends (`rd-drawio-thumb-cropped`). The hover preview enlarges small symbols to
+  72 px. Templates and scenario thumbnails keep draw.io's fit. Click inserts at the view centre, drag drops at the pointer
   (dataTransfer type `application/x-rd-drawio-entry`).
 - maxGraph 0.10.3 gaps fixed for draw.io content (engine/): `stencil-fixes.ts` (StencilShape read
   `large-arc-flag="0"` as true, so stencil arcs were wrong; `<fillcolor color="accentColor" default=..>` style

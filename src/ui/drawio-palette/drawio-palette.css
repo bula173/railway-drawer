@@ -162,6 +162,11 @@
   pointer-events: none;
 }
 
+/* A long drawing cropped to the tile (preview-fit.ts): its cut ends fade out (mask: only the alpha counts) */
+.rd-dp-thumb .rd-drawio-thumb-cropped {
+  mask-image: linear-gradient(to right, transparent, currentcolor 8px, currentcolor calc(100% - 8px), transparent);
+}
+
 .rd-dp-thumb-error {
   color: var(--rd-text-muted);
 }

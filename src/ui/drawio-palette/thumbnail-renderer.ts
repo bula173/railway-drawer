@@ -4,11 +4,14 @@
  *        Sidebar.createThumb does: add the cells, fit them into the thumb (minus the border),
  *        clone the SVG, clear the model.
  */
-import { Graph, Rectangle, Shape } from '@maxgraph/core';
+import { Graph, Point, Rectangle, Shape } from '@maxgraph/core';
+import type { Cell } from '@maxgraph/core';
 import { setupGraph } from '../setup-graph';
 import { drawioColorModeKey, setGraphColorMode } from '../../drawio-shapes/engine/graph-compat';
 import type { PaletteEngine, PaletteEntry } from './contracts';
 import { createCellsForEntry, entryStyles } from './entry-cells';
+import { edgePreviewFactor, fitPreview } from './preview-fit';
+import type { PreviewProfile } from './preview-fit';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -16,6 +19,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 export const THUMB_BORDER = 2;
 /** Thumb box (draw.io: thumbWidth/thumbHeight 36 with border 2, i.e. a 32px drawing). */
 export const THUMB_SIZE = 36;
+/** Thumb width of the captioned (railway) tiles, 62 px wide: room for long symbols such as signals. */
+export const WIDE_THUMB_WIDTH = 56;
 
 export interface RenderOptions {
   /** Fit into this box (keeping aspect), like createThumb. */
@@ -37,6 +42,30 @@ export interface RenderOptions {
    * unless asked for a dark export); the hidden graph follows the theme again afterwards.
    */
   light?: boolean;
+  /** Fit mode: enlarge small drawings (up to the fit) until their larger side has this many px. */
+  minExtent?: number;
+  /** Fit mode: palette tile profile (scale cap, crop, short edges, minimum stroke), preview-fit.ts. */
+  preview?: PreviewProfile;
+}
+
+/** draw.io's minimum SVG stroke width of every graph (graph-compat.ts), restored after a preview. */
+const DRAWIO_MIN_STROKE = 0.1;
+
+/** Loose edges only (no vertices, no terminals): lines and arrows that can be drawn shorter. */
+function isLooseEdges(cells: Cell[]): boolean {
+  return cells.length > 0 && cells.every((c) => c.isEdge() && !c.getTerminal(true) && !c.getTerminal(false) && c.getChildCount() === 0);
+}
+
+/** Scales the points of loose edges by `k` (preview only, fresh cells). */
+function scaleEdges(cells: Cell[], k: number): void {
+  const sp = (p: Point | null): Point | null => (p ? new Point(p.x * k, p.y * k) : p);
+  for (const cell of cells) {
+    const geo = cell.getGeometry();
+    if (!geo) continue;
+    geo.sourcePoint = sp(geo.sourcePoint);
+    geo.targetPoint = sp(geo.targetPoint);
+    if (geo.points) geo.points = geo.points.map((p) => sp(p)!);
+  }
 }
 
 /**
@@ -132,12 +161,13 @@ export class ThumbnailRenderer {
    * Cached thumbnail (a fresh clone each call), keyed by entry id, box size (default square) and
    * the colour mode: thumbnails follow the app theme like the canvas (dark rendering in dark mode).
    */
-  thumbnail(entry: PaletteEntry, size = THUMB_SIZE, height = size): Promise<SVGSVGElement> {
+  thumbnail(entry: PaletteEntry, size = THUMB_SIZE, height = size, preview?: PreviewProfile): Promise<SVGSVGElement> {
     const mode = drawioColorModeKey();
-    const key = (height === size ? `${entry.id}@${size}` : `${entry.id}@${size}x${height}`) + (mode ? `@${mode}` : '');
+    const key =
+      (height === size ? `${entry.id}@${size}` : `${entry.id}@${size}x${height}`) + (mode ? `@${mode}` : '') + (preview ? `@${preview.id}` : '');
     let pending = this.cache.get(key);
     if (!pending) {
-      pending = this.render(entry, { width: size, height });
+      pending = this.render(entry, { width: size, height, ...(preview ? { preview } : {}) });
       pending.catch(() => this.cache.delete(key));
       this.cache.set(key, pending);
     }
@@ -185,22 +215,46 @@ export class ThumbnailRenderer {
     const model = graph.getDataModel();
     const view = graph.view;
     const border = opts.border ?? THUMB_BORDER;
+    const preview = opts.scale == null && opts.exportScale == null ? opts.preview : undefined;
     if (opts.light) setGraphColorMode(graph, false);
+    if (preview?.minStrokeWidth != null) graph.cellRenderer.minSvgStrokeWidth = preview.minStrokeWidth;
     try {
       view.scaleAndTranslate(opts.scale ?? 1, 0, 0);
-      const cells = createCellsForEntry(entry);
-      graph.addCells(cells, graph.getDefaultParent(), null, null, null);
-      const bounds = graph.getGraphBounds().clone();
-      // Union with the geometry: shapes measured via getBBox can report less (e.g. no layout yet)
-      const geo = graph.getBoundingBoxFromGeometry(cells, true);
-      if (geo) {
-        const s0 = view.scale;
-        const scaled = new Rectangle(geo.x * s0, geo.y * s0, geo.width * s0, geo.height * s0);
-        if (bounds.width > 0 || bounds.height > 0) bounds.add(scaled);
-        else bounds.setRect(scaled.x, scaled.y, scaled.width, scaled.height);
+      const place = (cells: Cell[]): Rectangle => {
+        graph.addCells(cells, graph.getDefaultParent(), null, null, null);
+        const bounds = graph.getGraphBounds().clone();
+        // Union with the geometry: shapes measured via getBBox can report less (e.g. no layout yet)
+        const geo = graph.getBoundingBoxFromGeometry(cells, true);
+        if (geo) {
+          const s0 = view.scale;
+          const scaled = new Rectangle(geo.x * s0, geo.y * s0, geo.width * s0, geo.height * s0);
+          if (bounds.width > 0 || bounds.height > 0) bounds.add(scaled);
+          else bounds.setRect(scaled.x, scaled.y, scaled.width, scaled.height);
+        }
+        return bounds;
+      };
+      let cells = createCellsForEntry(entry);
+      let bounds = place(cells);
+      const looseEdges = isLooseEdges(cells);
+      if (preview?.minEdgeScale && looseEdges) {
+        const k = edgePreviewFactor(
+          bounds.width,
+          bounds.height,
+          (opts.width ?? THUMB_SIZE) - 2 * border,
+          (opts.height ?? THUMB_SIZE) - 2 * border,
+          preview.minEdgeScale,
+        );
+        if (k < 1) {
+          // long lines and arrows: drawn shorter, so that arrowheads and dashes stay visible
+          model.clear();
+          cells = createCellsForEntry(entry);
+          scaleEdges(cells, k);
+          bounds = place(cells);
+        }
       }
       const bw = Math.max(bounds.width, 1);
       const bh = Math.max(bounds.height, 1);
+      let cropped = false;
 
       let width: number;
       let height: number;
@@ -227,9 +281,16 @@ export class ThumbnailRenderer {
       } else {
         width = opts.width ?? THUMB_SIZE;
         height = opts.height ?? THUMB_SIZE;
-        let s = Math.floor(Math.min((width - 2 * border) / bw, (height - 2 * border) / bh) * 100) / 100;
-        if (opts.maxScale != null) s = Math.min(s, opts.maxScale);
-        if (!(s > 0)) s = 0.01;
+        const fit = fitPreview(bw, bh, width - 2 * border, height - 2 * border, {
+          maxScale: opts.maxScale ?? preview?.maxScale,
+          minExtent: opts.minExtent,
+          // lines and arrows are drawn shorter instead (their ends matter: arrowheads)
+          cropShort: looseEdges ? undefined : preview?.cropShort,
+          maxCrop: preview?.maxCrop,
+          minCropSide: preview?.minCropSide,
+        });
+        const s = fit.scale;
+        cropped = fit.cropped;
         if (opts.maxScale != null) {
           // previews shrink the box to the drawing
           width = Math.ceil(bw * s + 2 * border);
@@ -247,13 +308,14 @@ export class ThumbnailRenderer {
       svg.setAttribute('width', String(width));
       svg.setAttribute('height', String(height));
       svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-      svg.setAttribute('class', 'rd-drawio-thumb-svg');
+      svg.setAttribute('class', cropped ? 'rd-drawio-thumb-svg rd-drawio-thumb-cropped' : 'rd-drawio-thumb-svg');
       svg.style.cssText = `width:${width}px;height:${height}px;overflow:hidden;pointer-events:none;`;
       return svg;
     } finally {
       model.clear();
       view.scaleAndTranslate(1, 0, 0);
       if (opts.light) setGraphColorMode(graph, null);
+      graph.cellRenderer.minSvgStrokeWidth = DRAWIO_MIN_STROKE;
     }
   }
 

@@ -190,4 +190,44 @@ test.describe('draw.io palettes in the maxGraph editor', () => {
     await page.reload();
     await expect(ertmsTab).toBeHidden();
   });
+
+  test('palette tiles: railway symbols keep their proportions, long lines stay visible, wide drawings are cropped', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('#tabs-container .tab-button.active')).toHaveCount(1);
+    const ertms = page.locator('#drawio-palette-container section[data-palette-id="ertms"]');
+    await expect(ertms.locator('.rd-dp-item')).toHaveCount(18);
+    await expect.poll(() => ertms.locator('.rd-dp-thumb-ready').count(), { timeout: 15000 }).toBe(18);
+    /** Drawn box (px) and thinnest visible stroke of a tile, by its title. */
+    const measure = (title: string): Promise<{ w: number; h: number; tileW: number; minStroke: number; cropped: boolean }> =>
+      ertms.locator(`.rd-dp-item[title="${title}"] svg`).evaluate((svg) => {
+        const box = svg.getBoundingClientRect();
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, minStroke = Infinity;
+        for (const el of Array.from(svg.querySelectorAll<SVGGraphicsElement>('path, rect, ellipse'))) {
+          const cs = getComputedStyle(el);
+          const stroked = cs.stroke !== 'none' && !cs.stroke.startsWith('rgba(0, 0, 0, 0)');
+          if (!stroked && (cs.fill === 'none' || cs.fill.startsWith('rgba(0, 0, 0, 0)'))) continue;
+          const r = el.getBoundingClientRect();
+          x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom);
+          if (stroked) minStroke = Math.min(minStroke, parseFloat(cs.strokeWidth));
+        }
+        return { w: x1 - x0, h: y1 - y0, tileW: box.width, minStroke, cropped: svg.classList.contains('rd-drawio-thumb-cropped') };
+      });
+    // captioned railway tiles are wider than the draw.io ones (56 vs 36 px)
+    const signal = await measure('Signal Right 3');
+    expect(signal.tileW).toBe(56);
+    expect(signal.w).toBeGreaterThan(40);
+    // a 12×12 balise is drawn smaller than the 50×20 signal (scale cap), not tile-filling
+    const balise = await measure('Balise Left');
+    expect(balise.h).toBeLessThan(20);
+    expect(balise.w).toBeLessThan(signal.w / 2);
+    // the 345-unit Distance arrow: drawn shorter with a visible stroke, not cropped
+    const distance = await measure('Distance');
+    expect(distance.minStroke).toBeGreaterThanOrEqual(1);
+    expect(distance.cropped).toBe(false);
+    expect(distance.w).toBeGreaterThan(30);
+    // the 455×55 gradient profile is cropped to a legible height
+    const gradient = await measure('Gradient');
+    expect(gradient.cropped).toBe(true);
+    expect(gradient.h).toBeGreaterThan(9);
+  });
 });

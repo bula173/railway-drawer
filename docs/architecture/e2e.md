@@ -14,7 +14,8 @@
   attributes and styles, hidden pages unchanged, stable re-export; Templates > Import… of the ERTMS library
   (37 entries) and Export… as `<mxlibrary>`.
 - `tests/e2e/drawio-palette.spec.ts` (any port): Shapes tab (no draw.io/Stencils tabs) renders the palettes, one merged "General" (no "Basic" section/menu entry, flag migration, merged app shapes insert, search without duplicates), "More shapes…" toggles, inserts keep draw.io styles, autosave
-  writes real draw.io shape names.
+  writes real draw.io shape names; palette tiles (preview-fit.ts): ERTMS tiles 56 px wide, a balise drawn smaller than a
+  signal, the Distance arrow shortened with a >= 1 px stroke, the Gradient profile cropped to a legible height.
 - `tests/e2e/share.spec.ts` (any port): Share dialog, `#R` link round trip into a fresh browser context, downloads.
   Provider sections: "Not configured — <reason>" (user text), admin steps (`availability.details`: VITE_* variables, app
   registrations) + `helpUrl` ("Setup guide") only in the collapsed "How to enable" disclosure (`share-provider-<id>-howto`);

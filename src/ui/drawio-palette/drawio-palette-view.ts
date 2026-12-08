@@ -22,7 +22,8 @@ import {
   writeStoredLibraries,
 } from './library-adapter';
 import type { StoredLibrary } from './library-adapter';
-import { THUMB_SIZE, ThumbnailRenderer } from './thumbnail-renderer';
+import { THUMB_SIZE, ThumbnailRenderer, WIDE_THUMB_WIDTH } from './thumbnail-renderer';
+import { PALETTE_PREVIEW, RAILWAY_PREVIEW } from './preview-fit';
 import { loadPalette, loadPaletteCatalogue } from '../../drawio-shapes/palettes';
 import type { PaletteCatalogue } from '../../drawio-shapes/palettes';
 import type { PaletteViewInternals } from './view-internals';
@@ -360,8 +361,10 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
     const entry = pendingThumbs.get(host);
     if (!entry) return;
     pendingThumbs.delete(host);
+    // captioned (railway) tiles: wider box, common scale cap, long drawings cropped (preview-fit.ts)
+    const wide = host.classList.contains('rd-dp-thumb-wide');
     renderer
-      .thumbnail(entry, THUMB_SIZE)
+      .thumbnail(entry, wide ? WIDE_THUMB_WIDTH : THUMB_SIZE, THUMB_SIZE, wide ? RAILWAY_PREVIEW : PALETTE_PREVIEW)
       .then((svg) => {
         if (destroyed) return;
         host.replaceChildren(svg);
@@ -476,7 +479,8 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
     const token = previewToken;
     previewTimer = setTimeout(() => {
       renderer
-        .render(entry, { width: 200, height: 200, maxScale: 1, border: 4 })
+        // at most scale 1, but small symbols (a 12×12 balise) at least 72 px
+        .render(entry, { width: 200, height: 200, maxScale: 1, minExtent: 72, border: 4 })
         .then((svg) => {
           if (token !== previewToken || destroyed) return;
           const title = el('div', 'rd-dp-preview-title', entry.title);
@@ -502,8 +506,10 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
     item.title = entry.title;
     item.setAttribute('role', 'button');
     item.setAttribute('aria-label', entry.title || entry.id);
-    const thumb = el('div', 'rd-dp-thumb');
-    thumb.style.width = `${THUMB_SIZE}px`;
+    const wide = captioned.has(cat.id);
+    const thumb = el('div', wide ? 'rd-dp-thumb rd-dp-thumb-wide' : 'rd-dp-thumb');
+    const thumbWidth = wide ? WIDE_THUMB_WIDTH : THUMB_SIZE;
+    thumb.style.width = `${thumbWidth}px`;
     thumb.style.height = `${THUMB_SIZE}px`;
     item.appendChild(thumb);
     if (captioned.has(cat.id) && entry.title) item.appendChild(el('span', 'rd-dp-caption', entry.caption ?? entry.title));
@@ -527,7 +533,7 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
       evt.dataTransfer.effectAllowed = 'copy';
       evt.dataTransfer.setData(PALETTE_DRAG_TYPE, `${cat.id}\n${entry.id}`);
       if (thumb.querySelector('svg') && typeof evt.dataTransfer.setDragImage === 'function') {
-        evt.dataTransfer.setDragImage(thumb, THUMB_SIZE / 2, THUMB_SIZE / 2);
+        evt.dataTransfer.setDragImage(thumb, thumbWidth / 2, THUMB_SIZE / 2);
       }
     });
     item.addEventListener('mouseenter', () => showPreview(entry, item));
@@ -1120,7 +1126,7 @@ export function createDrawioPaletteView(options: DrawioPaletteViewOptions): Draw
         const cat = byId.get(paletteId);
         return cat ? createItem(cat, entry) : null;
       },
-      thumbnail: (entry, size) => renderer.thumbnail(entry, size),
+      thumbnail: (entry, size) => renderer.thumbnail(entry, size, size, PALETTE_PREVIEW),
       shownSignatures: () => {
         const out = new Set<string>();
         for (const cat of categories) {
