@@ -11,6 +11,7 @@ import { shouldIgnoreGraphShortcut } from '../../core/keyboard-guard';
 import { STATE_SHORTCUTS, stateShortcutCommand } from '../../railway/state-shortcuts';
 import { DRAWIO_MENU_PREFIX, executeDrawioMenuAction } from '../../drawio-shapes/behaviour/menu';
 import { isCanvasProblemsOn, toggleCanvasProblems } from '../../railway/live-problems';
+import { isAutoOccupancyOn, toggleAutoOccupancy } from '../../railway/auto-occupancy-hook';
 import type { ShortcutSpec } from '../shortcut-keys';
 import { isMod } from './keymap';
 import type { Command } from './types';
@@ -83,6 +84,13 @@ export const railwayCommands: readonly Command[] = [
     },
   },
   { id: 'railwayChecks', label: 'Run Checks', run: () => emit('railway-checks-request') },
+  // Railway > Object State > Auto-occupy Under Trains (src/railway/auto-occupancy-hook.ts, persisted, default on)
+  {
+    id: 'toggleAutoOccupancy',
+    label: 'Auto-occupy Under Trains',
+    isChecked: () => isAutoOccupancyOn(),
+    run: () => toggleAutoOccupancy(),
+  },
   // ---- problems on the canvas (src/railway/live-problems.ts: badges from the live checks run)
   {
     id: 'toggleCanvasProblems',

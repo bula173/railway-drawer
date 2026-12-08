@@ -27,8 +27,14 @@ export const POSITION_ATTR = 'rdPosition';
 export const BASE_STYLE_ATTR = 'rdBaseStyle';
 /** On a set route: JSON of the points positions before "Set route" (`{"W1": "normal", "W2": ""}`). */
 export const ROUTE_RESTORE_ATTR = 'rdRouteRestore';
+/**
+ * On a track section occupied by Auto-occupy Under Trains (auto-occupancy.ts): the state it had
+ * before (`none`: no state), put back when no train covers it any more. Sections without it were
+ * occupied by hand and stay occupied.
+ */
+export const AUTO_OCCUPIED_ATTR = 'rdAutoOccupied';
 /** Attributes that only hold runtime state (not infrastructure data): kept out of railML. */
-export const RUNTIME_STATE_ATTRS: ReadonlySet<string> = new Set([STATE_ATTR, ASPECT_ATTR, BASE_STYLE_ATTR, ROUTE_RESTORE_ATTR]);
+export const RUNTIME_STATE_ATTRS: ReadonlySet<string> = new Set([STATE_ATTR, ASPECT_ATTR, BASE_STYLE_ATTR, ROUTE_RESTORE_ATTR, AUTO_OCCUPIED_ATTR]);
 
 export type StateDimension = 'state' | 'aspect' | 'position';
 export const STATE_DIMENSIONS: readonly StateDimension[] = ['state', 'aspect', 'position'];

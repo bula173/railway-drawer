@@ -76,7 +76,7 @@
   Import ▸ draw.io File (New Tab) / railML / Railway Script / Image as Custom Shape, Export ▸ Download .drawio (`export`) /
   PNG / SVG / railML / Railway Script / Railway Data ▸ / Scenario ▸, Share…, Print), Edit, View (zoom, Grid = the toolbar grid
   button = Properties > Canvas grid via `grid-toggle.ts`, Dark Mode, ERTMS Tab, Connection Arrows), Arrange, **Railway**
-  (route tool + tables, Update Route Paths, Recalculate km, Edit Data…, Run Checks, Railway Script Editor, Object State ▸,
+  (route tool + tables, Update Route Paths, Recalculate km, Edit Data…, Run Checks, Railway Script Editor, Object State ▸ (incl. the Auto-occupy Under Trains checkbox, object-states.md),
   Snap to Track, Show Routes, km Ruler), Extras (PlantUML Editor, Design Custom Shapes…, Scenario from Description…), Help. Each `data-action` exists once. Submenus =
   `.menu-submenu[data-submenu]` > `.menu-submenu-title` (aria-haspopup, aria-expanded) + `.menu-submenu-list` (role=menu,
   nestable), shown by CSS :hover / :focus-within; → / Enter open on the first item, ← / Esc back to the title. e2e:

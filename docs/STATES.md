@@ -107,6 +107,24 @@ Route commands (`runRouteCommand`, one undo step each):
 **Occupy / Free Sections Under Train**: track sections (lines, not TC markers) within 30 units of the
 train's base line, else tracks.
 
+**Auto-occupy Under Trains** (Railway > Object State, on by default, remembered in the browser): when
+you move a train (drag, arrow keys, drop or paste a train, AI `place_on_track` / a move without follow),
+the track sections under it become **occupied** and the sections it left get back the state they had
+before (free, or e.g. reserved by a set route). The move and the occupancy are **one undo step**.
+
+- Under the train = the section lines below its drawn symbol (the nearest line, at least 5 units of
+  overlap: a parallel track or a section the train only touches is not taken), plus the sections its
+  km extent covers (front `rdKm`, `rdLength` or 200 m, direction, track).
+- Only occupancy the train set is taken back: such a section carries `rdAutoOccupied` (its previous
+  state). A section you occupied by hand stays occupied when a train leaves it; a section you changed
+  while a train stood on it is no longer the train's.
+- AI `set_states {at, follow: true}` sets the states itself; auto-occupy does not change them then, it
+  only records that the train owns the occupied sections (so dragging the train later frees them).
+- A moved train that has a km gets its `rdKm` / `rdTrackId` from where it is drawn.
+- Opening a file, switching pages or inserting a template / a pasted layout (with its track sections)
+  keeps the states as drawn; the next move of its train takes over. Switch it off in the menu to place
+  trains without touching the states.
+
 ## UI
 
 - Context menu on a typed object: **State ▸**, **Aspect ▸** (signals), **Position ▸** (points) with the
@@ -114,8 +132,8 @@ train's base line, else tracks.
   Route on routes, Occupy / Free Sections Under Train on trains, Reset State. Several selected objects
   are set together (only those that allow the value), one undo step.
 - Railway > Object State ▸: State ▸, Signal Aspect ▸, Points Position ▸, Set / Occupy / Release Route,
-  Occupy Sections Under Train, Reset State, Reset All States, State Legend (legend over the canvas,
-  localStorage `rd.railway.stateLegend`).
+  Occupy Sections Under Train, Auto-occupy Under Trains (on/off, localStorage `rd.railway.autoOccupancy`),
+  Reset State, Reset All States, State Legend (legend over the canvas, localStorage `rd.railway.stateLegend`).
 - Data panel: "State" / "Aspect" selects for objects with states; the points' Position field applies
   its look too.
 - Keyboard (selected objects; `src/railway/state-shortcuts.ts`, dispatched by install-railway-states.ts):

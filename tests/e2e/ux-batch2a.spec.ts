@@ -79,6 +79,7 @@ test('Railway menu: route tools, data, checks and toggles; mouse and keyboard; g
     'railwayState:occupyRoute',
     'railwayState:releaseRoute',
     'railwayState:occupyUnderTrain',
+    'toggleAutoOccupancy',
     'railwayState:reset',
     'railwayState:resetAll',
     'railwayState:toggleLegend',

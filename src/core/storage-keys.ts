@@ -77,6 +77,8 @@ export const STORAGE_KEYS = {
   narrowBannerDismissed: 'rd.narrowBanner.dismissed',
   /** PlantUML server URL. */
   plantumlServer: 'rd.plantuml.server',
+  /** Railway > Object State > Auto-occupy Under Trains on/off ('1' | '0', default on; railway/auto-occupancy-hook.ts). */
+  railwayAutoOccupancy: 'rd.railway.autoOccupancy',
   /** Railway km ruler on/off ('1' | '0'). */
   railwayKmRuler: 'rd.railway.kmRuler',
   /** Railway live checks on/off ('1' | '0'). */

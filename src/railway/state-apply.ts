@@ -21,6 +21,7 @@ import { allCells, getCellKind, isElementValue, readAttr, readObjectId, setRailw
 import { parsePointsList } from './routes';
 import type { BaseStyles, SchemeId, StateDimension, TargetRole } from './states';
 import {
+  AUTO_OCCUPIED_ATTR,
   BASE_STYLE_ATTR,
   DIMENSION_ATTR,
   ROUTE_RESTORE_ATTR,
@@ -314,8 +315,8 @@ export function applicableCells(cells: Cell[], dimension: StateDimension, value?
  */
 export function resetObjectStates(graph: Graph, cells: Cell[]): Cell[] {
   const items: StateItem[] = cells
-    .filter((cell) => hasRuntimeState(cell) || !!readAttr(cell, ROUTE_RESTORE_ATTR))
-    .map((cell) => ({ cell, change: { state: null, aspect: null, attrs: { [ROUTE_RESTORE_ATTR]: null } }, lookless: ['position'] }));
+    .filter((cell) => hasRuntimeState(cell) || !!readAttr(cell, ROUTE_RESTORE_ATTR) || !!readAttr(cell, AUTO_OCCUPIED_ATTR))
+    .map((cell) => ({ cell, change: { state: null, aspect: null, attrs: { [ROUTE_RESTORE_ATTR]: null, [AUTO_OCCUPIED_ATTR]: null } }, lookless: ['position'] }));
   return applyObjectStates(graph, items);
 }
 

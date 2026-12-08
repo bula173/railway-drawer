@@ -82,6 +82,7 @@ import {
 } from './connections';
 import { installPanning } from './pan';
 import { installHoverArrowConnectionHooks } from './hover-arrows';
+import { installAutoOccupancy } from '../railway/auto-occupancy-hook';
 
 export type GraphProfile = 'editor' | 'view' | 'thumbnail';
 
@@ -217,6 +218,9 @@ export const GRAPH_INSTALLERS: readonly GraphInstaller[] = [
   { name: 'layer-default-parent', profiles: EDITOR, install: installLayerDefaultParent },
   // the context menu decides what a right-click selects (context-menu.ts)
   { name: 'popup-selection-off', profiles: EDITOR, install: disableSelectOnPopup },
+  // ---- railway
+  // track sections under trains become occupied in the edit that moved the train (one undo step; logic lazy)
+  { name: 'auto-occupancy', profiles: EDITOR, install: installAutoOccupancy },
 ];
 
 /** The installer names of a profile, in order (tests, diagnostics). */
