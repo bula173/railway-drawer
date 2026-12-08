@@ -1,7 +1,8 @@
 /**
  * @file templates.spec.ts
  * @brief Templates in the main editor: the ERTMS palette shows only the simple elements, the
- *        Templates tab lists the 19 built-in ERTMS templates, and user templates are saved
+ *        Templates tab lists the 19 built-in ERTMS templates and the 30 SUBSET-026 procedures (one opens
+ *        with its scenario steps), and user templates are saved
  *        ("Save as Template…"), survive a reload, insert, rename and delete.
  *
  * Runs on any port (no draw.io server is involved). The diagram is checked through the 5 s
@@ -101,6 +102,38 @@ test.describe('templates', () => {
     await builtin.nth(2).dragTo(page.locator('#graph-container'), { targetPosition: { x: 300, y: 250 } });
     await waitForCached(page, 'Entrance Route');
 
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('the "ETCS – SUBSET-026 rozdz. 5" group lists 30 procedures; one opens with its scenario and no problem badge', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    await freshApp(page);
+    await openLeftTab(page, 'templates');
+    const section = page.locator('#templates-panel [data-section="builtin-1"]');
+    await expect(section.locator('.rd-tpl-section-title')).toHaveText('ETCS – SUBSET-026 rozdz. 5 (30)');
+    const tiles = section.locator('.rd-tpl-tile');
+    await expect(tiles).toHaveCount(30);
+    await expect(tiles.first().locator('.rd-tpl-name')).toHaveText('5.4 Start of Mission – L2, valid position');
+    // thumbnails render when the tiles scroll into view (below the ERTMS group)
+    await tiles.first().scrollIntoViewIfNeeded();
+    await expect(section.locator('.rd-tpl-thumb-ready').first()).toBeVisible({ timeout: 15_000 });
+    // search finds them by section number
+    await page.locator('#templates-panel .rd-tpl-search').fill('5.10');
+    await expect(tiles).toHaveCount(5);
+    await page.locator('#templates-panel .rd-tpl-search').fill('');
+
+    const tile = tiles.filter({ has: page.locator('.rd-tpl-name', { hasText: /^5\.5 End of Mission$/ }) });
+    await tile.click();
+    await page.locator('.rd-tpl-popover [data-action="open"]').click();
+    await expect(page.locator('#tabs-container .tab-button.active')).toContainText('5.5 End of Mission');
+    const steps = await page.evaluate(async () => {
+      const registry = await import('/src/services/service-registry.ts' as string);
+      return registry.ServiceRegistry.getTabManager().getActiveTab().document.scenarios.list().map((s: { steps: unknown[] }) => s.steps.length);
+    });
+    expect(steps).toEqual([3]);
+    await page.waitForTimeout(1500);
+    await expect(page.locator('[data-testid="problem-badge"]')).toHaveCount(0);
     expect(pageErrors).toEqual([]);
   });
 

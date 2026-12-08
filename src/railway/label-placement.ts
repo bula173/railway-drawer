@@ -307,14 +307,19 @@ export function placeLabels(model: GraphDataModel, only?: ReadonlySet<Cell>): nu
 
 /**
  * The movable IDs (sections, axle counters, points...) whose label lies under one of `cells` (a
- * train that moved onto them): placeLabels moves them clear together with the trains' own IDs.
+ * train that moved onto them) or in one of the boxes `also` (where a train stood: an ID it pushed
+ * aside goes back to a clear place once the train has left): placeLabels moves them clear together
+ * with the trains' own IDs.
  */
-export function labelsCoveredBy(model: GraphDataModel, cells: readonly Cell[]): Set<Cell> {
+export function labelsCoveredBy(model: GraphDataModel, cells: readonly Cell[], also: readonly Rect[] = []): Set<Cell> {
   const out = new Set<Cell>();
-  const boxes = cells.flatMap((c) => {
-    const b = absoluteBounds(c);
-    return b ? [shrink({ x: b.x, y: b.y, w: b.width, h: b.height }, 0.5)] : [];
-  });
+  const boxes = [
+    ...cells.flatMap((c) => {
+      const b = absoluteBounds(c);
+      return b ? [shrink({ x: b.x, y: b.y, w: b.width, h: b.height }, 0.5)] : [];
+    }),
+    ...also.map((b) => shrink(b, 0.5)),
+  ];
   const root = model.getRoot();
   if (!root || boxes.length === 0) return out;
   for (const layer of root.getChildren()) {

@@ -24,6 +24,8 @@ import {
   TemplateStore,
 } from '..';
 import type { DiagramTemplate } from '..';
+import { S026_TEMPLATES_DIR, s026TemplatesFromIndex } from '../s026-templates';
+import { openTemplateInNewTab } from '../built-in-templates';
 
 const ROOT = resolve(__dirname, '../../../..');
 const STYLE_G = 'rounded=1;fillColor=#ff0000;';
@@ -244,6 +246,30 @@ describe('with the app (TabManager)', () => {
     expect(() => openTemplateAsNewDiagram(tm, broken)).toThrow();
     expect(tm.getAllTabs()).toHaveLength(2);
     expect(tm.getActiveTab()!.id).toBe(id);
+  });
+
+  it('opens a SUBSET-026 template (whole project file) as a new tab with its scenario steps', async () => {
+    const tm = tabManager!;
+    const dir = resolve(ROOT, 'public', S026_TEMPLATES_DIR);
+    const index = JSON.parse(readFileSync(resolve(dir, 'index.json'), 'utf8'));
+    const [template] = s026TemplatesFromIndex(index, `${dir}/`).filter((t) => t.id === 's026-05');
+    const project = readFileSync(resolve(dir, '05-end-of-mission.drawio'), 'utf8');
+    const loadProject = vi.fn(async () => project);
+    const id = await openTemplateInNewTab(tm, { ...template, loadProject });
+    expect(loadProject).toHaveBeenCalledTimes(1);
+    const tab = tm.getActiveTab()!;
+    expect(tab.id).toBe(id);
+    expect(tab.name).toBe('5.5 End of Mission');
+    expect(tm.getAllTabs()).toHaveLength(2);
+    const scenarios = tab.document.scenarios.list();
+    expect(scenarios).toHaveLength(1);
+    expect(scenarios[0].steps.length).toBe(index.templates.find((e: { id: string }) => e.id === 's026-05').steps);
+    expect(tab.graph.getDefaultParent().getChildCount()).toBeGreaterThan(10);
+
+    // a template without a project file opens its drawing (openTemplateAsNewDiagram)
+    const plain = await openTemplateInNewTab(tm, ertmsTemplates[2]);
+    expect(tm.getActiveTab()!.id).toBe(plain);
+    expect(tm.getAllTabs()).toHaveLength(3);
   });
 
   it('"Save as template…" stores the selection under the given name', async () => {

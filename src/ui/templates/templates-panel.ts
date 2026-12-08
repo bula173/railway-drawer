@@ -22,6 +22,7 @@ import { templateMatches, templateToPaletteEntry } from './template-types';
 import type { DiagramTemplate } from './template-types';
 
 export const TEMPLATE_DRAG_TYPE = 'application/x-rd-template';
+const DEFAULT_GROUP = 'ERTMS templates';
 export const TEMPLATE_THUMB_WIDTH = 200;
 export const TEMPLATE_THUMB_HEIGHT = 120;
 /** Hover preview size (the whole layout, readable labels). */
@@ -37,11 +38,11 @@ export interface TemplateThumbnails {
 export interface TemplatesPanelOptions {
   container: HTMLElement;
   store: TemplateStore;
-  /** The built-in templates (ERTMS scenarios). */
+  /** The built-in templates (ERTMS scenarios, SUBSET-026 procedures; sections by `group`). */
   loadBuiltIns: () => Promise<DiagramTemplate[]>;
   /** Graph that insertions go to (the active tab's). */
   getGraph: () => Graph | null;
-  openAsNewDiagram: (template: DiagramTemplate) => void;
+  openAsNewDiagram: (template: DiagramTemplate) => void | Promise<unknown>;
   /** "Save selection…" button (the app's Save as template… action). */
   saveAsTemplate: () => void;
   /** draw.io library parser (the engine's parseMxLibrary). */
@@ -111,13 +112,20 @@ export function createTemplatesPanel(options: TemplatesPanelOptions): TemplatesP
   toolbar.appendChild(search);
   const list = el('div', 'rd-tpl-list');
 
-  const builtInSection = el('section', 'rd-tpl-section');
-  builtInSection.dataset.section = 'builtin';
-  const builtInHeader = el('div', 'rd-tpl-section-header');
-  const builtInTitle = el('h3', 'rd-tpl-section-title', 'ERTMS templates');
-  builtInHeader.appendChild(builtInTitle);
-  const builtInGrid = el('div', 'rd-tpl-grid');
-  builtInSection.append(builtInHeader, builtInGrid);
+  /** One section per built-in group (`group`, default ERTMS): the first is data-section="builtin". */
+  const builtInSections = el('div', 'rd-tpl-groups');
+  const builtInGroup = (title: string, n: number): { title: HTMLElement; grid: HTMLElement } => {
+    const section = el('section', 'rd-tpl-section');
+    section.dataset.section = n === 0 ? 'builtin' : `builtin-${n}`;
+    const header = el('div', 'rd-tpl-section-header');
+    const h = el('h3', 'rd-tpl-section-title', title);
+    header.appendChild(h);
+    const grid = el('div', 'rd-tpl-grid');
+    section.append(header, grid);
+    builtInSections.appendChild(section);
+    return { title: h, grid };
+  };
+  const { title: builtInTitle, grid: builtInGrid } = builtInGroup(DEFAULT_GROUP, 0);
 
   const userSection = el('section', 'rd-tpl-section');
   userSection.dataset.section = 'user';
@@ -136,7 +144,7 @@ export function createTemplatesPanel(options: TemplatesPanelOptions): TemplatesP
   const userGrid = el('div', 'rd-tpl-grid');
   userSection.append(userHeader, userGrid);
 
-  list.append(userSection, builtInSection);
+  list.append(userSection, builtInSections);
   root.append(toolbar, list);
   options.container.appendChild(root);
 
@@ -211,10 +219,13 @@ export function createTemplatesPanel(options: TemplatesPanelOptions): TemplatesP
   }
 
   function doOpen(template: DiagramTemplate): void {
-    try {
-      options.openAsNewDiagram(template);
-    } catch (err) {
+    const failed = (err: unknown): void => {
       notify.error(`Could not open "${template.name}": ${err instanceof Error ? err.message : String(err)}`);
+    };
+    try {
+      void Promise.resolve(options.openAsNewDiagram(template)).catch(failed);
+    } catch (err) {
+      failed(err);
     }
   }
 
@@ -453,8 +464,17 @@ export function createTemplatesPanel(options: TemplatesPanelOptions): TemplatesP
       builtInGrid.replaceChildren(el('div', 'rd-tpl-empty', 'Could not load the ERTMS templates'));
       return;
     }
-    const n = fillGrid(builtInGrid, builtIns, 'No built-in templates');
-    builtInTitle.textContent = `ERTMS templates (${query ? `${n}/` : ''}${builtIns.length})`;
+    while (builtInSections.children.length > 1) builtInSections.lastChild!.remove();
+    const groups = new Map<string, DiagramTemplate[]>([[DEFAULT_GROUP, []]]);
+    for (const t of builtIns) {
+      const g = t.group ?? DEFAULT_GROUP;
+      groups.set(g, [...(groups.get(g) ?? []), t]);
+    }
+    [...groups].forEach(([group, templates], i) => {
+      const { title, grid } = i === 0 ? { title: builtInTitle, grid: builtInGrid } : builtInGroup(group, i);
+      const n = fillGrid(grid, templates, 'No built-in templates');
+      title.textContent = `${group} (${query ? `${n}/` : ''}${templates.length})`;
+    });
   }
 
   function renderAll(): void {

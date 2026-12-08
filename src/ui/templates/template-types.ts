@@ -20,6 +20,13 @@ export interface DiagramTemplate {
   /** Extra search terms (lower case). */
   tags?: string;
   builtIn: boolean;
+  /** Built-in group (panel section title); default "ERTMS templates". */
+  group?: string;
+  /**
+   * The whole project file (draw.io `<mxfile>` with pages and sections, e.g. scenario steps), fetched on
+   * "Open as new diagram"; `xml` (its first page) is the thumbnail and what "Insert into diagram" adds.
+   */
+  loadProject?: () => Promise<string>;
   /** ms since epoch (user templates). */
   created?: number;
   updated?: number;

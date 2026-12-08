@@ -63,6 +63,10 @@ Steps (deterministic; entries that do not change keep their exact bytes):
       rear of the mast and a small "BG<n>" label (numbered after the drawn groups, placed clear of
       signals, texts and other balises); also where a block between two signals cannot fit both
       the BG distance (<= 50 m) and the signal spacing (>= 200 m) with the drawn groups;
+    - overlaps (rule overlap-length, >= 50 m, once routes are drawn): where the track beyond the last
+      main signal of a direction (the overlap of a route ending there) is shorter than OVERLAP_SHORT_M,
+      the track line and so its last section is lengthened at that end to OVERLAP_M (6 templates; the
+      drawn tail was 25..41 m by the rule);
     - km: every track 0.000 .. its length in metres; a piecewise mapping from x to km (base scale
       KM_SCALE m per px, stretched so every BG lies 0..45 m in rear of its signal and consecutive
       main signals of a direction lie >= 210 m apart, monotonic) gives signals (symbol centre),
@@ -673,6 +677,11 @@ BG_MAX_M = 45.0
 BG_TARGET_M = 30.0
 # rule signal-spacing (at least 200 m): consecutive main signals of a direction get at least this
 SPACING_M = 210.0
+# rule overlap-length (at least 50 m): the track beyond the last main signal of a direction (the overlap of
+# a route ending there) shorter than OVERLAP_SHORT_M (at the km mapping) is drawn OVERLAP_M long (extend_for_overlap;
+# the rule measures from the signal's place on the track, a few metres short of the km mapping's centre)
+OVERLAP_SHORT_M = 60.0
+OVERLAP_M = 70.0
 # an added balise group: its balise this far in rear of the signal's mast (px)
 NEW_BG_OFFSET = 12
 BALISE_STYLE = 'triangle;whiteSpace=wrap;html=1;textShadow=0;shadow=0;'
@@ -923,6 +932,39 @@ def add_missing_balise_groups(model, lines, sig_info, texts, border):
     return added
 
 
+def extend_for_overlap(model, lines, sig_info, border, legs):
+    """Rule overlap-length (at least 50 m): a route drawn later to the last main signal of a direction
+    on a track gets the track section beyond it as its overlap, which ends at the track's end. Where that
+    stretch is shorter than OVERLAP_SHORT_M (km_mapping), the track line is lengthened at that end (the drawn
+    line, so the last section drawn on it is longer, at KM_SCALE) until it reaches OVERLAP_M. Only where
+    a route can end there (another main signal of the direction on the track) and no points leg starts
+    at that end. Returns report lines."""
+    report = []
+    for line in lines:
+        infos = [i for i in sig_info if i['line'] is line]
+        for direction in ('nominal', 'reverse'):
+            mains = sorted((i for i in infos if i['type'] == 'main' and i['dir'] == direction),
+                           key=lambda i: signal_centre(i)[0], reverse=direction == 'reverse')
+            if len(mains) < 2:
+                continue
+            last = mains[-1]
+            end = 'x1' if direction == 'nominal' else 'x0'
+            if any(abs(p[0] - line[end]) <= 8 and abs(p[1] - line['y']) <= 8 for _el, s, t in legs for p in (s, t)):
+                continue
+            km, _missing, _short = km_mapping(line, infos, triangles_on(model, line), border)
+            c = signal_centre(last)[0]
+            tail = km(line['x1']) - km(c) if direction == 'nominal' else km(c)
+            if tail >= OVERLAP_SHORT_M - 1e-6:
+                continue
+            grow = math.ceil((OVERLAP_M - tail) / KM_SCALE)
+            line[end] += grow if direction == 'nominal' else -grow
+            for p in model.geo(line['rep']).findall('mxPoint'):
+                if p.get('as') in ('sourcePoint', 'targetPoint') and abs(num(p.get('x')) - (line[end] - (grow if direction == 'nominal' else -grow))) < 0.5:
+                    p.set('x', fmt(line[end]))
+            report.append(f"{line['id']}: track lengthened {grow} px beyond {last['id']} (overlap {tail:.1f} m -> {tail + grow * KM_SCALE:.1f} m)")
+    return report
+
+
 def km_text(metres):
     return f'{metres / 1000:.3f}'
 
@@ -1113,6 +1155,7 @@ def annotate_template(xml, report):
     # ---- level border and missing balise groups (the live checks, see add_missing_balise_groups)
     border = level_border(model, texts, lines)
     new_balises = add_missing_balise_groups(model, lines, sig_info, texts, border)
+    overlap_report = extend_for_overlap(model, lines, sig_info, border, legs)
 
     balises = []
     for el in list(model.top()):
@@ -1290,6 +1333,7 @@ def annotate_template(xml, report):
         sections_report.append(f"border {border['from']} -> {border['to']} on {border['line']['id']}")
     if new_balises:
         sections_report.append(f'{len(new_balises)} balise group(s) added')
+    sections_report.extend(overlap_report)
     sections_report.extend(km_report)
     report.append('; '.join(sections_report) + (f'; {len(report_ungrouped)} balise(s) without group' if report_ungrouped else ''))
     return model_text(model.doc)

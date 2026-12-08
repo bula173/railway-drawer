@@ -322,7 +322,7 @@ export const insertTemplateTool: Executor = async (target, input) => {
   const mode = input.mode === 'intoTab' || input.mode === 'newTab' ? input.mode : target.openTemplateInNewTab ? 'newTab' : 'intoTab';
   if (mode === 'newTab') {
     if (!target.openTemplateInNewTab) fail('new tabs are not available here: use mode "intoTab"');
-    const name = target.openTemplateInNewTab!(template);
+    const name = await target.openTemplateInNewTab!(template);
     const sig = info.ids.signal ?? [];
     return ok(`Inserted template "${template.name}" as new tab${sig.length ? ` (${sig.slice(0, 4).join(', ')}${sig.length > 4 ? ' …' : ''})` : ''}`, {
       mode,

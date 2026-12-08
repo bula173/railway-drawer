@@ -1,6 +1,6 @@
 /**
  * @file index.ts
- * @brief Diagram templates: built-in ERTMS scenarios and user templates (public API).
+ * @brief Diagram templates: built-in ERTMS scenarios, SUBSET-026 procedures and user templates (public API).
  */
 export type { DiagramTemplate } from './template-types';
 export { templateMatches, templateToPaletteEntry } from './template-types';

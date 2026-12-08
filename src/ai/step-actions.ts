@@ -20,6 +20,7 @@ import { TURN_KM_ATTR, TURN_TRACK_ATTR } from '../railway/lrbg';
 import { describeFollow, findJunction, orientTrain, planTrainFollow, refreshConsistLabels, trackIdOf, trainLabelFor } from '../railway/train-follow';
 import type { FollowPlan } from '../railway/train-follow';
 import { labelsCoveredBy, placeLabels } from '../railway/label-placement';
+import { absoluteBounds } from '../railway/geometry';
 import { findObject, validIdsText } from './tool-kit';
 import type { Input } from './tool-kit';
 
@@ -313,6 +314,12 @@ export function applyMoves(graph: Graph, moves: TrainMove[], objects: RailObject
   const movedCells: Cell[] = [];
   const plans = moves.map((m) => (m.follow && m.fromKm !== null ? planTrainFollow(objects, { train: m.train, fromKm: m.fromKm, toKm: m.km, fromTrack: m.fromTrack, toTrack: m.toTrack, explicit }) : null));
   keepOccupiedUnderTrains(plans, objects);
+  // where the trains stood (their ID above, the symbols' IDs below the line): the IDs they pushed
+  // aside (an axle counter ID onto the signal below) go back to a clear place once they have left
+  const before = moves.flatMap((m) => {
+    const b = absoluteBounds(m.cell);
+    return b ? [{ x: b.x, y: b.y - 16, w: b.width, h: b.height + 40 }] : [];
+  });
   moves.forEach((m, i) => {
     const geo = m.cell.getGeometry();
     if (!geo) return;
@@ -353,7 +360,7 @@ export function applyMoves(graph: Graph, moves: TrainMove[], objects: RailObject
   // ID); a section / axle counter ID the train now stands on moves clear of it
   if (moves.length > 0) {
     const trains = moves.map((m) => m.cell);
-    n += placeLabels(model, new Set([...trains, ...labelsCoveredBy(model, trains)]));
+    n += placeLabels(model, new Set([...trains, ...labelsCoveredBy(model, trains, before)]));
   }
   // radio links (preset radio) come down onto the train where it now is (clear of its ID's new place)
   rerouteRadioLinks(graph, moves.map((m) => m.cell));

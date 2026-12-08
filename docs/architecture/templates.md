@@ -45,8 +45,10 @@
   small `BG<n>` label, numbered after the drawn groups); tracks have km 0.000 .. length, and signals, balises, groups
   and joints `rdKm` + `rdTrackId` from a piecewise x → km mapping (about 3 m per px, stretched so every BG is 0..45 m
   in rear of its signal and main signals of a direction are >= 210 m apart); points legs have `rdLength`. Routes are
-  not part of the templates: a route drawn later to S40 / S6 may report `overlap-length` (the last section beyond
-  them, drawn short, is 25..41 m; `template-semantics.json` lists them), a real property of those partial drawings.
+  not part of the templates; for a route drawn later to the last main signal of a direction, the track beyond it
+  (its overlap) is lengthened where it was drawn shorter than 60 m at the km mapping, to 70 m (6 templates, rule
+  overlap-length >= 50 m: before 25.6..40.5 m, now 61..70 m; `rule-checks.test.ts` draws every route on every
+  built-in template and expects no overlap-length problem).
   Sections drawn ON the track = topology.ts "sections on tracks" (names the pieces, not separate links), so routes,
   snap and the railML export (tracks + `tvdSection`s) work; recolouring a section = its own edge's strokeColor.
   The library stores no `rdState`/`rdAspect` (state feature: defaults free/stop/normal). `insertTemplate` renumbers
@@ -54,6 +56,26 @@
   suspends snap to track. Tests: `src/railway/__tests__/ertms-library-data.test.ts` (typed symbols, sections cover
   every track end to end, unique IDs, double insert, routes found, railML export of every template: structure
   checks clean, no unplaced object, `tvdSection` count = sections, re-import keeps kinds/IDs).
+- **"ETCS – SUBSET-026 rozdz. 5" templates** (second built-in group): the 30 SUBSET-026 chapter 5 procedures
+  (Start of Mission L2 valid / invalid, L1, L0, End of Mission, shunting, override, SR, trip, level transitions,
+  RBC handover, emergency stops, joining / splitting, SL / PS / NL, isolation, LS, track ahead free, ...), each a
+  drawing with its scenario (3..6 steps: states, ETCS overlay, UML, text). Names lead with the SUBSET-026
+  section only where it is certain (5.4, 5.5, 5.6, 5.10, 5.15; `scripts/subset026-templates/names.ts`).
+  Files: `public/templates/subset-026/<nn>-<slug>.drawio` (whole project: first page + scenario step pages,
+  pages compressed as draw.io writes them) and `index.json` (`{version, group, templates: [{id s026-<nn>, key,
+  name, description, file, width, height, steps, model}]}`, `model` = the first page, compressed, for the tile
+  and "Insert into diagram"); 2.8 MB in all (12 MB uncompressed). Not in the main chunk:
+  `loadBuiltInTemplates` (`built-in-templates.ts`) fetches the ERTMS library and `index.json` when the
+  Templates tab or the AI template tools need them (a failing SUBSET-026 index leaves the ERTMS group);
+  `DiagramTemplate.loadProject` fetches the `.drawio` on "Open as new diagram" (`openTemplateInNewTab`, same lazy
+  module: opened
+  like File > Open, so the Scenarios panel has the steps). Insert adds the first page only (no scenario).
+  **Generated**: `scripts/subset026-templates/procedures.mjs` holds the procedures (Railway Script layout +
+  the AI tool calls, from the S026 MCP round 3); `build.s026.ts` replays them in the running app
+  (`E2E_PORT=3700 npx playwright test -c scripts/subset026-templates/playwright.s026.config.ts`,
+  `S026_ONLY=01,05` for some) and sets Q_LINK = 0 on the last balise group of a line (nothing to link to,
+  rule etcs-linking-missing). Like the ERTMS templates they open without a problem badge, and with routes
+  drawn between all signals without an overlap-length problem (`rule-checks.test.ts`).
 - **User templates**: `TemplateStore` (`template-store.ts`), localStorage `railway-drawer-templates`,
   `{ version: 1, templates: [{ id, name, description?, xml, width, height, created, updated }] }`; `xml` is a
   native draw.io `<mxGraphModel>`. Bare arrays read as v1; a newer version makes the store read-only (writes
@@ -69,7 +91,8 @@
   Name dialog `promptTemplateDetails` (`template-dialogs.ts`, name required, Enter/Escape; a window capture
   keydown listener keeps keys away from the shortcut dispatcher while it is open).
 - Panel (`templates-panel.ts`): search, "My templates" (Save…/Import…/Export…, empty-state hint, ✎/× on tiles)
-  above "ERTMS templates"; tiles 200x120 thumbnails from the shared palette renderer (lazy, IntersectionObserver),
+  above one section per built-in `group` ("ERTMS templates" = `data-section="builtin"`, then "ETCS – SUBSET-026
+  rozdz. 5" = `builtin-1`); tiles 200x120 thumbnails from the shared palette renderer (lazy, IntersectionObserver),
   one-line subtitle, hover = 480x300 preview (`.rd-tpl-preview`).
   Click -> popover: Insert into diagram (`insertTemplate` = `insertEntry` at the view centre, one undoable edit),
   Open as new diagram (`openTemplateAsNewDiagram`: `tabManager.createTab(name)` + `tab.document.load`,
