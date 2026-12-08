@@ -77,7 +77,7 @@ function semanticsOf(tpl: DiagramTemplate): Semantics {
   const il = computeInterlocking(objects);
   const rows = (t: { rows: unknown[][] }): string[] => t.rows.map((r) => r.map((c) => String(c ?? '')).join(' | '));
   const report = validateModelReport(model);
-  const findings = [...report.issues.map((i) => `${i.severity} ${i.rule} ${i.objectId ?? ''}: ${i.message}`), ...report.notes.map((n) => `note: ${String(n)}`)].sort();
+  const findings = [...report.issues.map((i) => `${i.severity} ${i.rule} ${i.objectId ?? ''}: ${i.message}`), ...report.notes.map((n) => `note${n.cellIds?.length ? ' (badge)' : ''}: ${n.message}`)].sort();
   return { objects: objectLines, routes, interlocking: rows(buildInterlockingTable(il)), conflicts: rows(buildConflictPairsTable(il)), findings };
 }
 

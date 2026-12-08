@@ -12,7 +12,7 @@
  */
 import { parseNumber } from './catalogue';
 import type { Pt } from './geometry';
-import { centerOf } from './geometry';
+import { absoluteBounds, centerOf } from './geometry';
 import type { Interlocking } from './interlocking';
 import { computeInterlocking, signalReadsFor } from './interlocking';
 import type { RuleConfig, RuleSetId, RuleSettings } from './rule-settings';
@@ -83,7 +83,7 @@ function signalForward(topo: Topology, s: Located): boolean | null {
 }
 
 /** All branches from `start` walking `forward`, until `stop` says so, a track end or the limit. */
-function walk(topo: Topology, on: Map<number, Located[]>, start: Located, forward: boolean, stop: (h: Hit) => boolean, inclusive = false): Branch[] {
+function walk(topo: Topology, on: Map<number, Located[]>, start: Located, forward: boolean, stop: (h: Hit) => boolean, inclusive = false, maxUnits = MAX_UNITS): Branch[] {
   // inclusive: objects at the start position itself count as ahead (a detection point exactly at the signal)
   const firstGap = inclusive ? -EPS : EPS;
   const out: Branch[] = [];
@@ -110,7 +110,7 @@ function walk(topo: Topology, on: Map<number, Located[]>, start: Located, forwar
     const u = units + len;
     const m = metres === null || scale === null ? null : metres + len * scale;
     const nodeId = fwd ? p.b : p.a;
-    const next = u > MAX_UNITS ? [] : topo.nodes[nodeId].pieces.filter((q) => !used.has(q) && passage(topo, nodeId, piece, q).ok);
+    const next = u > maxUnits ? [] : topo.nodes[nodeId].pieces.filter((q) => !used.has(q) && passage(topo, nodeId, piece, q).ok);
     if (next.length === 0) {
       out.push({ hits, pieces: route, end: null });
       return;
@@ -125,6 +125,17 @@ function walk(topo: Topology, on: Map<number, Located[]>, start: Located, forwar
   };
   visit(start.loc.piece, forward, start.loc.along, true, 0, 0, [], [], new Set([start.loc.piece]));
   return out;
+}
+
+/**
+ * Half the length of a symbol along its track at its location (graph units): a signal symbol spans
+ * from its mast (the rear end, where the signal stands) to the far end of its lamp row.
+ */
+function halfAlong(topo: Topology, x: Located): number {
+  const b = absoluteBounds(x.o.cell);
+  if (!b) return 0;
+  const d = directionAt(topo.pieces[x.loc.piece].line, x.loc.along);
+  return (Math.abs(d.x) * b.width + Math.abs(d.y) * b.height) / 2;
 }
 
 /** Metres of a hit from the walk start: along the topology, else from the km of both objects (same track). */
@@ -201,9 +212,11 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
     });
   };
   const label = (id: RuleSetId): string => getRuleDef(id)!.label.en;
-  const noteSkipped = (id: RuleSetId, skipped: Array<{ name: string; cellId: string }>, why: string): void => {
+  // badge = false: the rule does not apply there (nothing to fix), so no info badge on the canvas
+  const noteSkipped = (id: RuleSetId, skipped: Array<{ name: string; cellId: string }>, why: string, badge = true): void => {
     if (skipped.length > 0) {
-      notes.push({ rule: id, message: `${label(id)}: skipped for ${[...new Set(skipped.map((x) => x.name))].join(', ')} (${why})`, cellIds: [...new Set(skipped.map((x) => x.cellId))] });
+      const message = `${label(id)}: skipped for ${[...new Set(skipped.map((x) => x.name))].join(', ')} (${why})`;
+      notes.push(badge ? { rule: id, message, cellIds: [...new Set(skipped.map((x) => x.cellId))] } : { rule: id, message });
     }
   };
   const NO_SCALE = 'no km or track length to measure metres: set the tracks\' length or km start/end';
@@ -251,7 +264,7 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
         }
       }
       noteSkipped('bg-signal-distance', skipped, NO_SCALE);
-      noteSkipped('bg-signal-distance', unfitted, 'in a level 0 / NTC area by the ETCS borders on the track');
+      noteSkipped('bg-signal-distance', unfitted, 'in a level 0 / NTC area by the ETCS borders on the track', false);
     }
   }
 
@@ -324,6 +337,12 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
       const max = Number(c.params.max);
       const skipped: Array<{ name: string; cellId: string }> = [];
       for (const s of signals(isMainSignal)) {
+        // a detection point under the signal symbol, between its mast and its centre, stands at the
+        // signal (the schematic draws the joint at the mast): 0 m, nothing to measure
+        const reach = halfAlong(topo(), s);
+        const atMast = reach > 0 && walk(topo(), on(), s, !s.forward, (h) => DETECTION_KINDS.has(h.o.kind.id) || h.units > reach, true, reach)
+          .some((b) => !!b.end && DETECTION_KINDS.has(b.end.o.kind.id) && b.end.units <= reach);
+        if (atMast) continue;
         const ends = walk(topo(), on(), s, s.forward, (h) => DETECTION_KINDS.has(h.o.kind.id) || readsTravel(topo(), h, h.forward), true)
           .map((b) => b.end)
           .filter((e): e is Hit => !!e && DETECTION_KINDS.has(e.o.kind.id))

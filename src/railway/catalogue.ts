@@ -212,6 +212,8 @@ export const KINDS: readonly KindDef[] = [
       }),
       kmField(),
       trackField(),
+      // a points leg drawn as a link: its length gives the leg's scale (topology.ts), as for tracks
+      field('length', 'Length', 'number', { unit: 'm', min: 0, help: 'Length of the diverging leg (metres along routes)' }),
       speedField(),
       notesField(),
     ],

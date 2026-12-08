@@ -72,6 +72,18 @@ describe('rule: balise group in front of a signal', () => {
     expect(run(k, 'bg-signal-distance')).toEqual({ issues: [], notes: [] });
   });
 
+  it('a signal in a level 0 area (by the borders): a note without a canvas badge', () => {
+    const l = straight(false);
+    l.signal('S1', 'nominal', 300, 115, { km: '0.3', trackId: 'T1' });
+    l.signal('S2', 'nominal', 700, 115, { km: '0.7', trackId: 'T1' });
+    bg(l, 'BG1', 680, { km: '0.68', trackId: 'T1' });
+    l.obj('border', { id: 'LT1', borderType: 'level', direction: 'nominal', km: '0.5', trackId: 'T1', fromLevel: '0', toLevel: '1' }, 495, 80, 10, 40);
+    const r = run(l, 'bg-signal-distance');
+    expect(r.issues).toEqual([]);
+    expect(r.notes).toEqual([expect.objectContaining({ message: expect.stringMatching(/skipped for S1 \(in a level 0 \/ NTC area/) })]);
+    expect(r.notes[0].cellIds ?? []).toEqual([]);
+  });
+
   it('no balise groups in the drawing: a note', () => {
     const l = straight();
     l.signal('S1', 'nominal', 500, 115);
@@ -124,6 +136,18 @@ describe('rule: detection point at a signal', () => {
     m.signal('S1', 'nominal', 500, 115);
     ac(m, 'AC1', 540);
     expect(messages(m, 'detection-at-signal')).toEqual(['Detection point AC1 is 40 m beyond signal S1; rule: 0 m–20 m']);
+  });
+  it('a detection point drawn under the signal symbol (at the mast) counts as at the signal', () => {
+    const l = straight();
+    l.signal('S1', 'nominal', 500, 115);
+    ac(l, 'AC1', 494); // in rear of the symbol centre, within its half length
+    ac(l, 'AC2', 560);
+    expect(messages(l, 'detection-at-signal')).toEqual([]);
+    const m = straight();
+    m.signal('S1', 'nominal', 500, 115);
+    ac(m, 'AC1', 470); // in rear of the symbol: does not count
+    ac(m, 'AC2', 560);
+    expect(messages(m, 'detection-at-signal')).toEqual(['Detection point AC2 is 60 m beyond signal S1; rule: 0 m–20 m']);
   });
   it('no detection points in the drawing: a note', () => {
     const l = straight();
@@ -312,5 +336,19 @@ describe('rules on the built-in ERTMS templates', () => {
       graph = null;
     }
     expect(findings).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('every template, inserted into an empty diagram, has no problem badge: no error, no warning, no note on a cell', () => {
+    const problems: string[] = [];
+    for (const tpl of templates) {
+      graph = createTestGraph();
+      insertTemplate(graph, tpl, { x: 400, y: 300 });
+      const report = validateModelReport(graph.getDataModel());
+      for (const i of report.issues) problems.push(`${tpl.name}: ${i.severity} ${i.rule}: ${i.message}`);
+      for (const n of report.notes) if (n.cellIds?.length) problems.push(`${tpl.name}: note ${n.rule}: ${n.message}`);
+      cleanupTestGraph(graph);
+      graph = null;
+    }
+    expect(problems).toEqual([]);
   }, 60_000);
 });

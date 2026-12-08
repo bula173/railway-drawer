@@ -17,11 +17,11 @@
 
 | Rule id | Label (EN / PL) | Default | Thresholds (default) | What it checks |
 |---|---|---|---|---|
-| `bg-signal-distance` | Balise group in front of a signal / Grupa balis przed semaforem | warning | min 0 m, max 50 m | The nearest balise group (group object or one of its balises) on the approach of every main signal, up to the previous signal of that direction, lies min..max in rear of it; none = finding. Signals in a level 0 / NTC area by the ETCS level borders on their track (Railway Script `borders`, `trackLevelAt`) are skipped with a note. |
+| `bg-signal-distance` | Balise group in front of a signal / Grupa balis przed semaforem | warning | min 0 m, max 50 m | The nearest balise group (group object or one of its balises) on the approach of every main signal, up to the previous signal of that direction, lies min..max in rear of it; none = finding. Signals in a level 0 / NTC area by the ETCS level borders on their track (Railway Script `borders`, `trackLevelAt`) are skipped with a note that puts no badge on the canvas (the signal is right, not unchecked). |
 | `balise-order` | Balise order within a group / Kolejność balis w grupie | error | — | Balises of a group lie in position order 1..n in the group direction (group `direction`, else the common direction of its balises; nominal = increasing x / along the track). |
 | `overlap-length` | Minimum overlap length / Minimalna długość zakładki | warning | min 50 m | From the exit signal to the end of the stored overlap sections (interlocking.ts `walkOverlap`). |
 | `overlap-required` | Route without overlap / Przebieg bez zakładki | warning | — | A route ending at a main signal has an overlap. |
-| `detection-at-signal` | Detection point at a signal / Punkt detekcji przy semaforze | warning | min (clearance) 0 m, max 20 m | The first axle counter / insulated joint beyond every main signal (before the next signal) lies min..max beyond it. Only when the drawing has detection points. |
+| `detection-at-signal` | Detection point at a signal / Punkt detekcji przy semaforze | warning | min (clearance) 0 m, max 20 m | The first axle counter / insulated joint beyond every main signal (before the next signal) lies min..max beyond it; a detection point drawn under the signal symbol (in rear of its centre by at most half the symbol length along the track, i.e. at the mast) counts as at the signal. Only when the drawing has detection points. |
 | `signal-side` | Signal on the correct side / Semafor po właściwej stronie | warning, **off by default** | side right | The signal's centre lies on that side of the track for its direction of travel (snap-to-track places nominal signals below a left-to-right track = right). |
 | `signal-spacing` | Spacing of main signals / Odstęp semaforów | warning | min 200 m | Consecutive main signals of one direction (other signal types between are passed) are at least min apart (minimum block length). |
 | `detection-between-signals` | Train detection between signals / Kontrola niezajętości między semaforami | warning | — | Between consecutive signals of one direction there is a track section (a piece covered by a TVD) or a detection point. Only when the drawing models detection. |
@@ -69,6 +69,10 @@ and track-layout have no templates) and the 3 Railway Script examples (`SCRIPT_T
   route, e.g. `overlap: TS3`).
 - Missing balise groups / detection points in the scenario templates are real gaps of those partial drawings and
   do not depend on a threshold; the defaults stay.
+- Since 2026-12-08 the templates are clean (0 findings and no note on a cell, `rule-checks.test.ts`): the joints
+  drawn under the signal symbols were false positives of `detection-at-signal` (rule fixed, see above); the missing
+  balise groups, km / track lengths and the L0 | L1 border were added as data by the library generator
+  ([templates.md](templates.md)). The table above is the calibration before that.
 
 ### Train vs section states (`validation.ts` `checkTrainSectionStates`)
 

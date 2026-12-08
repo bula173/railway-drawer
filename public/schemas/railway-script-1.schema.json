@@ -594,6 +594,11 @@
           "$ref": "#/definitions/id",
           "description": "Track ID (implied inside a track item)"
         },
+        "length": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Length [m] — Length of the diverging leg (metres along routes)"
+        },
         "speedLimit": {
           "type": "number",
           "minimum": 0,

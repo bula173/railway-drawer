@@ -54,6 +54,20 @@ Steps (deterministic; entries that do not change keep their exact bytes):
     standard height (aspect kept, texts keep their box; the edge facing the track kept); TC joint
     marker groups get the standard joint box around their centre (a loose joint bar keeps its
     drawing). The palette entries' "w"/"h" follow.
+ 6. data for the live checks (templates; rule-checks.ts with the default settings: an inserted
+    template shows no problem badge, rule-checks.test.ts):
+    - the dashed L0 | L1 divider of the "Level transition L0 → L1" templates becomes an ETCS level
+      `border` LT1 (km, track, direction, from level 0 to level 1), so signals in the L0 area need
+      no balise group;
+    - a main signal (not in L0) without a balise group in rear gets one: a 12x12 balise just in
+      rear of the mast and a small "BG<n>" label (numbered after the drawn groups, placed clear of
+      signals, texts and other balises); also where a block between two signals cannot fit both
+      the BG distance (<= 50 m) and the signal spacing (>= 200 m) with the drawn groups;
+    - km: every track 0.000 .. its length in metres; a piecewise mapping from x to km (base scale
+      KM_SCALE m per px, stretched so every BG lies 0..45 m in rear of its signal and consecutive
+      main signals of a direction lie >= 210 m apart, monotonic) gives signals (symbol centre),
+      balises, balise groups (label centre) and joints `rdKm` + `rdTrackId`; points legs get
+      `rdLength` (drawn length x KM_SCALE) so routes over them are measured.
 """
 import html
 import json
@@ -645,6 +659,314 @@ def normalise_joint(model, el):
     set_box(model, el, x + w / 2 - J['w'] / 2, y + h / 2 - J['h'] / 2, J['w'], J['h'])
 
 
+# ------------------------------------------------------------------------------------------------
+# data for the live checks (src/railway/rule-checks.ts, docs/architecture/rules.md): an inserted
+# template shows no problem badge
+# ------------------------------------------------------------------------------------------------
+
+# drawing scale of the templates' tracks (metres per px) where the rules need nothing else
+KM_SCALE = 3.0
+# rule bg-signal-distance (0..50 m): a balise group drawn farther in rear of its signal than
+# BG_MAX_M (at KM_SCALE) is given a km BG_TARGET_M in rear of the signal (a schematic draws objects
+# off their km; the km data says where they are)
+BG_MAX_M = 45.0
+BG_TARGET_M = 30.0
+# rule signal-spacing (at least 200 m): consecutive main signals of a direction get at least this
+SPACING_M = 210.0
+# an added balise group: its balise this far in rear of the signal's mast (px)
+NEW_BG_OFFSET = 12
+BALISE_STYLE = 'triangle;whiteSpace=wrap;html=1;textShadow=0;shadow=0;'
+BG_LABEL_STYLE = ('text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;'
+                  'rounded=0;fontSize=9;textShadow=0;')
+
+
+def signal_centre(info):
+    """Centre of a signal symbol (the standard re-layout keeps it along the track)."""
+    b = info['b']
+    return (b[0] + b[2] / 2, b[1] + b[3] / 2)
+
+
+def mast_x(info):
+    """x of a signal's mast after the standard re-layout (the rear end of the box: left for
+    nominal, right for reverse)."""
+    half = STD['signal']['w'] / 2 - STD['signal']['mastInset']
+    cx = signal_centre(info)[0]
+    return cx - half if info['dir'] == 'nominal' else cx + half
+
+
+def level_border(model, texts, lines):
+    """The ETCS level transition L0 -> L1 of the "Level transition L0 -> L1" templates: the dashed
+    vertical line between the "L0 Area" and the "(ETCS) L1 Area" labels nearest to a track becomes
+    a `border` (type level, from 0 to 1, direction from the L0 label towards the L1 label), so the
+    rule bg-signal-distance skips the signals in the L0 area (no balise group needed there)."""
+    l0 = [tb for _el, lab, tb in texts if re.match(r'^L0 Area$', lab, re.I)]
+    l1 = [tb for _el, lab, tb in texts if re.match(r'^(ETCS )?L1 Area$', lab, re.I)]
+    if len(l0) != 1 or len(l1) != 1:
+        return None
+    a = l0[0][0] + l0[0][2] / 2
+    b = l1[0][0] + l1[0][2] / 2
+    lo, hi = min(a, b), max(a, b)
+    found = []
+    for el in model.top():
+        if not model.is_edge(el) or style_map(el).get('dashed') != '1':
+            continue
+        p, q = model.edge_points(el)
+        if p is None or q is None or abs(p[0] - q[0]) > 1:
+            continue
+        x = (p[0] + q[0]) / 2
+        if not lo < x < hi:
+            continue
+        y0, y1 = sorted((p[1], q[1]))
+        for line in lines:
+            if line['x0'] <= x <= line['x1']:
+                d = 0 if y0 <= line['y'] <= y1 else min(abs(y0 - line['y']), abs(y1 - line['y']))
+                found.append((d, x, el, line))
+    if not found:
+        return None
+    _d, x, el, line = min(found, key=lambda f: f[0])
+    return {'el': el, 'x': x, 'line': line, 'from': '0', 'to': '1', 'dir': 'nominal' if a < b else 'reverse'}
+
+
+def in_l0(border, line, x):
+    """True when `x` on `line` lies in the L0 area of the level border."""
+    if not border or border['line'] is not line:
+        return False
+    return x < border['x'] if border['dir'] == 'nominal' else x > border['x']
+
+
+def triangles_on(model, line):
+    """Centre x of every balise triangle (12x12) drawn on a track line."""
+    out = []
+    for el in model.top():
+        if model.is_edge(el) or model.children(el) or 'triangle' not in style_names(el):
+            continue
+        x, y, w, h = model.box(el)
+        if abs(w - 12) > 0.5 or abs(h - 12) > 0.5:
+            continue
+        if abs(y + h / 2 - line['y']) <= 10 and line['x0'] - 8 <= x + w / 2 <= line['x1'] + 8:
+            out.append(x + w / 2)
+    return out
+
+
+def km_mapping(line, infos, balise_xs, border):
+    """The km of a track line as the rules measure it (signals at their symbol's centre, as the
+    km-order check sorts them): KM_SCALE, except between a main signal and the nearest balise on
+    its approach (the rule walks in rear from the symbol's centre up to the previous signal facing
+    the same way): there the distance is kept at most BG_MAX_M (BG_TARGET_M when the drawing says
+    more), and the stretches between consecutive main signals of a direction are lengthened to
+    SPACING_M when they are shorter. Monotonic, so every km follows the drawing order.
+    Returns (km function, main signals without a balise on their approach, main signals that need
+    their own balise group because a block could not reach its length: the owners of the far
+    groups' stretches locking it, else its second signal)."""
+    cx = lambda i: signal_centre(i)[0]
+    main = [i for i in infos if i['type'] == 'main' and not in_l0(border, line, cx(i))]
+    locks, missing = [], []
+    for i in main:
+        c = cx(i)
+        same = [cx(o) for o in infos if o is not i and o['dir'] == i['dir']]
+        if i['dir'] == 'nominal':
+            lo, hi = max([x for x in same if x < c], default=line['x0']), c
+        else:
+            lo, hi = c, min([x for x in same if x > c], default=line['x1'])
+        rear = [x for x in balise_xs if lo < x < hi]
+        if not rear:
+            missing.append(i)
+            continue
+        x = max(rear) if i['dir'] == 'nominal' else min(rear)
+        d = abs(c - x)
+        if d > 0:
+            # own: the balise is the signal's own group, drawn at its mast (within NEW_BG_OFFSET + 3 px)
+            own = abs(mast_x(i) - x) <= NEW_BG_OFFSET + 3
+            locks.append((min(x, c), max(x, c), (BG_TARGET_M if d * KM_SCALE > BG_MAX_M else d * KM_SCALE) / d, i, not own))
+    cuts = sorted({line['x0'], line['x1'], *[cx(i) for i in main], *[v for lock in locks for v in lock[:2]]})
+    cuts = [c for c in cuts if line['x0'] <= c <= line['x1']]
+    spans = [[a, b, KM_SCALE, False] for a, b in zip(cuts, cuts[1:]) if b > a]
+    for a, b, scale, _owner, _far in locks:
+        for s in spans:
+            if s[0] >= a - 1e-9 and s[1] <= b + 1e-9:
+                s[2] = min(s[2], scale) if s[3] else scale
+                s[3] = True
+    short = []
+    pairs = []
+    for direction, rev in (('nominal', False), ('reverse', True)):
+        ordered = sorted((i for i in main if i['dir'] == direction), key=cx, reverse=rev)
+        pairs += list(zip(ordered, ordered[1:]))
+    for _round in range(20):
+        changed = False
+        for p, c in pairs:
+            a, b = sorted((cx(p), cx(c)))
+            inside = [s for s in spans if s[0] >= a - 1e-9 and s[1] <= b + 1e-9]
+            total = sum((s[1] - s[0]) * s[2] for s in inside)
+            if total >= SPACING_M - 1e-6:
+                continue
+            free = sum((s[1] - s[0]) * s[2] for s in inside if not s[3])
+            fixed = total - free
+            if free <= 0:
+                # the signal whose far balise group locks most of the block gets its own group
+                over = sorted(((min(b, lk[1]) - max(a, lk[0]), lk[3]) for lk in locks if lk[4]), key=lambda t: -t[0])
+                owner = over[0][1] if over and over[0][0] > 1e-6 else c
+                if owner not in short:
+                    short.append(owner)
+                continue
+            factor = (SPACING_M - fixed) / free
+            for s in inside:
+                if not s[3]:
+                    s[2] *= factor
+            changed = True
+        if not changed:
+            break
+
+    def km(x):
+        metres = 0.0
+        for a, b, scale, _locked in spans:
+            if x <= a:
+                break
+            metres += (min(x, b) - a) * scale
+        return metres
+    return km, missing, short
+
+
+def add_cell(model, style, box, value=''):
+    """A new top-level vertex (id rd-<n>) at the end of the model."""
+    cid = model.next_id('rd-')
+    cell = ET.Element('mxCell', {'id': cid, 'parent': '1', 'style': style, 'value': value, 'vertex': '1'})
+    g = ET.SubElement(cell, 'mxGeometry', {'as': 'geometry'})
+    for k, v in zip(('x', 'y', 'width', 'height'), box):
+        set_attr(g, k, v)
+    model.root.append(cell)
+    model.by_id[cid] = cell
+    model.kids.setdefault('1', []).append(cell)
+    return cell
+
+
+def overlaps(a, b):
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+def signal_final_box(info, lines):
+    """A signal's box after the standard re-layout (symbol sizes step of annotate_template)."""
+    S = STD['signal']
+    c = signal_centre(info)
+    line = info.get('line') or nearest_line(lines, c)
+    if not line:
+        return (c[0] - S['w'] / 2, c[1] - S['h'] / 2, S['w'], S['h'])
+    y = line['y'] + STD['snapGap'] if c[1] >= line['y'] else line['y'] - STD['snapGap'] - S['h']
+    return (c[0] - S['w'] / 2, y, S['w'], S['h'])
+
+
+def place_bg_label(model, lines, sig_info, texts, info, bx, line):
+    """The box of an added "BG<n>" label beside its balise at `bx`: 28x10 (the drawn labels are 40
+    wide; the text fits 28), above or below the track, clear of the signal symbols, the texts and
+    the other small drawings, moved along the track as little as needed (in rear of the signal
+    first); within 38 px of its balise and not nearer to another balise than that balise's own BG
+    label (the analysis groups a balise with its nearest BG label)."""
+    typed = {i['cid'] for i in sig_info}
+    obstacles = [signal_final_box(i, lines) for i in sig_info] + [tb for _el, _lab, tb in texts]
+    # the other small drawings (an untyped signal's lamps, trains), not the balises
+    for el in model.top():
+        if model.is_edge(el) or el.get('id') in typed or 'triangle' in style_names(el):
+            continue
+        box = model.box(el)
+        if box[2] <= 60 and box[3] <= 60:
+            obstacles.append(box)
+    ly = line['y']
+    bg_labels = [(tb[0] + tb[2] / 2, tb[1] + tb[3] / 2) for _el, lab, tb in texts if re.match(r'^BG\d+$', lab)]
+    others = [x for x in triangles_on(model, line) if abs(x - bx) > 0.5]
+    own = {x: min([math.hypot(p[0] - x, p[1] - ly) for p in bg_labels], default=1e9) for x in others}
+    back = -1 if info['dir'] == 'nominal' else 1
+    for shift in range(0, 31):
+        for dy in (-17, 7):
+            for x in (bx + back * shift, bx - back * shift):
+                box = (x - 14, ly + dy, 28, 10)
+                c = (x, ly + dy + 5)
+                if math.hypot(c[0] - bx, c[1] - ly) > 38:
+                    continue
+                if any(math.hypot(c[0] - o, c[1] - ly) <= min(40, own[o]) for o in others):
+                    continue
+                if not any(overlaps(box, o) for o in obstacles):
+                    return box
+    raise AssertionError(f'no place for the balise group label of signal {info["id"]}')
+
+
+def add_missing_balise_groups(model, lines, sig_info, texts, border):
+    """Every main signal outside an L0 area needs a balise group on its approach (rule
+    bg-signal-distance; in level 1 the group gives the MA, in level 2 the location reference). A
+    main signal without a balise on its approach (km_mapping), or whose block before it cannot get
+    its minimum length otherwise, gets one: a balise NEW_BG_OFFSET px in rear of its mast, pointing
+    in the signal direction, and a "BG<n>" label (place_bg_label; n after every number the template
+    uses, so the drawn groups keep their IDs). Returns the Python ids of the added balises."""
+    for info in sig_info:
+        info['line'] = nearest_line(lines, signal_centre(info))
+    used = [int(m.group(1)) for _el, lab, _tb in texts for m in [re.match(r'^BG(\d+)$', lab)] if m]
+    n = max(used + [sum(len(triangles_on(model, l)) for l in lines)]) + 1
+    added = set()
+    for line in lines:
+        infos = [i for i in sig_info if i['line'] is line]
+        for _round in range(10):
+            _km, missing, short = km_mapping(line, infos, triangles_on(model, line), border)
+            # the missing ones at once, a block's locking group one at a time (it may free the others)
+            todo = [i for i in missing if not i.get('bg_added')] or [i for i in short if not i.get('bg_added')][:1]
+            if not todo:
+                break
+            for info in todo:
+                info['bg_added'] = True
+                m = mast_x(info)
+                bx = m - NEW_BG_OFFSET if info['dir'] == 'nominal' else m + NEW_BG_OFFSET
+                style = BALISE_STYLE if info['dir'] == 'nominal' else BALISE_STYLE + 'direction=west;'
+                tri = add_cell(model, style, (bx - 6, line['y'] - 6, 12, 12))
+                label_box = place_bg_label(model, lines, sig_info, texts, info, bx, line)
+                ident = f'BG{n}'
+                n += 1
+                lab = add_cell(model, BG_LABEL_STYLE, label_box, ident)
+                texts.append((lab, ident, label_box))
+                added.add(id(tri))
+    return added
+
+
+def km_text(metres):
+    return f'{metres / 1000:.3f}'
+
+
+def add_km_data(model, lines, sig_info, tcs, ids, border, points_legs):
+    """km data for the rules that measure metres (bg-signal-distance, signal-spacing): each track
+    gets km start/end (km 0.000 at its left end), its signals, balises and balise groups (the km of
+    their first balise), joints and the level border their track and km, all from km_mapping.
+    Points legs get their length (rdLength) at KM_SCALE. Returns report lines."""
+    report = []
+    groups = {el.get('rdId'): el for el in model.root if el.get('rdKind') == 'baliseGroup'}
+    for line in lines:
+        infos = [i for i in sig_info if i['line'] is line]
+        bals = []
+        for el in model.root:
+            c = centre_abs(model, el) if el.get('rdKind') == 'balise' else None
+            if c and nearest_line(lines, c) is line and abs(c[1] - line['y']) <= 10:
+                bals.append((c[0], el))
+        km, missing, short = km_mapping(line, infos, [x for x, _el in bals], border)
+        for info in missing + short:
+            report.append(f"{line['id']}: signal {info['id']} {'without balise group' if info in missing else 'too close'}")
+        tid = line['id']
+        line['el'] = set_data(model, line['el'], {'rdKmStart': km_text(0), 'rdKmEnd': km_text(km(line['x1']))})
+        for info in infos:
+            set_data(model, model.by_id[info['cid']], {'rdKm': km_text(km(signal_centre(info)[0])), 'rdTrackId': tid})
+        for x, el in sorted(bals, key=lambda t: t[0]):
+            set_data(model, el, {'rdKm': km_text(km(x)), 'rdTrackId': tid})
+            g = groups.get(el.get('rdGroupId'))
+            if g is not None and el.get('rdPosition') == '1':
+                # the group's label stands for the group: its km where the label is (km order)
+                set_data(model, g, {'rdKm': km_text(km(centre_abs(model, g)[0])), 'rdTrackId': tid})
+        for el0, (bx, _by, bw, _bh) in tcs:
+            el = model.by_id[ids[id(el0)]]
+            if el.get('rdKind') == 'insulatedJoint' and el.get('rdTrackId') == tid:
+                set_data(model, el, {'rdKm': km_text(km(bx + bw / 2))})
+        if border and border['line'] is line:
+            border['el'] = set_data(model, border['el'], {
+                'rdKind': 'border', 'rdId': 'LT1', 'rdBorderType': 'level', 'rdDirection': border['dir'],
+                'rdKm': km_text(km(border['x'])), 'rdTrackId': tid, 'rdFromLevel': border['from'], 'rdToLevel': border['to']})
+    for obj, s, t in points_legs:
+        set_data(model, obj, {'rdLength': fmt(math.hypot(t[0] - s[0], t[1] - s[1]) * KM_SCALE)})
+    return report
+
+
 def annotate_template(xml, report):
     model = Model(xml)
     top = list(model.top())
@@ -750,11 +1072,13 @@ def annotate_template(xml, report):
                     pt.set('y', fmt(ends[which][1]))
         fixed_legs.append((el, ends[0], ends[1]))
     legs = fixed_legs
+    points_legs = []
     for el, s, t in sorted(legs, key=lambda l: (min(l[1][0], l[2][0]), min(l[1][1], l[2][1]))):
-        set_data(model, el, {'rdKind': 'points', 'rdId': unique('W'), 'rdHand': hand_of_leg(s, t), 'rdPosition': 'normal'})
+        obj = set_data(model, el, {'rdKind': 'points', 'rdId': unique('W'), 'rdHand': hand_of_leg(s, t), 'rdPosition': 'normal'})
+        points_legs.append((obj, s, t))
 
     # ---- symbols
-    signals, tcs = [], []
+    signals, tcs, sig_info = [], [], []
     # cell id of each top-level element (set_data moves it onto the <object> wrapper)
     ids = {id(el): el.get('id') for el in model.root if el.get('id')}
     for el in top:
@@ -773,6 +1097,7 @@ def annotate_template(xml, report):
             ident = unique('S', wanted)
             stype = 'shunting' if ident.upper().startswith('SS') else 'main'
             signals.append((el, b, direction))
+            sig_info.append({'cid': ids[id(el)], 'b': b, 'dir': direction, 'id': ident, 'type': stype})
             set_data(model, el, {'rdKind': 'signal', 'rdId': ident, 'rdSignalType': stype,
                                  'rdDirection': direction, 'rdAspects': str(aspects)})
         elif kind == 'train':
@@ -784,6 +1109,10 @@ def annotate_template(xml, report):
         if model.is_edge(el) or model.children(el) or style_map(el).get('vsdxID') != '73':
             continue
         tcs.append((el, model.box(el)))
+
+    # ---- level border and missing balise groups (the live checks, see add_missing_balise_groups)
+    border = level_border(model, texts, lines)
+    new_balises = add_missing_balise_groups(model, lines, sig_info, texts, border)
 
     balises = []
     for el in list(model.top()):
@@ -853,7 +1182,8 @@ def annotate_template(xml, report):
             attrs['rdFunction'] = 'infill'
         set_data(model, el, attrs)
         group_of[id(bal[0])] = (ident, 1)
-    for bal in sorted(balises, key=lambda b: (b[1][1], b[1][0])):
+    # the added balises are numbered after the drawn ones (the drawn ones keep their IDs)
+    for bal in sorted(balises, key=lambda b: (id(b[0]) in new_balises, b[1][1], b[1][0])):
         attrs = {'rdKind': 'balise', 'rdId': unique('B'), 'rdDirection': 'reverse' if bal[2] else 'nominal'}
         if id(bal[0]) in group_of:
             attrs['rdGroupId'], pos = group_of[id(bal[0])]
@@ -955,6 +1285,12 @@ def annotate_template(xml, report):
         # a loose joint bar (no marker group) keeps its drawing
         if 'group' in style_names(el):
             normalise_joint(model, el)
+    km_report = add_km_data(model, lines, sig_info, tcs, ids, border, points_legs)
+    if border:
+        sections_report.append(f"border {border['from']} -> {border['to']} on {border['line']['id']}")
+    if new_balises:
+        sections_report.append(f'{len(new_balises)} balise group(s) added')
+    sections_report.extend(km_report)
     report.append('; '.join(sections_report) + (f'; {len(report_ungrouped)} balise(s) without group' if report_ungrouped else ''))
     return model_text(model.doc)
 

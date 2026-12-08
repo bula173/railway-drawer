@@ -208,7 +208,7 @@ describe('template tools', { timeout: 30_000 }, () => {
       name: 'Level transition L1 → L2',
       originalName: 'ERTMS scenario 5',
       etcsLevel: 'L1 → L2',
-      counts: { tracks: 1, signals: 3, sections: 4, points: 0, baliseGroups: 4 },
+      counts: { tracks: 1, signals: 3, sections: 4, points: 0, baliseGroups: 5 },
       ids: { signal: ['S2', 'S4_Exit', 'S6'], trackSection: ['TC1', 'TC2', 'TC3', 'TC4'] },
     });
     expect(info.summary).toMatch(/^ERTMS Level transition L1 → L2: 1 track, 3 signals \(S2, S4_Exit, S6\), 4 sections/);

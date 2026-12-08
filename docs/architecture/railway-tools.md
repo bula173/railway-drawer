@@ -21,7 +21,7 @@
   both), each piece once, stops at the next signal facing the same way, ends when passing the exit signal in its
   direction; returns all paths (shortest first, max 8, deduplicated) with points + required positions, sections in
   order (`blockOf`: section, else track; points legs skipped), overlap (first section beyond the exit signal, normal
-  preferred), length (metres from the link's `rdLength` or km span; drawing units where unknown -> `approximate`).
+  preferred), length (metres from the link's `rdLength` (tracks, sections and points legs: the points kind has a `length` field) or km span; drawing units where unknown -> `approximate`).
   Route kind fields: entry/exit signal, `points` (text `W1:normal, W2:reverse`; `parsePointsList` also takes N/R/+/-),
   `sections`, `overlap` (refLists), `length` [m]. `detectConflicts` = pairs sharing a section (path or overlap) or
   needing opposite points positions; `buildRouteTable` / `buildConflictTable` -> report.ts `Table`s.
