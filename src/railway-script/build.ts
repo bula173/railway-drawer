@@ -21,6 +21,7 @@ import type { LibraryEntry } from '../drawio-shapes/engine';
 import { BALISE_GROUP_STYLE, ModelBuilder, SECTION_LINE_STYLE, Symbols, borderTransitionText, defaultSize, fallbackStyle } from '../railway/schematic';
 import { importDrawioXmlIntoModel, registerDrawioCodecs } from '../services/drawio-xml';
 import { placeLabels } from '../railway/label-placement';
+import { orientTrain } from '../railway/train-follow';
 import type { Layout, LayoutIssue } from './layout';
 import { RBC_BAND, centreOnTrack, layoutScript } from './layout';
 import type { BaliseGroupObject, ScriptModel, ScriptObject } from './model';
@@ -38,6 +39,43 @@ export interface BuildResult {
 }
 
 /** Cell id of a generated object (stable across applies). */
+/** Drawn length bounds of a train (drawing units): a 30 m loco stays visible, a long train stays on the page. */
+export const TRAIN_MIN_W = 16;
+export const TRAIN_MAX_W = 240;
+
+/**
+ * A train with a `length` is drawn to that length at the page scale (within TRAIN_MIN_W ..
+ * TRAIN_MAX_W), its front kept at its km: a 30 m loco is shorter than a 200 m train.
+ */
+function scaleTrains(model: ScriptModel, scratch: GraphDataModel): void {
+  for (const o of model.objects) {
+    if (o.kind !== 'train') continue;
+    const cell = scratch.getCell(scriptCellId(o.key));
+    // the symbol points in the direction of travel (the nose of a reverse train on its left)
+    if (cell) orientTrain(scratch, cell, (o.values.direction ?? o.attrs.rdDirection) === 'reverse' ? 'reverse' : 'nominal');
+    const len = Number(o.values.length);
+    if (!(len > 0) || o.x !== undefined) continue;
+    const g = cell?.getGeometry();
+    if (!cell || !g || g.width <= 0) continue;
+    const w = Math.round(Math.min(TRAIN_MAX_W, Math.max(TRAIN_MIN_W, len * model.page.scale)) * 100) / 100;
+    if (Math.abs(w - g.width) < 0.5) continue;
+    // the symbol's parts (body, cab) stretch with it
+    const f = w / g.width;
+    for (const child of cell.getChildren()) {
+      const cg = child.getGeometry();
+      if (!cg || cg.relative) continue;
+      const ncg = cg.clone();
+      ncg.x = Math.round(cg.x * f * 100) / 100;
+      ncg.width = Math.round(cg.width * f * 100) / 100;
+      scratch.setGeometry(child, ncg);
+    }
+    const ng = g.clone();
+    if ((o.values.direction ?? o.attrs.rdDirection) !== 'reverse') ng.x = Math.round((g.x + g.width - w) * 100) / 100;
+    ng.width = w;
+    scratch.setGeometry(cell, ng);
+  }
+}
+
 export function scriptCellId(key: string): string {
   return `rs-${key.replace(/[^A-Za-z0-9_.:-]/g, '_')}`;
 }
@@ -187,7 +225,7 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
       // stands below a left-to-right track: ID below; a reverse one above: ID above)
       const signal = o.kind === 'signal' || o.kind === 'border';
       // a train shows its ID and its direction of travel (the library text says only "ETCS L2")
-      const trainLabel = o.kind === 'train' ? (o.values.direction === 'reverse' ? `◀ ${ID_PLACEHOLDER}` : `${ID_PLACEHOLDER} ▶`) : null;
+      const trainLabel = o.kind === 'train' ? ((o.values.direction ?? o.attrs.rdDirection) === 'reverse' ? `◀ ${ID_PLACEHOLDER}` : `${ID_PLACEHOLDER} ▶`) : null;
       // a border shows the transition it stands for after its ID ("LT1 L1→L2")
       const transition = o.kind === 'border' ? borderTransitionText(o.values) : '';
       const label: Record<string, string> = signal ? { label: transition ? `${ID_PLACEHOLDER} ${transition}` : ID_PLACEHOLDER, placeholders: '1' } : trainLabel ? { label: trainLabel, placeholders: '1' } : {};
@@ -255,7 +293,11 @@ export function buildScriptModel(model: ScriptModel, entries: LibraryEntry[]): B
   // the IDs free to place (sections, axle counters, points, balise groups...) clear of the rest
   scratch.beginUpdate();
   try {
+    scaleTrains(model, scratch);
     placeLabels(scratch);
+    // then the trains' IDs, clear of the labels just placed (a border board's next to the train)
+    const trains = model.objects.filter((o) => o.kind === 'train').map((o) => scratch.getCell(scriptCellId(o.key))).filter((c): c is NonNullable<typeof c> => !!c);
+    if (trains.length > 0) placeLabels(scratch, new Set(trains));
   } finally {
     scratch.endUpdate();
   }

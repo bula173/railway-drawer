@@ -103,11 +103,42 @@ function sameGeometry(a: Geometry | null, b: Geometry | null): boolean {
   return pa.length === pb.length && pa.every((p, i) => samePoint(p, pb[i]));
 }
 
+/**
+ * A train's parts (body, nose) follow the generated symbol: its length (drawn to scale) and its
+ * direction (mirrored, nose west for reverse). Only geometry and the nose direction: the rest of
+ * the parts' style (state colours) stays.
+ */
+function syncTrainParts(model: GraphDataModel, current: Cell, desired: Cell): boolean {
+  const have = current.getChildren?.() ?? [];
+  const want = desired.getChildren?.() ?? [];
+  if (have.length !== want.length) return false;
+  let changed = false;
+  have.forEach((child, i) => {
+    const g = want[i].getGeometry();
+    if (g && !sameGeometry(child.getGeometry(), g)) {
+      model.setGeometry(child, g.clone());
+      changed = true;
+    }
+    const dWant = want[i].getStyle() as unknown as Record<string, unknown> | null;
+    const dHave = child.getStyle() as unknown as Record<string, unknown> | null;
+    const wd = dWant && typeof dWant === 'object' ? dWant.direction : undefined;
+    if (typeof wd === 'string' && dHave && typeof dHave === 'object' && dHave.direction !== wd) {
+      model.setStyle(child, { ...dHave, direction: wd } as never);
+      changed = true;
+    }
+  });
+  return changed;
+}
+
+const sameTrainLabel = (a: string, b: string | null): boolean => b !== null && /[◀▶]/.test(b) && a.replace(/[◀▶\s]/g, '') === b.replace(/[◀▶\s]/g, '');
+
 /** The desired value merged with the user's own attributes (and the current label) of `current`. */
 function mergedValue(current: unknown, desired: Element): Element | null {
   const next = desired.cloneNode(true) as Element;
   if (isElementValue(current)) {
     for (const attr of Array.from(current.attributes)) {
+      // a train's generated direction arrow ("TR1 ▶" / "◀ TR1") follows the script's direction
+      if (attr.name === 'label' && /[◀▶]/.test(attr.value) && sameTrainLabel(attr.value, next.getAttribute('label'))) continue;
       if (attr.name === 'label' || attr.name === 'placeholders' || !OWNED_ATTRS.has(attr.name)) next.setAttribute(attr.name, attr.value);
     }
     for (const name of ['label', 'placeholders']) if (!current.hasAttribute(name)) next.removeAttribute(name);
@@ -163,6 +194,7 @@ export function applyGenerated(graph: Graph, scratch: GraphDataModel): ApplyCoun
             model.setGeometry(current, geo!.clone());
             changed = true;
           }
+          if (getCellKind(current) === 'train' && syncTrainParts(model, current, d.cell)) changed = true;
           const before = current.getValue();
           const value = mergedValue(before, desiredValue);
           if (value) {

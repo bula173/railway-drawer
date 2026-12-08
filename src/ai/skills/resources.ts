@@ -89,8 +89,9 @@ not a specification.
 - L2: MA by radio from the RBC (message 3), train position reports (message 136); marker boards.
 - L3: as L2 with train integrity; train-borne position, moving block.
 - Level transition: announced by packet 41 (level transition order) on a balise group in advance,
-  executed at the border (D_LEVELTR), acknowledged by the driver within L_ACKLEVELTR. Going to L2 the
-  train opens the RBC session first (packet 42 session management, or 131 RBC transition order).
+  executed at the border (D_LEVELTR), acknowledged by the driver within L_ACKLEVELTR (the window in
+  rear of the border: show_etcs_state levelTransition). Going to L2 the train opens the RBC session
+  first (packet 42 session management, or 131 RBC transition order).
 
 ## Modes (abbreviation, name, typical entry)
 - SB Stand By: power on / desk opened; no movement supervision.
@@ -105,7 +106,11 @@ not a specification.
 - SN National System: Level NTC.
 - TR Trip: train passed EoA / stop marker / emergency stop received; emergency brake until stop.
 - PT Post Trip: after trip and driver acknowledgement; may reverse a short distance.
-- RV Reversing: reversing area, limited distance and speed.
+- RV Reversing: reversing area (P138), limited distance D_REVERSE and speed V_REVERSE (P139); the
+  train runs against its orientation (show_etcs_state modeProfile {mode: "RV"}).
+- Change of cab: the train orientation is reversed (set_states {id, direction: "reverse"}: the front
+  becomes the old rear end).
+- Joining / splitting, multiple traction: the vehicles are one consist (set_states coupledTo).
 - PS Passive Shunting, SL Sleeping (non-leading cab of a multiple unit, no supervision of its own),
   NL Non Leading, IS Isolation, SF System Failure, NP No Power.
 - AD (ATO) and SM (supervised manoeuvre) are shown as given.
@@ -152,6 +157,8 @@ RBC terminates its session (156/39).
   train runs and resets when the next linked balise group is read.
 - Unknown position (SoM without stored LRBG): RBC answers with SR authorisation until the first
   balise group is read; then FS with an MA.
+- After running over points onto a branch / siding the LRBG stays the group read on the main track
+  (the distance counts over the points).
 
 ## MA and braking
 - MA: EoA (end of authority, usually a marker board / signal), SvL (supervised location: end of the
@@ -159,6 +166,8 @@ RBC terminates its session (156/39).
 - Braking curves: EBD (emergency brake deceleration to the SvL / EoA), EBI (emergency brake
   intervention), SBI (service brake intervention), W (warning), P (permitted), I (indication).
   show_etcs_state and get_speed_profile draw a simplified MRSP / permitted / SBI / EBI / EBD.
+- Mode ceilings: SR V_NVSTFF, SH V_NVSHUNT, OS V_NVONSIGHT (or V_MAMODE), LS V_NVLIMSUPERV (or
+  V_MAMODE), RV V_REVERSE limit the MRSP; show_etcs_state applies them and reports overspeed.
 
 ## DMI information worth showing per step
 Mode and level symbols, V (actual) / V perm, target distance and target speed, text messages ("SR

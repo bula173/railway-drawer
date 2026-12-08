@@ -77,7 +77,9 @@ const L2_BODY = `
    the radio edge from the RBC above).
 6. add_shapes: interlocking box right of the RBC (rightOf RBC1, gap 200) with a bidirectional
    RBC–IXL edge, and the radio link RBC to the train (preset radio: down from the RBC, across
-   above the layout, down onto the train; it follows the train when set_states moves it).
+   above the layout, down onto the train; it follows the train when set_states moves it). L0 / L1
+   lines without an RBC: place {park: true} (the row above the layout, centred over the line; never
+   above a signal near the page top, never below the track where the ETCS strip goes).
 7. get_balise_data {group: "BG1"} and get_speed_profile {routes: ["R1", "R2"]}: packets valid, EoA,
    SvL, braking indication.
 8. Verify.
@@ -103,6 +105,8 @@ const MOVEMENT_BODY = `
 - Step text: what happened, then "**Expected:** ..." with the checkable result.
 - UML: Train (OBU) / RBC / Interlocking messages of the step (M3 MA, M136 position report, M132 MA
   request ...).
+
+- Route set into an occupied section (OS / permissive): the section stays occupied (keptOccupied).
 
 ## Steps (tool sequence)
 1. Draw the line (skill etcs-l2-section) or insert a template; a train in trains.
@@ -169,14 +173,20 @@ const PROCEDURE_BODY = `
 4. One step per phase of the procedure. In each step:
    - set_states {items: [{id: TR1, at, follow: true}]} moves the train (the ONLY way: sections
      under it occupied, left ones freed, passed signals to stop; track: onto a branch / siding) and
-     routes set when the MA is given or extended;
+     routes set when the MA is given or extended (an occupied section stays occupied); {id: TR1,
+     direction: "reverse"} turns it round where it stands (change of cab, RV); {id: TR2, coupledTo:
+     "TR1"} couples two trains (joining; "" splits);
    - show_etcs_state {train, routes (omit for no MA), mode, level, confidence (false while the
      position is unknown or invalid), speedKmh, permittedKmh, message (DMI text)}; as the
      procedure needs: eoa "next" (EoA at the next signal, no route), overlapM (SvL = EoA + overlap),
-     modeProfile {mode: OS|SH|LS, from, lengthM, ackM}, srDistanceM (SR), markers [{kind: trip |
-     override | stop, at|km, label}], trains [{train, mode: SL|NL|PS}] (other trains), radio
-     [{rbc, session: open|establishing|closed}] (session per RBC); level / RBC borders of the
-     Railway Script (borders) are drawn on the strip and give the level;
+     modeProfile {mode: OS|SH|LS|RV, from, lengthM, ackM, speedKmh} (RV: the reversing area of
+     P138 / P139), levelTransition (true or {border, ackM}: the acknowledgement window of a level
+     border), srDistanceM (SR), markers [{kind: trip | override | stop, at|km, label}], trains
+     [{train, mode: SL|NL|PS}] (other trains), radio [{rbc, session: open|establishing|closed}]
+     (session per RBC); level / RBC borders of the Railway Script (borders) are drawn on the strip
+     and give the level. The chart and V perm follow the mode ceilings (SR / SH / OS / LS / RV,
+     nationalValues); result.overspeed warns when speedKmh is above the permitted speed. Overlay
+     texts that would collide are staggered automatically;
    - add_scenario_step {scenario, name, uml (OBU / RBC / IXL messages with numbers, e.g.
      "T -> R: M155 Initiation of communication session"), text ending with "**Expected:** ..."};
    - check_layout (0 issues) and export_drawing png: look at the step.
@@ -196,6 +206,9 @@ ${RADIO_NOTATION_MD}
   distance and resets at each balise group.
 - Packets 42 / 80 / 131 / 138 / 139 can be stored on balise groups (set_balise_packets); when the RBC
   sends them, write them in the UML as packets of the radio message (notation above).
+- Trains carry their length (drawn to scale: a 30 m loco is shorter than a 200 m train).
+- No RBC (L0 / L1): the Interlocking box goes on the row above the layout: add_shapes place {park: true}.
+- export_drawing drawio: while result.truncated, fetch the next part with offset = nextOffset and join.
 `;
 
 const SOM = 'Start of Mission L2';

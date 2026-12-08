@@ -31,7 +31,11 @@ import { applyStyleToCells } from '../services/style-edit';
 import { bordersOnTrack, trackLevelAt } from '../railway/borders';
 import type { BorderInfo } from '../railway/borders';
 import { readRuleSettings } from '../railway/rule-settings';
-import { styleOf } from '../railway/layout-lint';
+import { lineHitsRect, overlapArea, shrink, styleOf, textBoxInside } from '../railway/layout-lint';
+import type { Rect } from '../railway/layout-lint';
+import { numericValue, readEtcsData } from '../railway/etcs/etcs-data';
+import type { ProfileStep } from '../railway/speed-profile/profile';
+import { findJunction, rearJunction } from '../railway/train-follow';
 import { RADIO_STYLE_KEY } from './cell-tools';
 import { fail, findObject, ok, validIdsText } from './tool-kit';
 import type { Executor } from './tool-kit';
@@ -67,7 +71,135 @@ const MODE_NAMES: Record<string, string> = {
 /** Overlap (m) behind the EoA when neither overlapM nor the rule settings give one. */
 export const DEFAULT_OVERLAP_M = 50;
 
-const PROFILE_COLORS: Record<string, string> = { OS: '#ef6c00', SH: '#6a1b9a', LS: '#00838f' };
+const PROFILE_COLORS: Record<string, string> = { OS: '#ef6c00', SH: '#6a1b9a', LS: '#00838f', RV: '#5d4037' };
+
+/** Ceiling speeds (km/h) of the modes without a target speed: SUBSET-026 §3.18 defaults of the national values. */
+export const DEFAULT_MODE_CEILINGS: Readonly<Record<string, number>> = { SH: 30, SR: 40, OS: 30, LS: 100, RV: 30 };
+/** National value (packet 3) that sets each mode's ceiling. */
+const NATIONAL_CEILING: Readonly<Record<string, string>> = { SH: 'V_NVSHUNT', SR: 'V_NVSTFF', OS: 'V_NVONSIGHT', LS: 'V_NVLIMSUPERV' };
+
+/** The first value of `name` in a packet `nid` of the balise groups (track first), else null. */
+function packetValue(groups: readonly RailObject[], nid: number, name: string): number | null {
+  for (const g of groups) {
+    const data = readEtcsData(g.cell).data;
+    for (const p of data?.packets ?? []) {
+      if (p.nid !== nid) continue;
+      const v = numericValue(p.vars[name] as string | number | undefined);
+      if (v !== null) return v;
+    }
+  }
+  return null;
+}
+
+/**
+ * Ceiling speed of a mode: the national value (V_NVSHUNT, V_NVSTFF, V_NVONSIGHT, V_NVLIMSUPERV:
+ * `national`, else the SUBSET-026 defaults), V_REVERSE of packet 139 for RV; null for the supervised
+ * modes (FS: the MRSP alone).
+ */
+export function modeCeiling(groups: readonly RailObject[], mode: string, national: Readonly<Record<string, unknown>> = {}): number | null {
+  if (mode === 'RV') return packetValue(groups, 139, 'V_REVERSE') ?? DEFAULT_MODE_CEILINGS.RV;
+  const nv = NATIONAL_CEILING[mode];
+  if (!nv) return null;
+  const given = national[nv];
+  return typeof given === 'number' ? given : (DEFAULT_MODE_CEILINGS[mode] ?? null);
+}
+
+/** The speed steps with every value inside [fromM, toM] limited to `cap` (km/h). */
+export function capSteps(steps: readonly ProfileStep[], fromM: number, toM: number, cap: number): ProfileStep[] {
+  const out: ProfileStep[] = [];
+  for (const st of steps) {
+    const cuts = [st.fromM, ...[fromM, toM].filter((m) => m > st.fromM + 1e-6 && m < st.toM - 1e-6), st.toM].sort((a, b) => a - b);
+    for (let i = 1; i < cuts.length; i++) {
+      const a = cuts[i - 1];
+      const b = cuts[i];
+      const inside = a >= fromM - 1e-6 && b <= toM + 1e-6;
+      const value = inside && (st.value === null || st.value > cap) ? cap : st.value;
+      out.push({ ...st, fromM: a, toM: b, value, ...(inside && value === cap && st.value !== cap ? { ref: 'mode ceiling' } : {}) });
+    }
+  }
+  return out;
+}
+
+/** One cell of the overlay with what the label de-collision needs to know. */
+interface OverlayItem {
+  cell: Cell;
+  kind: 'text' | 'shape' | 'line';
+  pts?: Pt[];
+  /** Texts: lower = placed first (kept where it is when free). */
+  prio?: number;
+  /** Texts: only moved up / down (the MA text stays between the front and the SvL). */
+  vOnly?: boolean;
+  /** Not moved when the whole strip moves (the guide from the train down to the strip). */
+  pinned?: boolean;
+}
+
+function boxOfText(item: OverlayItem): Rect {
+  const g = item.cell.getGeometry()!;
+  return textBoxInside({ x: g.x, y: g.y, w: g.width, h: g.height }, styleOf(item.cell), String(item.cell.getValue() ?? ''));
+}
+
+/**
+ * Moves overlay texts that collide (with a text placed before, a line through them, a shape they
+ * partly cover) to the nearest free place: beside, then staggered rows above / below. The strip
+ * texts then pass check_layout (label-overlap / label-crossed) without the client moving anything.
+ * Returns how many texts moved.
+ */
+export function declutterOverlay(items: OverlayItem[]): number {
+  const lines = items.filter((i) => i.kind === 'line' && i.pts && styleOf(i.cell).dashPattern !== '1 3');
+  const shapes = items.filter((i) => i.kind === 'shape').map((i) => {
+    const g = i.cell.getGeometry()!;
+    return { x: g.x, y: g.y, w: g.width, h: g.height };
+  });
+  const texts = items.filter((i) => i.kind === 'text').sort((a, b) => (a.prio ?? 5) - (b.prio ?? 5));
+  const placed: Rect[] = [];
+  const free = (box: Rect): boolean =>
+    box.x >= 0 &&
+    !placed.some((p) => overlapArea(shrink(box, 0.25), shrink(p, 0.25)) > 1) &&
+    !lines.some((l) => lineHitsRect(l.pts!, shrink(box, 0.5))) &&
+    // inside a shape counts too: a moved label must not hide in the DMI box or the chart
+    !shapes.some((sh) => overlapArea(shrink(box, 0.25), shrink(sh, 0.25)) > 3);
+  let moved = 0;
+  for (const t of texts) {
+    const box = boxOfText(t);
+    if (free(box)) {
+      placed.push(box);
+      continue;
+    }
+    const dxs = t.vOnly ? [0] : [0, -(box.w + 10), box.w + 10, -box.w / 2 - 6, box.w / 2 + 6];
+    const cands: Array<{ dx: number; dy: number; cost: number }> = [];
+    for (let k = -12; k <= 6; k++) for (const dx of dxs) if (k !== 0 || dx !== 0) cands.push({ dx, dy: k * 13, cost: Math.abs(dx) + 2.2 * Math.abs(k * 13) + (k > 0 ? 6 : 0) });
+    cands.sort((a, b) => a.cost - b.cost);
+    const hit = cands.find((c) => free({ ...box, x: box.x + c.dx, y: box.y + c.dy }));
+    if (!hit) {
+      placed.push(box);
+      continue;
+    }
+    const g = t.cell.getGeometry()!.clone();
+    g.x += hit.dx;
+    g.y += hit.dy;
+    t.cell.setGeometry(g);
+    placed.push({ ...box, x: box.x + hit.dx, y: box.y + hit.dy });
+    moved++;
+  }
+  return moved;
+}
+
+/** Moves every overlay cell (except pinned ones) by dy. */
+function shiftOverlay(items: OverlayItem[], dy: number): void {
+  for (const it of items) {
+    if (it.pinned) continue;
+    const g = it.cell.getGeometry()!.clone();
+    if (it.kind === 'line') {
+      const src = g.getTerminalPoint(true);
+      const dst = g.getTerminalPoint(false);
+      if (src) g.setTerminalPoint(new Point(src.x, src.y + dy), true);
+      if (dst) g.setTerminalPoint(new Point(dst.x, dst.y + dy), false);
+      g.points = (g.points ?? []).map((p) => new Point(p.x, p.y + dy));
+      it.pts = it.pts?.map((p) => ({ x: p.x, y: p.y + dy }));
+    } else g.y += dy;
+    it.cell.setGeometry(g);
+  }
+}
 const MARKER_COLORS: Record<string, string> = { trip: '#d50000', override: '#8e24aa', stop: '#b71c1c', info: '#607d8b' };
 
 /** The overlap of the SvL: overlapM, else the rule settings' minimum overlap, else DEFAULT_OVERLAP_M. */
@@ -180,19 +312,55 @@ export const showEtcsState: Executor = async (target, input) => {
   const trackY = pointAtKm(scale!, frontKm!).y;
 
   // ---- LRBG and confidence interval
-  const groups = objects.filter((o) => o.kind.id === 'baliseGroup' && trackOf(o).toUpperCase() === track!.id.toUpperCase() && kmOf(o) !== null);
+  const allGroups = objects.filter((o) => o.kind.id === 'baliseGroup' && kmOf(o) !== null);
+  const groups = allGroups.filter((o) => trackOf(o).toUpperCase() === track!.id.toUpperCase());
   let lrbg: RailObject | null = null;
+  // a train that ran over points onto a branch / siding keeps the LRBG read on the track it came from
+  let lrbgVia: string | null = null;
+  const behindOn = (list: RailObject[], km: number): RailObject | null => list.filter((g) => (kmOf(g)! - km) * dir <= 1e-9).sort((a, b) => (kmOf(b)! - kmOf(a)!) * dir)[0] ?? null;
   if (typeof input.lastBalise === 'string' && input.lastBalise) {
     lrbg = findObject(objects, input.lastBalise, 'baliseGroup')[0] ?? fail(`balise group "${input.lastBalise}" not found; balise groups: ${validIdsText(objects, ['baliseGroup'])}`);
   } else {
-    const behind = groups.filter((g) => (kmOf(g)! - frontKm!) * dir <= 1e-9).sort((a, b) => (kmOf(b)! - kmOf(a)!) * dir);
-    lrbg = behind[0] ?? null;
+    lrbg = behindOn(groups, frontKm!);
+    const rear = lrbg ? null : rearJunction(objects, track!, dir);
+    if (rear) {
+      lrbg = behindOn(allGroups.filter((g) => trackOf(g).toUpperCase() === rear.track.id.toUpperCase()), rear.kmOther);
+      if (lrbg) lrbgVia = rear.track.id;
+    }
   }
   const accuracy = typeof input.locAccuracyM === 'number' ? input.locAccuracyM : 5;
   const odometry = typeof input.odometryPercent === 'number' ? input.odometryPercent : 5;
-  const since = lrbg && kmOf(lrbg) !== null ? Math.abs(frontKm! - kmOf(lrbg)!) * 1000 : null;
+  // distance since the LRBG along the path: over the joining points when it lies on another track
+  const sinceKm = (): number | null => {
+    if (!lrbg || kmOf(lrbg) === null) return null;
+    const own = trackOf(lrbg).toUpperCase() === track!.id.toUpperCase();
+    if (own) return Math.abs(frontKm! - kmOf(lrbg)!);
+    const other = findObject(objects, trackOf(lrbg), 'track')[0];
+    const j = other ? findJunction(objects, other, track!) : null;
+    if (!j) return Math.abs(frontKm! - kmOf(lrbg)!);
+    lrbgVia ??= other!.id;
+    return Math.abs(kmOf(lrbg)! - j.kmA) + Math.abs(frontKm! - j.kmB);
+  };
+  const sk = sinceKm();
+  const since = sk !== null ? sk * 1000 : null;
   const showConfidence = input.confidence !== false && since !== null;
   const err = since !== null ? confidenceInterval(since, accuracy, odometry) : null;
+
+  // ---- mode profile (P80 OS / SH / LS, P138 / P139 reversing area) and the mode ceilings
+  const mode = typeof input.mode === 'string' ? input.mode : '';
+  const profileIn = input.modeProfile && typeof input.modeProfile === 'object' ? (input.modeProfile as Record<string, unknown>) : null;
+  const pmode = profileIn ? String(profileIn.mode ?? 'OS') : '';
+  // RV: the reversing area of packet 138 (from the group that gives it) and packet 139 when not given
+  const rvGroup = pmode === 'RV' ? (groups.find((g) => readEtcsData(g.cell).data?.packets.some((p) => p.nid === 138)) ?? null) : null;
+  const rvStart = rvGroup ? packetValue([rvGroup], 138, 'D_STARTREVERSE') : null;
+  const profileStartSig = profileIn && typeof profileIn.from === 'string' ? findObject(objects, profileIn.from, 'signal')[0] : undefined;
+  let profileStartKm: number | null =
+    profileIn && typeof profileIn.startKm === 'number' ? profileIn.startKm : profileStartSig ? kmOf(profileStartSig) : rvGroup && rvStart !== null ? kmOf(rvGroup)! + (dir * rvStart) / 1000 : null;
+  const profileLengthM = profileIn && typeof profileIn.lengthM === 'number' ? profileIn.lengthM : ((rvGroup ? packetValue([rvGroup], 138, 'L_REVERSEAREA') : null) ?? 300);
+  const national = input.nationalValues && typeof input.nationalValues === 'object' ? (input.nationalValues as Record<string, unknown>) : {};
+  const profileCap = profileIn ? (typeof profileIn.speedKmh === 'number' ? profileIn.speedKmh : modeCeiling(allGroups, pmode, national)) : null;
+  // the train's own mode (SR / SH / RV / OS / LS) limits the whole chart
+  const ownCap = mode ? modeCeiling(allGroups, mode, national) : null;
 
   // ---- movement authority (SvL = EoA + overlap)
   const routes = Array.isArray(input.routes) ? (input.routes as string[]) : [];
@@ -219,11 +387,18 @@ export const showEtcsState: Executor = async (target, input) => {
     if (built.profile) {
       const stored = readTrainParams(model);
       const params = stored ?? normalizeTrainParams({ preset: 'etcs' });
-      const analysis = analyseSpeedProfile({ ...built.profile, svlM: built.profile.eoaM + overlapM }, params);
-      const p = analysis.profile;
-      const entry = findObject(objects, p.from, 'signal')[0];
+      const entry = findObject(objects, built.profile.from, 'signal')[0];
       const entryKm = entry ? kmOf(entry) : null;
-      if (entryKm === null) fail(`the MA start signal ${p.from} has no km`);
+      if (entryKm === null) fail(`the MA start signal ${built.profile.from} has no km`);
+      // the MRSP under the mode ceilings: the train's own mode everywhere, a mode profile over its length
+      let ssp = built.profile.ssp;
+      if (ownCap !== null) ssp = capSteps(ssp, -1e9, 1e9, ownCap);
+      if (profileCap !== null && profileStartKm !== null) {
+        const a = (profileStartKm - entryKm!) * dir * 1000;
+        ssp = capSteps(ssp, a, a + profileLengthM, profileCap);
+      }
+      const analysis = analyseSpeedProfile({ ...built.profile, ssp, svlM: built.profile.eoaM + overlapM }, params);
+      const p = analysis.profile;
       if (entry && trackOf(entry).toUpperCase() !== track!.id.toUpperCase()) warnings.push(`the MA starts on another track than the train (${trackOf(entry)}): x positions are approximate`);
       const kmAtM = (m: number): number => entryKm! + (dir * m) / 1000;
       ma = { eoaKm: kmAtM(p.eoaM), svlKm: kmAtM(p.svlM), eoaId: p.to, analysis, entryKm: entryKm! };
@@ -237,22 +412,62 @@ export const showEtcsState: Executor = async (target, input) => {
     }
   }
 
+  if (profileIn && profileStartKm === null) profileStartKm = ma ? ma.eoaKm : fail('modeProfile needs startKm or from (or an MA: it then starts at the EoA)');
+
+  // ---- permitted speed at the front (the MA curve, else the mode ceilings) and overspeed
+  const frontM = ma?.analysis ? (frontKm! - ma.entryKm) * dir * 1000 : null;
+  const inProfile = profileStartKm !== null && ((frontKm! - profileStartKm) * dir * 1000 >= -1e-6) && ((frontKm! - profileStartKm) * dir * 1000 <= profileLengthM + 1e-6);
+  let permitted: number | null = null;
+  if (ma?.analysis && frontM !== null) {
+    const samples = ma.analysis.braking.samples.filter((q) => typeof q.v.permitted === 'number');
+    const at = samples.filter((q) => q.s <= frontM + 1e-6).pop() ?? samples[0];
+    permitted = at ? at.v.permitted! : ma.analysis.braking.keyPoints.lineSpeedKmh;
+  }
+  for (const cap of [ownCap, inProfile ? profileCap : null]) if (cap !== null) permitted = permitted === null ? cap : Math.min(permitted, cap);
+  if (typeof input.permittedKmh === 'number') permitted = input.permittedKmh;
+  const overspeed = typeof input.speedKmh === 'number' && permitted !== null && input.speedKmh > permitted + 0.5;
+  if (overspeed) warnings.push(`overspeed: V ${Math.round(input.speedKmh as number)} km/h is above the permitted ${Math.round(permitted!)} km/h at the front${ownCap !== null || inProfile ? ` (${inProfile ? `${pmode} profile` : mode} ceiling)` : ''}: lower speedKmh, or show the intervention (SBI / EBI)`);
+
   // ---- borders and the visible km range
   const borders = bordersOnTrack(objects, track!.id);
   const kmLo = Math.min(scale!.kmStart, scale!.kmEnd);
   const kmHi = Math.max(scale!.kmStart, scale!.kmEnd);
   const inRange = (km: number): boolean => km >= kmLo - 1e-9 && km <= kmHi + 1e-9;
 
+  // ---- level transition with its acknowledgement window (L_ACKLEVELTR of packet 41, else the announcement border)
+  let levelTr: { km: number; ackFromKm: number | null; to: string; id: string } | null = null;
+  const ltIn = input.levelTransition;
+  if (ltIn !== undefined && ltIn !== false) {
+    const lt = ltIn && typeof ltIn === 'object' ? (ltIn as Record<string, unknown>) : {};
+    const levelBorders = borders.filter((bd) => (bd.type === 'level' || bd.type === 'ntc') && bd.direction === (nominal ? 'nominal' : 'reverse'));
+    const bd =
+      typeof lt.border === 'string'
+        ? (borders.find((b) => b.id.toUpperCase() === String(lt.border).toUpperCase()) ?? fail(`levelTransition: border "${String(lt.border)}" not found on ${track!.id}; borders: ${borders.map((b) => b.id).join(', ') || 'none'}`))
+        : typeof lt.km === 'number'
+          ? null
+          : (levelBorders.find((b) => (b.km - frontKm!) * dir > 1e-6) ?? levelBorders[levelBorders.length - 1] ?? fail(`levelTransition: no level border on ${track!.id} (give km or border)`));
+    const km = typeof lt.km === 'number' ? lt.km : bd!.km;
+    const ackM = typeof lt.ackM === 'number' ? lt.ackM : packetValue(groups, 41, 'L_ACKLEVELTR');
+    const ann = borders.filter((b) => b.type === 'levelAnnouncement' && (km - b.km) * dir > 0).sort((a, b) => (b.km - a.km) * dir)[0];
+    const ackFromKm = ackM !== null && ackM > 0 ? km - (dir * ackM) / 1000 : ann ? ann.km : null;
+    const to = typeof lt.to === 'string' ? lt.to : (bd?.type === 'ntc' ? (bd.ntc ?? 'NTC') : (bd?.toLevel ?? ''));
+    levelTr = { km, ackFromKm, to, id: bd?.id ?? '' };
+  }
+
   // ---- drawing
   // border labels need a row above the position row
-  const y0 = Math.max(drawingBottom(model) + 40, trackY + 60) + (borders.some((bd) => inRange(bd.km)) ? 16 : 0);
-  const cells: Array<{ cell: Cell }> = [];
-  const vertex = (label: string, x: number, y: number, w: number, h: number, style: string): void => {
+  const bottom = drawingBottom(model);
+  const y0 = Math.max(bottom + 40, trackY + 60) + (borders.some((bd) => inRange(bd.km)) ? 16 : 0);
+  const cells: OverlayItem[] = [];
+  // texts get a priority for the de-collision (lower = stays where it is first)
+  let prio = 5;
+  let vOnly = false;
+  const vertex = (label: string, x: number, y: number, w: number, h: number, style: string, isText = false): void => {
     const cell = new Cell(label, new Geometry(x, y, w, h), parseStyleString(style));
     cell.setVertex(true);
-    cells.push({ cell });
+    cells.push({ cell, kind: isText ? 'text' : 'shape', ...(isText ? { prio, vOnly } : {}) });
   };
-  const line = (pts: Pt[], style: string, label = ''): void => {
+  const line = (pts: Pt[], style: string, label = '', pinned = false): void => {
     const geo = new Geometry();
     geo.relative = true;
     geo.setTerminalPoint(new Point(pts[0].x, pts[0].y), true);
@@ -260,14 +475,16 @@ export const showEtcsState: Executor = async (target, input) => {
     geo.points = pts.slice(1, -1).map((p) => new Point(p.x, p.y));
     const cell = new Cell(label, geo, parseStyleString(style));
     cell.setEdge(true);
-    cells.push({ cell });
+    cells.push({ cell, kind: 'line', pts, ...(pinned ? { pinned } : {}) });
   };
   const text = (label: string, x: number, y: number, w: number, align: 'left' | 'center' | 'right' = 'left', color = C.text): void =>
-    vertex(label, x, y, w, 12, `text;html=1;fontSize=8;align=${align};verticalAlign=middle;fontColor=${color};labelBackgroundColor=none;`);
+    vertex(label, x, y, w, 12, `text;html=1;fontSize=8;align=${align};verticalAlign=middle;fontColor=${color};labelBackgroundColor=none;`, true);
 
   const frontX = xAt(frontKm!);
-  const profileIn = input.modeProfile && typeof input.modeProfile === 'object' ? (input.modeProfile as Record<string, unknown>) : null;
-  const rows = { position: y0, ma: y0 + 28, profile: y0 + 44, dmi: y0 + (profileIn ? 62 : 50) };
+  // one row for the mode profile, one for the level transition window, then the DMI box
+  const profileRow = y0 + 44;
+  const levelRow = profileRow + (profileIn ? 20 : 0);
+  const rows = { position: y0, ma: y0 + 28, profile: profileRow, level: levelRow, dmi: levelTr ? levelRow + 18 : profileIn ? profileRow + 18 : y0 + 50 };
   // position + confidence interval
   // the position text right of the front, else left of it, else a row up: never across the EoA / SvL markers
   const markers = [...(ma ? [xAt(ma.eoaKm), xAt(ma.svlKm)] : []), ...borders.filter((bd) => inRange(bd.km)).map((bd) => xAt(bd.km))];
@@ -284,18 +501,19 @@ export const showEtcsState: Executor = async (target, input) => {
     }
     text(label, Math.max(4, right + 6), rows.position - 22, Math.min(230, label.length * 8 * 0.55 + 4), 'left', C.confidence);
   };
+  prio = 2;
   if (showConfidence && err !== null) {
     const lo = xAt(frontKm! - (dir * err) / 1000);
     const hi = xAt(frontKm! + (dir * err) / 1000);
     const xl = Math.min(lo, hi);
     vertex('', xl, rows.position - 3, Math.max(2, Math.abs(hi - lo)), 6, `rounded=0;html=1;fillColor=${C.confidence};strokeColor=${C.confidence};opacity=45;`);
-    positionText(`${train!.id} front ${formatChainage(frontKm!)} ±${Math.round(err)} m (LRBG ${lrbg!.id}, ${Math.round(since!)} m)`, xl, xl + Math.abs(hi - lo));
+    positionText(`${train!.id} front ${formatChainage(frontKm!)} ±${Math.round(err)} m (LRBG ${lrbg!.id}${lrbgVia ? ` on ${lrbgVia}` : ''}, ${Math.round(since!)} m)`, xl, xl + Math.abs(hi - lo));
   } else {
     positionText(`${train!.id} front ${formatChainage(frontKm!)}${lrbg ? '' : ' (position unknown: no balise group passed)'}`, frontX, frontX);
   }
   line([{ x: frontX, y: rows.position - 9 }, { x: frontX, y: rows.position + 9 }], `endArrow=none;html=1;strokeColor=${C.confidence};strokeWidth=2;`);
   // dotted guide from the train on the track down to its strip
-  line([{ x: frontX, y: trackY + 4 }, { x: frontX, y: rows.position - 10 }], `endArrow=none;html=1;dashed=1;dashPattern=1 3;strokeColor=${C.confidence};strokeWidth=1;`);
+  line([{ x: frontX, y: trackY + 4 }, { x: frontX, y: rows.position - 10 }], `endArrow=none;html=1;dashed=1;dashPattern=1 3;strokeColor=${C.confidence};strokeWidth=1;`, '', true);
   // MA
   if (ma) {
     const eoaX = xAt(ma.eoaKm);
@@ -308,7 +526,10 @@ export const showEtcsState: Executor = async (target, input) => {
     const lo = Math.min(frontX, eoaX);
     const fits = Math.abs(eoaX - frontX) - 8 >= maTextW;
     const maTextX = fits ? lo + 4 : dir > 0 ? Math.max(4, Math.min(lo + 4, svlX - maTextW)) : Math.max(4, svlX + 2, lo + 4);
+    prio = 1;
+    vOnly = true;
     text(maText, maTextX, rows.ma - 13, maTextW, 'left', C.ma);
+    vOnly = false;
     line([{ x: eoaX, y: rows.position - 10 }, { x: eoaX, y: rows.ma + 8 }], `endArrow=none;html=1;strokeColor=${C.eoa};strokeWidth=3;`);
     text('EoA', eoaX - 30, rows.ma + 8, 28, 'right', C.eoa);
     if (Math.abs(svlX - eoaX) > 1) {
@@ -317,6 +538,7 @@ export const showEtcsState: Executor = async (target, input) => {
     }
   }
   // level / RBC / NTC borders of the track (Railway Script borders)
+  prio = 1;
   const bordersShown: string[] = [];
   for (const bd of borders) {
     if (!inRange(bd.km)) continue;
@@ -327,6 +549,7 @@ export const showEtcsState: Executor = async (target, input) => {
     bordersShown.push(`${bd.id} ${borderText(bd)}`);
   }
   // other trains on the track (sleeping / non-leading / joining / the train ahead)
+  prio = 3;
   const othersShown: string[] = [];
   for (const raw of Array.isArray(input.trains) ? (input.trains as Array<Record<string, unknown>>) : []) {
     const other = findObject(objects, String(raw.train ?? ''), 'train')[0];
@@ -346,29 +569,60 @@ export const showEtcsState: Executor = async (target, input) => {
     text(olabel, ox + 4, rows.position + 4, Math.min(200, olabel.length * 4.6 + 6), 'left', '#546e7a');
     othersShown.push(olabel);
   }
-  // mode profile (P80: OS / SH / LS) with its acknowledgement window
+  // mode profile (P80: OS / SH / LS; RV: the reversing area of P138 / P139) with its acknowledgement window
+  prio = 4;
   let profileShown: Record<string, unknown> | null = null;
-  if (profileIn) {
-    const pmode = String(profileIn.mode ?? 'OS');
-    const startSig = typeof profileIn.from === 'string' ? findObject(objects, profileIn.from, 'signal')[0] : undefined;
-    const startKm = typeof profileIn.startKm === 'number' ? profileIn.startKm : startSig ? kmOf(startSig) : ma ? ma.eoaKm : null;
-    if (startKm === null) fail('modeProfile needs startKm or from (or an MA: it then starts at the EoA)');
-    const lengthM = typeof profileIn.lengthM === 'number' ? profileIn.lengthM : 300;
-    const endKm = startKm! + (dir * lengthM) / 1000;
+  if (profileIn && profileStartKm !== null) {
+    const startKm = profileStartKm;
+    const lengthM = profileLengthM;
+    const endKm = startKm + (dir * lengthM) / 1000;
     const color = PROFILE_COLORS[pmode] ?? '#ef6c00';
-    const xs = xAt(startKm!);
+    const xs = xAt(startKm);
     const xe = xAt(endKm);
     vertex('', Math.min(xs, xe), rows.profile - 3, Math.max(2, Math.abs(xe - xs)), 6, `rounded=0;html=1;fillColor=${color};strokeColor=${color};opacity=60;`);
-    text(`${pmode} profile (P80) ${Math.round(lengthM)} m${typeof profileIn.speedKmh === 'number' ? `, ${Math.round(profileIn.speedKmh)} km/h` : ''}`, Math.min(xs, xe), rows.profile + 3, 170, 'left', color);
+    // RV: D_REVERSE, the most the train may run in reverse, from the front against the travel direction
+    const maxRevM = pmode === 'RV' ? (typeof profileIn.maxDistanceM === 'number' ? profileIn.maxDistanceM : (rvGroup ? packetValue([rvGroup], 139, 'D_REVERSE') : null)) : null;
+    const label =
+      pmode === 'RV'
+        ? `RV area (P138) ${Math.round(lengthM)} m${profileCap !== null ? `, V_REVERSE ${Math.round(profileCap)} km/h` : ''}${maxRevM !== null ? `, D_REVERSE ${Math.round(maxRevM)} m` : ''}`
+        : `${pmode} profile (P80) ${Math.round(lengthM)} m${profileCap !== null ? `, ${Math.round(profileCap)} km/h` : ''}`;
+    text(label, Math.min(xs, xe), rows.profile + 3, Math.min(230, label.length * 4.4 + 8), 'left', color);
+    if (maxRevM !== null && maxRevM > 0) {
+      const xr = xAt(frontKm! - (dir * maxRevM) / 1000);
+      line([{ x: frontX, y: rows.profile + 1 }, { x: xr, y: rows.profile + 1 }], `endArrow=block;endFill=0;endSize=4;html=1;strokeColor=${color};strokeWidth=1;dashed=1;dashPattern=4 2;`);
+    }
     const ackM = typeof profileIn.ackM === 'number' ? profileIn.ackM : 0;
     if (ackM > 0) {
-      const xa = xAt(startKm! - (dir * ackM) / 1000);
+      const xa = xAt(startKm - (dir * ackM) / 1000);
       vertex('', Math.min(xa, xs), rows.profile - 2, Math.max(2, Math.abs(xs - xa)), 4, `rounded=0;html=1;fillColor=none;strokeColor=${color};dashed=1;dashPattern=2 2;`);
       text('ack', Math.min(xa, xs), rows.profile - 13, 30, 'left', color);
     }
-    profileShown = { mode: pmode, startKm: Math.round(startKm! * 1e4) / 1e4, endKm: Math.round(endKm * 1e4) / 1e4, ...(ackM > 0 ? { ackFromKm: Math.round((startKm! - (dir * ackM) / 1000) * 1e4) / 1e4 } : {}) };
+    profileShown = {
+      mode: pmode,
+      startKm: Math.round(startKm * 1e4) / 1e4,
+      endKm: Math.round(endKm * 1e4) / 1e4,
+      ...(profileCap !== null ? { ceilingKmh: Math.round(profileCap) } : {}),
+      ...(ackM > 0 ? { ackFromKm: Math.round((startKm - (dir * ackM) / 1000) * 1e4) / 1e4 } : {}),
+      ...(maxRevM !== null ? { maxReverseM: Math.round(maxRevM), reverseLimitKm: Math.round((frontKm! - (dir * maxRevM) / 1000) * 1e4) / 1e4 } : {}),
+    };
+  }
+  // level transition: the acknowledgement window in rear of the border (L_ACKLEVELTR), like the mode profile's
+  let levelShown: Record<string, unknown> | null = null;
+  if (levelTr) {
+    const color = '#546e7a';
+    const xb = xAt(levelTr.km);
+    line([{ x: xb, y: rows.level - 6 }, { x: xb, y: rows.level + 6 }], `endArrow=none;html=1;strokeColor=${color};strokeWidth=2;`);
+    const lv = levelTr.to ? (levelTr.to === 'NTC' || /[A-Za-z]/.test(levelTr.to) ? levelTr.to : `L${levelTr.to}`) : 'level';
+    if (levelTr.ackFromKm !== null) {
+      const xa = xAt(levelTr.ackFromKm);
+      vertex('', Math.min(xa, xb), rows.level - 2, Math.max(2, Math.abs(xb - xa)), 4, `rounded=0;html=1;fillColor=none;strokeColor=${color};dashed=1;dashPattern=2 2;`);
+      const t = `ack ${lv} (${Math.round(Math.abs(levelTr.km - levelTr.ackFromKm) * 1000)} m)`;
+      text(t, Math.min(xa, xb), rows.level + 3, t.length * 4.4 + 8, 'left', color);
+    } else text(`${lv} transition`, xb + 4, rows.level + 3, 70, 'left', color);
+    levelShown = { ...(levelTr.id ? { border: levelTr.id } : {}), km: Math.round(levelTr.km * 1e4) / 1e4, ...(levelTr.ackFromKm !== null ? { ackFromKm: Math.round(levelTr.ackFromKm * 1e4) / 1e4 } : {}), ...(levelTr.to ? { to: levelTr.to } : {}) };
   }
   // SR distance (D_NVSTFF, or the distance given with M2 / packet 13)
+  prio = 3;
   let srShown: Record<string, unknown> | null = null;
   if (typeof input.srDistanceM === 'number' && input.srDistanceM > 0) {
     const srKm = frontKm! + (dir * input.srDistanceM) / 1000;
@@ -417,11 +671,10 @@ export const showEtcsState: Executor = async (target, input) => {
   const radioLine = radioIn.map((r) => `${typeof r.rbc === 'string' && r.rbc ? r.rbc : 'RBC'}: session ${String(r.session ?? 'open')}`).join(' · ');
 
   // DMI-like box
-  const mode = typeof input.mode === 'string' ? input.mode : '';
   const trackLevel = trackLevelAt(borders, track!.id, frontKm!, nominal ? 'nominal' : 'reverse');
   const level = typeof input.level === 'string' ? input.level : (trackLevel ?? train!.values.etcsLevel ?? '');
   const v = typeof input.speedKmh === 'number' ? `V ${Math.round(input.speedKmh)} km/h` : '';
-  const vp = typeof input.permittedKmh === 'number' ? `V perm ${Math.round(input.permittedKmh)} km/h` : ma?.analysis ? `V perm ${Math.round(ma.analysis.braking.keyPoints.lineSpeedKmh)} km/h` : '';
+  const vp = permitted !== null ? `V perm ${Math.round(permitted)} km/h${overspeed ? ' – OVERSPEED' : ''}` : '';
   const lines = [
     `<b>${train!.id}</b>${mode ? ` · <b>${mode}</b> ${MODE_NAMES[mode] ?? ''}` : ''}${level ? ` · Level ${level}` : ''}`,
     [v, vp].filter(Boolean).join(' · '),
@@ -437,6 +690,7 @@ export const showEtcsState: Executor = async (target, input) => {
   vertex(lines.join('<br>'), dmiX, rows.dmi, dmiW, dmiH, `rounded=1;html=1;whiteSpace=wrap;fontSize=8;align=left;spacingLeft=6;fillColor=light-dark(#f5f9ff, #1c2733);strokeColor=${C.confidence};fontColor=${C.text};`);
   let chart: Record<string, unknown> | null = null;
   // speed-distance chart
+  prio = 6;
   if (ma && ma.analysis && input.chart !== false) {
     const top = rows.dmi + dmiH + 36;
     const h = 90;
@@ -480,6 +734,17 @@ export const showEtcsState: Executor = async (target, input) => {
     chart = { curves: drawn, vmaxKmh: Math.round(vmax / 1.15), kmTicks: ticks, svlM: Math.round(p.svlM) };
   }
 
+  // texts that collide move to free rows (staggered); when that takes them up into the layout, the
+  // whole strip moves down
+  const decluttered = declutterOverlay(cells);
+  let top = Infinity;
+  for (const it of cells) {
+    if (it.pinned) continue;
+    if (it.kind === 'line') for (const q of it.pts ?? []) top = Math.min(top, q.y);
+    else top = Math.min(top, it.kind === 'text' ? boxOfText(it).y : it.cell.getGeometry()!.y);
+  }
+  if (top < bottom + 12) shiftOverlay(cells, bottom + 12 - top);
+
   model.beginUpdate();
   try {
     const old = model.getCell(ETCS_OVERLAY_LAYER_ID);
@@ -513,7 +778,7 @@ export const showEtcsState: Executor = async (target, input) => {
   return ok(`ETCS state of ${train!.id}${mode ? ` (${mode}` : ''}${level ? `${mode ? ', ' : ' ('}L${level})` : mode ? ')' : ''}: front ${formatChainage(frontKm!)}${err !== null && showConfidence ? ` ±${Math.round(err)} m` : ''}${ma ? `, MA to ${ma.eoaId}` : ', no MA'}`, {
     train: train!.id,
     frontKm: r1(frontKm! * 1000) / 1000,
-    ...(lrbg ? { lrbg: lrbg.id, sinceLrbgM: since !== null ? Math.round(since) : null } : { lrbg: null }),
+    ...(lrbg ? { lrbg: lrbg.id, sinceLrbgM: since !== null ? Math.round(since) : null, ...(lrbgVia ? { lrbgTrack: lrbgVia } : {}) } : { lrbg: null }),
     confidenceM: err !== null ? r1(err) : null,
     minSafeFrontKm: err !== null ? Math.round((frontKm! - (dir * err) / 1000) * 1e4) / 1e4 : null,
     maxSafeFrontKm: err !== null ? Math.round((frontKm! + (dir * err) / 1000) * 1e4) / 1e4 : null,
@@ -528,6 +793,10 @@ export const showEtcsState: Executor = async (target, input) => {
     ...(bordersShown.length ? { borders: bordersShown } : {}),
     ...(othersShown.length ? { otherTrains: othersShown } : {}),
     ...(profileShown ? { modeProfile: profileShown } : {}),
+    ...(levelShown ? { levelTransition: levelShown } : {}),
+    ...(permitted !== null ? { permittedKmh: r1(permitted) } : {}),
+    ...(overspeed ? { overspeed: { speedKmh: input.speedKmh, permittedKmh: r1(permitted!) } } : {}),
+    ...(decluttered > 0 ? { labelsMoved: decluttered } : {}),
     ...(srShown ? { srDistance: srShown } : {}),
     ...(markersShown.length ? { markers: markersShown } : {}),
     ...(radioEdits.length ? { radio: radioIn.map((r) => ({ rbc: r.rbc ?? null, session: r.session ?? 'open' })) } : {}),

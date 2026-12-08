@@ -145,20 +145,21 @@ export const S026_PROCEDURES: readonly S026Procedure[] = [
     id: 'cab-change',
     title: 'Changing of the cab / train orientation',
     section: null,
-    phases: ['standstill, cab A closed: SB / NP', 'cab B opened, driver ID; position valid with the orientation reversed (train direction reverse)', 'session (L2), train data', 'Start: MA in the reverse direction (M3) or SR'],
+    phases: ['standstill, cab A closed: SB / NP', 'cab B opened, driver ID; position valid with the orientation reversed: set_states {id: "TR1", direction: "reverse"} (front = old rear end, occupancy kept)', 'session (L2), train data', 'Start: MA in the reverse direction (M3) or SR'],
+    draw: 'Signals / marker boards of the reverse direction and a route for it; after the turn show_etcs_state shows the front at the old rear end and the MA in the reverse direction.',
   },
   {
     id: 'reversing',
     title: 'Reversing (RV)',
     section: null,
-    phases: ['FS in a reversing area given by P138 (D_STARTREVERSE, L_REVERSEAREA) + P139 (D_REVERSE, V_REVERSE)', 'standstill, driver selects RV (direction controller reverse)', 'mode RV: max V_REVERSE, max D_REVERSE', 'RV ends: new MA (FS) or the area / distance is exhausted (trip)'],
+    phases: ['FS in a reversing area given by P138 (D_STARTREVERSE, L_REVERSEAREA) + P139 (D_REVERSE, V_REVERSE)', 'standstill, driver selects RV (direction controller reverse)', 'mode RV: max V_REVERSE, max D_REVERSE (show_etcs_state modeProfile {mode: "RV"}: the area, V_REVERSE and D_REVERSE from the packets; move the train back with set_states at + follow)', 'RV ends: new MA (FS) or the area / distance is exhausted (trip)'],
   },
   {
     id: 'l0-l1',
     title: 'Level transition L0 → L1',
     section: '5.10',
-    phases: ['L0 UN', 'BG with P41 (M_LEVELTR = L1, D_LEVELTR, L_ACKLEVELTR) announcing the border', 'acknowledgement window: acknowledge L1', 'border passed: L1; P12 MA from the BG at the border → FS (or SR)'],
-    draw: 'Draw the level border (a border object / board at D_LEVELTR).',
+    phases: ['L0 UN', 'BG with P41 (M_LEVELTR = L1, D_LEVELTR, L_ACKLEVELTR) announcing the border', 'acknowledgement window: acknowledge L1 (show_etcs_state levelTransition: true)', 'border passed: L1; P12 MA from the BG at the border → FS (or SR)'],
+    draw: 'Draw the level border (a border object / board at D_LEVELTR). No RBC: the Interlocking box goes on the row above the layout (add_shapes place {park: true}).',
   },
   {
     id: 'l1-l2',
@@ -170,7 +171,7 @@ export const S026_PROCEDURES: readonly S026Procedure[] = [
     id: 'l2-l1',
     title: 'Level transition L2 → L1',
     section: '5.10',
-    phases: ['L2 FS', 'M24 + P41 (L1 at the border) or a BG with P41; MA to the border', 'acknowledgement window: acknowledge L1', 'border passed: L1, P12 from the BG beyond; session terminated (M156 / M39)'],
+    phases: ['L2 FS', 'M24 + P41 (L1 at the border) or a BG with P41; MA to the border', 'acknowledgement window: acknowledge L1 (levelTransition {border, ackM})', 'border passed: L1, P12 from the BG beyond; session terminated (M156 / M39)'],
   },
   {
     id: 'l2-ntc',
@@ -207,7 +208,7 @@ export const S026_PROCEDURES: readonly S026Procedure[] = [
     id: 'joining-splitting',
     title: 'Joining and splitting',
     section: null,
-    phases: ['two trains (two train objects), the joining one in OS / SH towards the other', 'coupled: the rear cab to SL (sleeping), new train data (length) M129', 'joined train runs: one MA for the whole length', 'splitting: new train data per part, each part a Start of Mission'],
+    phases: ['two trains (two train objects with their length: drawn to scale), the joining one in OS / SH towards the other', 'coupled: set_states {id: "TR2", coupledTo: "TR1"} (one consist, not an overlap); the rear cab to SL (sleeping), new train data (length) M129', 'joined train runs: one MA for the whole length', 'splitting: coupledTo "" , new train data per part, each part a Start of Mission'],
   },
   {
     id: 'sleeping-ps',
@@ -280,7 +281,9 @@ export const NATIONAL_VALUES_MD = `## National values (packet 3; used by the pro
 - Q_NVSBTSMPERM, Q_NVGUIPERM, Q_NVSBFBPERM, Q_NVINHSMICPERM: permissions for the braking curves.
 - T_NVCONTACT / M_NVCONTACT: radio supervision timer and the reaction when it expires.
 - A_NVMAXREDADH1..3, M_NVAVADH, M_NVEBCL, K_NVKRINT…: adhesion and braking-model values.
-Write the values used in the step text (e.g. "SH, V_NVSHUNT 30 km/h").`;
+Write the values used in the step text (e.g. "SH, V_NVSHUNT 30 km/h"). show_etcs_state limits the chart and
+V perm to these ceilings (defaults above; give nationalValues {V_NVSHUNT, V_NVSTFF, V_NVONSIGHT,
+V_NVLIMSUPERV} when the project's differ) and warns about overspeed.`;
 
 /** How to write a radio message with its packets in UML / step text / the DMI message. */
 export const RADIO_NOTATION_MD = `## Radio messages with packets (notation for UML, step text and DMI messages)

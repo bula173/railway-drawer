@@ -71,7 +71,7 @@ export const COMMON_SCRIPT_KEYS: Record<string, string> = { track: 'trackId', at
 export const EXTRA_ATTRS: Partial<Record<KindId, Record<string, string>>> = {
   track: { kind: 'rdTrackKind', lane: 'rdLane' },
   points: { type: 'rdPointsType', to: 'rdDivergingTrack' },
-  train: { direction: 'rdDirection', track: 'rdTrackId', at: 'rdKm' },
+  train: { direction: 'rdDirection', track: 'rdTrackId', at: 'rdKm', coupledTo: 'rdCoupledTo' },
   // the ETCS data of a balise group (railway/etcs/etcs-data.ts): a JSON object in the script
   baliseGroup: { etcs: 'rdEtcs' },
 };

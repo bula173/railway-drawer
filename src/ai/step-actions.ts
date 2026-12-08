@@ -16,7 +16,8 @@ import type { RailObject } from '../railway/validation';
 import { parseNumber } from '../railway/catalogue';
 import { kmScaleOf } from '../railway/km';
 import { readAttr } from '../railway/object-data';
-import { describeFollow, planTrainFollow, trackIdOf } from '../railway/train-follow';
+import { describeFollow, orientTrain, planTrainFollow, trackIdOf, trainLabelFor } from '../railway/train-follow';
+import { placeLabels } from '../railway/label-placement';
 import { findObject, validIdsText } from './tool-kit';
 import type { Input } from './tool-kit';
 
@@ -47,9 +48,26 @@ export interface FollowReport {
   report: Record<string, unknown>;
 }
 
+/** A train turned round where it stands (change of cab): the front becomes the old rear. */
+export interface TrainTurn {
+  cell: Cell;
+  train: RailObject;
+  direction: 'nominal' | 'reverse';
+  /** New front km (the old rear end). */
+  km: number | null;
+}
+
+/** A train coupled to another one (joining) or uncoupled (coupledTo ""). */
+export interface TrainCoupling {
+  cell: Cell;
+  coupledTo: string;
+}
+
 export interface ResolvedStates {
   stateItems: StateItem[];
   moves: TrainMove[];
+  turns: TrainTurn[];
+  couplings: TrainCoupling[];
   resetCells: Cell[];
   problems: string[];
   /** Ids that match no object. */
@@ -58,7 +76,7 @@ export interface ResolvedStates {
 
 /** Resolves `[{id, kind?, state?, aspect?, position?, reset?}]` against the drawing's objects. */
 export function resolveStateItems(objects: RailObject[], items: Input[]): ResolvedStates {
-  const out: ResolvedStates = { stateItems: [], moves: [], resetCells: [], problems: [], unknown: [] };
+  const out: ResolvedStates = { stateItems: [], moves: [], turns: [], couplings: [], resetCells: [], problems: [], unknown: [] };
   for (const item of items) {
     const found = findObject(objects, String(item.id), item.kind as string | undefined);
     if (found.length === 0) {
@@ -71,12 +89,34 @@ export function resolveStateItems(objects: RailObject[], items: Input[]): Resolv
         out.resetCells.push(o.cell);
         continue;
       }
+      let turned: TrainTurn | null = null;
+      if (typeof item.direction === 'string' && item.direction) {
+        const turn = resolveTurn(o, item.direction, objects);
+        if (typeof turn === 'string') out.problems.push(turn);
+        else if (turn) {
+          out.turns.push(turn);
+          turned = turn;
+        }
+      }
+      if (typeof item.coupledTo === 'string') {
+        const partner = item.coupledTo.trim();
+        const other = partner ? findObject(objects, partner, 'train')[0] : undefined;
+        if (o.kind.id !== 'train') out.problems.push(`${o.id}: only trains can be coupled`);
+        else if (partner && !other) out.problems.push(`${o.id}: coupledTo train "${partner}" not found; trains: ${validIdsText(objects, ['train'])}`);
+        else if (other === o) out.problems.push(`${o.id}: a train cannot be coupled to itself`);
+        else out.couplings.push({ cell: o.cell, coupledTo: other ? other.id : '' });
+      }
       if (item.at !== undefined && item.at !== null && item.at !== '') {
         const move = resolveMove(objects, o, item.at, item.track, item.follow === true);
         if (typeof move === 'string') out.problems.push(move);
-        else out.moves.push(move);
-        if (!STATE_DIMENSIONS.some((d) => typeof item[d] === 'string')) continue;
+        else {
+          // turned round first: the move starts at the new front
+          if (turned && turned.km !== null) move.fromKm = turned.km;
+          out.moves.push(move);
+        }
       }
+      const onlyTrain = (item.at !== undefined && item.at !== null && item.at !== '') || turned || typeof item.coupledTo === 'string';
+      if (onlyTrain && !STATE_DIMENSIONS.some((d) => typeof item[d] === 'string')) continue;
       const scheme = cellSchemeId(o.cell);
       if (!scheme) {
         out.problems.push(`${o.id}: ${o.kind.label.toLowerCase()} has no states`);
@@ -99,6 +139,32 @@ export function resolveStateItems(objects: RailObject[], items: Input[]): Resolv
     }
   }
   return out;
+}
+
+/** Width of a drawn train in km of its track (the km scale of the track line). */
+function drawnLengthKm(train: RailObject, track: RailObject | undefined): number | null {
+  const scale = track ? kmScaleOf(track) : null;
+  const w = Number(train.cell.getGeometry()?.width) || 0;
+  if (!scale || w <= 0 || scale.length <= 0) return null;
+  return (w * Math.abs(scale.kmEnd - scale.kmStart)) / scale.length;
+}
+
+/**
+ * Turns a train round where it stands (change of cab, reversing): the symbol stays, the front km
+ * becomes the old rear end, the direction and the arrow of its label flip. null: already that way.
+ */
+function resolveTurn(o: RailObject, direction: unknown, objects?: RailObject[]): TrainTurn | string | null {
+  if (o.kind.id !== 'train') return `${o.id}: only trains have a direction`;
+  if (direction !== 'nominal' && direction !== 'reverse') return `${o.id}: direction "${String(direction)}" is not nominal|reverse`;
+  const now = (o.values.direction || readAttr(o.cell, 'rdDirection') || 'nominal') === 'reverse' ? 'reverse' : 'nominal';
+  if (now === direction) return null;
+  const fromKm = parseNumber(o.values.km || readAttr(o.cell, 'rdKm'), 'km');
+  const track = objects ? findObject(objects, trackIdOf(o), 'track')[0] : undefined;
+  const len = drawnLengthKm(o, track) ?? (parseNumber(o.values.length || readAttr(o.cell, 'rdLength'), 'number') ?? 200) / 1000;
+  const km = fromKm === null ? null : Math.round((fromKm - (now === 'reverse' ? -1 : 1) * len) * 1e5) / 1e5;
+  // the follow planning of a move in the same item reads the new direction
+  o.values.direction = direction;
+  return { cell: o.cell, train: o, direction, km };
 }
 
 /** Where a train goes for `at` (km on its own track, or on `trackRef`), or the problem. */
@@ -153,6 +219,7 @@ function pointOnScale(scale: NonNullable<ReturnType<typeof kmScaleOf>>, km: numb
 export function applyMoves(graph: Graph, moves: TrainMove[], objects: RailObject[] = [], explicit: ReadonlySet<string> = new Set(), reports?: FollowReport[]): number {
   const model = graph.getDataModel();
   let n = 0;
+  const movedCells: Cell[] = [];
   for (const m of moves) {
     const geo = m.cell.getGeometry();
     if (!geo) continue;
@@ -165,17 +232,7 @@ export function applyMoves(graph: Graph, moves: TrainMove[], objects: RailObject
     if (g.x !== geo.x || g.y !== geo.y) {
       model.setGeometry(m.cell, g);
       n++;
-      // radio links (preset radio) come down onto the train where it now is
-      for (const edge of m.cell.getEdges?.() ?? []) {
-        if (styleOf(edge)[RADIO_STYLE_KEY] !== '1') continue;
-        const eg = edge.getGeometry();
-        const rbc = edge.getTerminal(true) === m.cell ? edge.getTerminal(false) : edge.getTerminal(true);
-        const way = rbc ? radioWaypoints(rbc, m.cell) : null;
-        if (!eg || !way) continue;
-        const ng = eg.clone();
-        ng.points = (edge.getTerminal(true) === m.cell ? way.reverse() : way).map((p) => new Point(p.x, p.y));
-        model.setGeometry(edge, ng);
-      }
+      movedCells.push(m.cell);
     }
     const value = m.cell.getValue() as unknown;
     if (value instanceof Element) {
@@ -185,13 +242,69 @@ export function applyMoves(graph: Graph, moves: TrainMove[], objects: RailObject
       if (Object.entries(attrs).some(([k, v]) => value.getAttribute(k) !== v)) {
         const v = value.cloneNode(true) as Element;
         for (const [k, val] of Object.entries(attrs)) v.setAttribute(k, val);
+        // running onto a branch in the other km sense: the symbol and its arrow turn with it
+        if (attrs.rdDirection) {
+          const label = v.getAttribute('label');
+          if (label !== null) v.setAttribute('label', trainLabelFor(label, attrs.rdDirection));
+        }
         model.setValue(m.cell, v);
+        if (attrs.rdDirection) orientTrain(model, m.cell, attrs.rdDirection);
       }
     }
     if (plan) {
       if (plan.items.length > 0) n += applyObjectStates(graph, plan.items).length;
       reports?.push({ train: m.train.id, report: describeFollow(plan) });
     }
+  }
+  // the train's ID ("TR1 ▶") off the labels it now stands next to (a border board, an axle counter ID)
+  if (moves.length > 0) n += placeLabels(model, new Set(moves.map((m) => m.cell)));
+  // radio links (preset radio) come down onto the train where it now is (clear of its ID's new place)
+  for (const cell of movedCells) {
+    for (const edge of cell.getEdges?.() ?? []) {
+      if (styleOf(edge)[RADIO_STYLE_KEY] !== '1') continue;
+      const eg = edge.getGeometry();
+      const rbc = edge.getTerminal(true) === cell ? edge.getTerminal(false) : edge.getTerminal(true);
+      const way = rbc ? radioWaypoints(rbc, cell) : null;
+      if (!eg || !way) continue;
+      const ng = eg.clone();
+      ng.points = (edge.getTerminal(true) === cell ? way.reverse() : way).map((p) => new Point(p.x, p.y));
+      model.setGeometry(edge, ng);
+    }
+  }
+  return n;
+}
+
+/** Turns trains round (inside the caller's update): rdDirection, rdKm, the label arrow. */
+export function applyTurns(graph: Graph, turns: TrainTurn[]): number {
+  const model = graph.getDataModel();
+  let n = 0;
+  for (const t of turns) {
+    const value = t.cell.getValue() as unknown;
+    if (!(value instanceof Element)) continue;
+    const v = value.cloneNode(true) as Element;
+    v.setAttribute('rdDirection', t.direction);
+    if (t.km !== null) v.setAttribute('rdKm', String(t.km));
+    const label = v.getAttribute('label');
+    if (label !== null) v.setAttribute('label', trainLabelFor(label, t.direction));
+    model.setValue(t.cell, v);
+    orientTrain(model, t.cell, t.direction);
+    n++;
+  }
+  return n;
+}
+
+/** Couples / uncouples trains (rdCoupledTo; check_layout does not count a coupled pair as overlapping). */
+export function applyCouplings(graph: Graph, couplings: TrainCoupling[]): number {
+  const model = graph.getDataModel();
+  let n = 0;
+  for (const c of couplings) {
+    const value = c.cell.getValue() as unknown;
+    if (!(value instanceof Element) || (value.getAttribute('rdCoupledTo') ?? '') === c.coupledTo) continue;
+    const v = value.cloneNode(true) as Element;
+    if (c.coupledTo) v.setAttribute('rdCoupledTo', c.coupledTo);
+    else v.removeAttribute('rdCoupledTo');
+    model.setValue(c.cell, v);
+    n++;
   }
   return n;
 }
@@ -261,6 +374,7 @@ export function prepareStepActions(graph: Graph, objects: RailObject[], actions:
         for (const r of routeCalls) changed += runRouteCommand(graph, r.cell, r.action).changed.length;
         if (states.resetCells.length > 0) changed += resetObjectStates(graph, states.resetCells).length;
         if (states.stateItems.length > 0) changed += applyObjectStates(graph, states.stateItems).length;
+        changed += applyTurns(graph, states.turns) + applyCouplings(graph, states.couplings);
         if (states.moves.length > 0) changed += applyMoves(graph, states.moves, objects, explicitIds(states), reports);
       } finally {
         model.endUpdate();

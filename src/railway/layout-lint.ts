@@ -6,7 +6,7 @@
  *
  * Rules (all warnings; `rule` ids are stable):
  * - `symbol-overlap`: two symbols / shapes overlap (containment is allowed: a box around shapes,
- *   a balise group frame around its balises, text in a box);
+ *   a balise group frame around its balises, text in a box; two trains coupled with rdCoupledTo are one consist);
  * - `label-overlap`: a label covers another label or another symbol;
  * - `label-on-track`: a label lies across a track / points line (unreadable on the thick line);
  * - `off-page`: a cell or its label at negative coordinates (outside the draw.io page / print);
@@ -111,6 +111,13 @@ function trainOver(a: Cell, b: Cell): boolean {
   const ka = getCellKind(a);
   const kb = getCellKind(b);
   return (ka === 'train' && kb !== null && UNDER_TRAIN.has(kb)) || (kb === 'train' && ka !== null && UNDER_TRAIN.has(ka));
+}
+/** Two trains coupled into one consist (rdCoupledTo of either names the other): they touch on purpose. */
+function coupled(a: Cell, b: Cell): boolean {
+  if (getCellKind(a) !== 'train' || getCellKind(b) !== 'train') return false;
+  const ia = readAttr(a, 'rdId').toUpperCase();
+  const ib = readAttr(b, 'rdId').toUpperCase();
+  return (!!ib && readAttr(a, 'rdCoupledTo').toUpperCase() === ib) || (!!ia && readAttr(b, 'rdCoupledTo').toUpperCase() === ia);
 }
 /** Line-like railway kinds (their labels / lines are the track picture). */
 const LINE_KINDS: ReadonlySet<KindId> = new Set(['track', 'points', 'trackSection', 'route']);
@@ -356,7 +363,7 @@ export function lintLayout(model: GraphDataModel, opts: LayoutLintOptions = {}):
     for (let j = i + 1; j < shapes.length; j++) {
       const a = shapes[i];
       const b = shapes[j];
-      if (related(a.cell, b.cell) || a.family.has(b.cell) || b.family.has(a.cell) || trainOver(a.cell, b.cell)) continue;
+      if (related(a.cell, b.cell) || a.family.has(b.cell) || b.family.has(a.cell) || trainOver(a.cell, b.cell) || coupled(a.cell, b.cell)) continue;
       if (contains(a.box, b.box) || contains(b.box, a.box)) continue;
       const area = overlapArea(shrink(a.box, 1), shrink(b.box, 1));
       if (area <= 4) continue;
@@ -370,7 +377,7 @@ export function lintLayout(model: GraphDataModel, opts: LayoutLintOptions = {}):
     const ab = shrink(a.box, 0.5);
     for (let j = i + 1; j < labels.length; j++) {
       const b = labels[j];
-      if (related(a.owner, b.owner) || trainOver(a.owner, b.owner)) continue;
+      if (related(a.owner, b.owner) || trainOver(a.owner, b.owner) || coupled(a.owner, b.owner)) continue;
       if (overlapArea(ab, shrink(b.box, 0.5)) > 2) add('label-overlap', `label "${clip(a.text)}" (${a.name}) overlaps label "${clip(b.text)}" (${b.name})`, [a.owner, b.owner], centre(a.box));
     }
     for (const u of shapes) {

@@ -102,10 +102,16 @@ const str = (description: string, maxLength = 200): ToolSchema => ({ type: 'stri
 export const MAX_SCENARIO_STEPS = 30;
 
 /** Runtime states of a scenario step (same values as set_states). */
+const TRAIN_DIRECTION: ToolSchema = {
+  type: 'string',
+  enum: ['nominal', 'reverse'],
+  description: 'Trains: turn the train round where it stands (change of cab, reversing): the symbol stays in place (its nose turns), the front becomes the old rear end, its arrow flips, occupancy is kept. With at: turned first, then moved.',
+};
+const TRAIN_COUPLED_TO: ToolSchema = { type: 'string', maxLength: 80, description: 'Trains: id of the train it is coupled to (joining; one consist, not an overlap); "" uncouples (splitting).' };
 const STEP_STATES: ToolSchema = {
   type: 'array',
   maxItems: 300,
-  description: 'Object states of the step: [{id, state|aspect|position}] ("" = back to the default free/stop/normal); a train moves with {id: "TR1", at: 21.6, follow: true} (km of its front; track: "T2" onto a branch).',
+  description: 'Object states of the step: [{id, state|aspect|position}] ("" = back to the default free/stop/normal); a train moves with {id: "TR1", at: 21.6, follow: true} (km of its front; track: "T2" onto a branch), turns round with {id: "TR1", direction: "reverse"}, couples with {id: "TR2", coupledTo: "TR1"}.',
   items: obj(
     {
       id: str('Railway object id, e.g. TC3, S2, W1.', 80),
@@ -116,6 +122,8 @@ const STEP_STATES: ToolSchema = {
       at: { type: ['number', 'string'], maxLength: 20, description: 'Trains: new front km (moves the train; the Railway Script follows).' },
       track: str('Trains with at: the track the front is on after the move (onto a branch / siding over the points joining the tracks).', 80),
       follow: { type: 'boolean', description: 'Trains with at: drive the infrastructure (sections under the train occupied, left ones freed, passed signals to stop, routes in use / released, points run over to reverse). Recommended.' },
+      direction: TRAIN_DIRECTION,
+      coupledTo: TRAIN_COUPLED_TO,
     },
     ['id']
   ),
@@ -123,7 +131,7 @@ const STEP_STATES: ToolSchema = {
 const STEP_ROUTES: ToolSchema = {
   type: 'array',
   maxItems: 30,
-  description: 'Route actions run before `states`: set (sections reserved, points positioned, entry signal proceed), occupy, release.',
+  description: 'Route actions run before `states`: set (sections reserved, points positioned, entry signal proceed; occupied sections stay occupied), occupy, release.',
   items: obj({ id: str('Route id, e.g. R1.', 80), action: { type: 'string', enum: ['set', 'occupy', 'release'] } }, ['id', 'action']),
 };
 const SCENARIO_REF = str('Scenario id or exact name.', 120);
@@ -261,7 +269,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'add_shapes',
     title: 'Add library shapes',
     description:
-      'Adds ready-made library shapes (and optional connectors) in ONE undo step. NOT for railway layout (tracks, points, signals, sections, balise groups, routes: use apply_railway_script); for boards, platforms, km posts, legends, block diagrams, notes, UML boxes. `shape` (required): a shape id from search_shapes / list_library_shapes (preferred), an exact title ("Rectangle", "Platform"), search words, or a draw.io style ("shape=hexagon;"). Position: x/y (top-left, drawing units; the railway layout starts near x=40, y=80, lanes 80 apart, 0.5 units per metre) OR place {rightOf|leftOf|above|below: key or cell id or railway object id, gap (default 40)}; neither = right of the previous shape of this call, or below the drawing. Railway symbols get the symbol size standard, their railway kind and a free object id (objectId sets one). Returns ids. Example: {"shapes": [{"key": "a", "shape": "Rectangle", "label": "Interlocking", "x": 40, "y": 400}, {"key": "b", "shape": "Rectangle", "label": "RBC", "place": {"rightOf": "a"}}], "edges": [{"from": "a", "to": "b", "preset": "bidirectional"}]}',
+      'Adds ready-made library shapes (and optional connectors) in ONE undo step. NOT for railway layout (tracks, points, signals, sections, balise groups, routes: use apply_railway_script); for boards, platforms, km posts, legends, block diagrams, notes, UML boxes. `shape` (required): a shape id from search_shapes / list_library_shapes (preferred), an exact title ("Rectangle", "Platform"), search words, or a draw.io style ("shape=hexagon;"). Position: x/y (top-left, drawing units; the railway layout starts near x=40, y=80, lanes 80 apart, 0.5 units per metre) OR place {rightOf|leftOf|above|below: key or cell id or railway object id, gap (default 40)} OR place {park: true} (control boxes such as the Interlocking or an LEU: the row above the layout, right of the RBCs or centred over the line without one; a box asked above a signal near the page top goes there too, never under the track); neither = right of the previous shape of this call, or below the drawing. Railway symbols get the symbol size standard, their railway kind and a free object id (objectId sets one). Returns ids. Example: {"shapes": [{"key": "a", "shape": "Rectangle", "label": "Interlocking", "x": 40, "y": 400}, {"key": "b", "shape": "Rectangle", "label": "RBC", "place": {"rightOf": "a"}}], "edges": [{"from": "a", "to": "b", "preset": "bidirectional"}]}',
     input_schema: obj(
       {
         shapes: {
@@ -280,7 +288,8 @@ export const AI_TOOLS: readonly AiToolDef[] = [
                 leftOf: str('Key, cell id or railway object id.', 80),
                 above: str('Key, cell id or railway object id.', 80),
                 below: str('Key, cell id or railway object id.', 80),
-                gap: { type: 'number', minimum: -1000, maximum: 5000, description: 'Distance (drawing units, default 40).' },
+                gap: { type: 'number', minimum: -1000, maximum: 5000, description: 'Distance (drawing units, default 40; park: from the last RBC, default 120).' },
+                park: { type: 'boolean', description: 'true: the parking row above the layout (where the RBCs are), right of the last RBC, else centred over the tracks — for an Interlocking / LEU box, on L0 / L1 lines without an RBC too; never under the track or in the ETCS strip.' },
               }),
               width: { type: 'number', minimum: 1, maximum: 5000 },
               height: { type: 'number', minimum: 1, maximum: 5000 },
@@ -441,7 +450,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'tabs',
     title: 'Tabs',
     description:
-      'Diagram tabs of the app (each tab is a project of its own; the ACTIVE tab is the target of every other tool). action: list | new (blank tab named `name`, made active: use one tab per procedure / scenario instead of reusing a template tab) | rename (tab, name; default the active tab: tab label and project / file name) | select (tab: make it active). tab = 1-based number, id or name. apply_railway_script on a fresh tab (nothing drawn, no script) names the tab after the script `name`. Not undo steps. Example: {"action": "new", "name": "06 Shunting initiated by driver"}',
+      'Diagram tabs of the app (each tab is a project of its own; the ACTIVE tab is the target of every other tool). action: list | new (blank tab named `name`, made active: use one tab per procedure / scenario instead of reusing a template tab) | rename (tab, name; default the active tab: tab label and project / file name) | select (tab: make it active). tab = 1-based number, id or name. apply_railway_script on a fresh tab (nothing drawn, no script) names the tab after the script `name`, unless the tab was named here (new with name / rename): that name stays. Not undo steps. Example: {"action": "new", "name": "06 Shunting initiated by driver"}',
     input_schema: obj(
       {
         action: { type: 'string', enum: ['list', 'new', 'rename', 'select'] },
@@ -466,7 +475,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'set_states',
     title: 'Set object states',
     description:
-      'Sets runtime states (not infrastructure) in ONE undo step. state: sections/tracks/points/routes free|occupied|reserved|overlap|locked|disturbed, level crossings open|closed|disturbed, balises/LEUs/axle counters/joints free|disturbed. aspect: signals stop|proceed|caution|shunt|dark. position: points normal|reverse|moving|outOfControl. at: the new front km of a train — THE way to move a train between scenario steps (keeps every other state, unlike re-applying the Railway Script); track: the track of the new front (runs over the points joining the tracks, e.g. into a siding); follow=true: the train drives the infrastructure like a real one (sections under it occupied, sections it left freed, signals it passed back to stop, a set route whose entry it passed in use and released once its sections are free, the points it runs over to reverse; explicit states in the same call win), reported as result.follow. A value of "" resets that dimension; reset=true resets the listed objects; resetAll=true resets every object. Example: {"items": [{"id": "TR1", "at": 21.7, "track": "T2", "follow": true}]}',
+      'Sets runtime states (not infrastructure) in ONE undo step. state: sections/tracks/points/routes free|occupied|reserved|overlap|locked|disturbed, level crossings open|closed|disturbed, balises/LEUs/axle counters/joints free|disturbed. aspect: signals stop|proceed|caution|shunt|dark. position: points normal|reverse|moving|outOfControl. at: the new front km of a train — THE way to move a train between scenario steps (keeps every other state, unlike re-applying the Railway Script); track: the track of the new front (runs over the points joining the tracks, e.g. into a siding); follow=true: the train drives the infrastructure like a real one (sections under it occupied, sections it left freed, signals it passed back to stop, a set route whose entry it passed in use and released once its sections are free, the points it runs over to reverse; explicit states in the same call win), reported as result.follow; direction: "reverse" | "nominal" turns a train round where it stands (change of cab, reversing: the front becomes the old rear end, the label arrow and the symbol nose flip, occupancy kept; with at it turns first, then moves); coupledTo: the train it is coupled to (joining; "" splits). A value of "" resets that dimension; reset=true resets the listed objects; resetAll=true resets every object. Example: {"items": [{"id": "TR1", "at": 21.7, "track": "T2", "follow": true}]}',
     input_schema: obj({
       items: {
         type: 'array',
@@ -481,6 +490,8 @@ export const AI_TOOLS: readonly AiToolDef[] = [
             at: { type: ['number', 'string'], maxLength: 20, description: 'Trains: new front km (moves the train).' },
             track: str('Trains with at: track of the new front (onto a branch / siding over the joining points).', 80),
             follow: { type: 'boolean', description: 'Trains with at: drive the infrastructure along the way (recommended).' },
+            direction: TRAIN_DIRECTION,
+            coupledTo: TRAIN_COUPLED_TO,
             reset: { type: 'boolean' },
           },
           ['id']
@@ -494,7 +505,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'routes',
     title: 'Routes',
     description:
-      'Route operations on the drawn topology. list: routes with entry/exit, points, sections, conflicts. find: possible paths from signal `from` to signal `to` (in the signal direction). add: creates route `id` (default R<n>) along path index `path` (default 0) of find. set|occupy|release: sets the route (sections reserved, points positioned, entry signal proceed), occupies or releases it (runtime states). Routes can also be written in the Railway Script `routes` list.',
+      'Route operations on the drawn topology. list: routes with entry/exit, points, sections, conflicts. find: possible paths from signal `from` to signal `to` (in the signal direction). add: creates route `id` (default R<n>) along path index `path` (default 0) of find. set|occupy|release: sets the route (sections reserved, points positioned, entry signal proceed; a section a train occupies stays occupied, listed in keptOccupied), occupies or releases it (runtime states). Routes can also be written in the Railway Script `routes` list.',
     input_schema: obj(
       {
         action: { type: 'string', enum: ['list', 'find', 'add', 'set', 'occupy', 'release'] },
@@ -683,12 +694,14 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'export_drawing',
     title: 'Export',
     description:
-      'Exports the active tab. png: returns an image of the drawing (use it to LOOK at the result: overlapping labels, symbols, odd geometry; check_layout finds most of them as data). svg | drawio | railml | railway-script-yaml | railway-script-json: returns the text (cut at 100 000 characters). png/svg leave out the route overlay (thick arrows on the Routes layer) unless showRoutes=true. download=true also saves the file in the user\'s browser. Example: {"format": "png"}',
+      'Exports the active tab. png: returns an image of the drawing (use it to LOOK at the result: overlapping labels, symbols, odd geometry; check_layout finds most of them as data). svg | drawio | railml | railway-script-yaml | railway-script-json: returns the text — the WHOLE file up to 600 000 characters; a longer one comes in parts: result.truncated=true with nextOffset, call again with offset=nextOffset (same format) until truncated is gone and join the texts in order (contentHash is the same in every part) to save a valid file. png/svg leave out the route overlay (thick arrows on the Routes layer) unless showRoutes=true. download=true also saves the file in the user\'s browser. Example: {"format": "png"}',
     input_schema: obj(
       {
         format: { type: 'string', enum: ['png', 'svg', 'drawio', 'railml', 'railway-script-yaml', 'railway-script-json'] },
         download: { type: 'boolean' },
         showRoutes: { type: 'boolean', description: 'png/svg: draw the route arrows too (default false).' },
+        offset: { type: 'integer', minimum: 0, maximum: 100_000_000, description: 'Text formats: start of the part to return (result.nextOffset of the previous part; default 0).' },
+        maxChars: { type: 'integer', minimum: 10_000, maximum: 600_000, description: 'Text formats: most characters of one part (default and maximum 600 000).' },
       },
       ['format']
     ),
@@ -920,7 +933,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'show_etcs_state',
     title: 'Show ETCS on-board state',
     description:
-      'Draws what the ETCS on-board knows at one moment as an overlay strip UNDER the layout, x-aligned with the km (its own layer, so a scenario step captures it; calling again replaces it, clear=true removes it; ONE undo step): the train front with its position CONFIDENCE interval (min/max safe front = locAccuracyM + odometryPercent × distance since the last relevant balise group LRBG, which resets when the train passes a group; default nearest group in rear), the MOVEMENT AUTHORITY arrow to the EoA with EoA and SvL markers (routes of the MA, or eoa signal), a DMI-like box (mode, level — default the level of the Railway Script borders at the front —, speed / permitted speed, message, radio sessions) and a speed-distance CHART (MRSP, permitted, SBI, EBI, EBD of the simplified braking model, km axis; chart=false omits it). SvL = EoA + overlapM. Also: level / RBC / NTC borders of the track, modeProfile (OS / SH / LS with acknowledgement window), srDistanceM, markers (trip / override / stop), other trains (trains: SL / NL / PS / joining), radio session per RBC (radio). Move the train first with set_states {id, at, follow: true} (or the step states), then call this, then add_scenario_step. Example: {"train": "TR1", "routes": ["R1"], "mode": "FS", "level": "2", "speedKmh": 100, "message": "MA received (M3)"}',
+      'Draws what the ETCS on-board knows at one moment as an overlay strip UNDER the layout, x-aligned with the km (its own layer, so a scenario step captures it; calling again replaces it, clear=true removes it; ONE undo step): the train front with its position CONFIDENCE interval (min/max safe front = locAccuracyM + odometryPercent × distance since the last relevant balise group LRBG, which resets when the train passes a group; default nearest group in rear), the MOVEMENT AUTHORITY arrow to the EoA with EoA and SvL markers (routes of the MA, or eoa signal), a DMI-like box (mode, level — default the level of the Railway Script borders at the front —, speed / permitted speed, message, radio sessions) and a speed-distance CHART (MRSP, permitted, SBI, EBI, EBD of the simplified braking model, km axis; chart=false omits it). SvL = EoA + overlapM. Also: level / RBC / NTC borders of the track, levelTransition (acknowledgement window L_ACKLEVELTR in rear of a level border), modeProfile (OS / SH / LS with acknowledgement window, RV reversing area with D_REVERSE), srDistanceM, markers (trip / override / stop), other trains (trains: SL / NL / PS / joining), radio session per RBC (radio). Mode ceilings: the chart (MRSP and curves) and V perm respect the own mode (SR / SH / OS / LS / RV) and the speed of the profile; result.overspeed + a warning when speedKmh > permitted. The LRBG of a train on a branch / siding is found on the track it came from (over the points). Overlay texts that would collide are moved to free staggered rows automatically (result.labelsMoved): check_layout reports 0 for the strip. Move the train first with set_states {id, at, follow: true} (or the step states), then call this, then add_scenario_step. Example: {"train": "TR1", "routes": ["R1"], "mode": "FS", "level": "2", "speedKmh": 100, "message": "MA received (M3)"}',
     input_schema: obj(
       {
         train: str('Train id (Railway Script trains), e.g. TR1.', 80),
@@ -930,15 +943,27 @@ export const AI_TOOLS: readonly AiToolDef[] = [
         overlapM: { type: 'number', minimum: 0, maximum: 2000, description: 'SvL = EoA + overlapM (default: the rule settings minimum overlap, else 50 m).' },
         modeProfile: obj(
           {
-            mode: { type: 'string', enum: ['OS', 'SH', 'LS'] },
-            startKm: { type: 'number', minimum: -100000, maximum: 100000, description: 'Start km (default: the from signal, else the EoA).' },
+            mode: { type: 'string', enum: ['OS', 'SH', 'LS', 'RV'], description: 'OS / SH / LS: packet 80 mode profile; RV: the reversing area (P138 / P139; start, length, V_REVERSE and D_REVERSE default from the balise group that carries them).' },
+            startKm: { type: 'number', minimum: -100000, maximum: 100000, description: 'Start km (default: the from signal, RV: D_STARTREVERSE from its group, else the EoA).' },
             from: str('Signal / marker board where the profile starts.', 80),
             lengthM: { type: 'number', minimum: 0, maximum: 100000, description: 'Length (default 300 m).' },
             ackM: { type: 'number', minimum: 0, maximum: 5000, description: 'Acknowledgement window in rear of the start (L_ACKMAMODE).' },
-            speedKmh: { type: 'number', minimum: 0, maximum: 600, description: 'V_MAMODE.' },
+            speedKmh: { type: 'number', minimum: 0, maximum: 600, description: 'V_MAMODE / V_REVERSE (default: the national value V_NVONSIGHT 30, V_NVSHUNT 30, V_NVLIMSUPERV 100 or nationalValues; RV: packet 139). The chart and V perm are limited to it inside the profile.' },
+            maxDistanceM: { type: 'number', minimum: 0, maximum: 100000, description: 'RV: D_REVERSE, the most the train may run in reverse, drawn back from the front (default: packet 139).' },
           },
           ['mode']
         ),
+        levelTransition: {
+          type: ['boolean', 'object'],
+          description: 'Level transition ahead with its acknowledgement window (like the mode profile\'s): true = the next level / NTC border ahead of the front; or {border, km, ackM (L_ACKLEVELTR, default from packet 41 on the track, else from the levelAnnouncement border), to}.',
+          properties: {
+            border: str('Border id (Railway Script borders).', 80),
+            km: { type: 'number', minimum: -100000, maximum: 100000 },
+            ackM: { type: 'number', minimum: 0, maximum: 10000, description: 'L_ACKLEVELTR (m).' },
+            to: str('Level entered, e.g. 2 or NTC.', 20),
+          },
+          additionalProperties: false,
+        },
         srDistanceM: { type: 'number', minimum: 0, maximum: 100000, description: 'SR: the distance the train may run in Staff Responsible (D_NVSTFF or M2 / packet 13), drawn from the front.' },
         markers: {
           type: 'array',
@@ -966,7 +991,18 @@ export const AI_TOOLS: readonly AiToolDef[] = [
         mode: { type: 'string', enum: ['FS', 'LS', 'OS', 'SR', 'SH', 'UN', 'PS', 'SL', 'SB', 'TR', 'PT', 'SF', 'IS', 'NP', 'NL', 'SN', 'RV', 'AD', 'SM'], description: 'ETCS mode shown on the DMI box.' },
         level: { type: 'string', enum: ['0', '1', '2', '3', 'NTC'], description: 'ETCS level (default: the train\'s etcsLevel).' },
         speedKmh: { type: 'number', minimum: 0, maximum: 600 },
-        permittedKmh: { type: 'number', minimum: 0, maximum: 600, description: 'Permitted speed (default: line speed of the MA).' },
+        permittedKmh: { type: 'number', minimum: 0, maximum: 600, description: 'Permitted speed (default: the permitted curve of the MA at the front, limited by the mode ceiling: SR V_NVSTFF 40, SH V_NVSHUNT 30, OS V_NVONSIGHT 30, LS V_NVLIMSUPERV 100, RV V_REVERSE of packet 139; nationalValues override). speedKmh above it is reported as overspeed.' },
+        nationalValues: {
+          ...obj(
+          {
+            V_NVSHUNT: { type: 'number', minimum: 0, maximum: 600 },
+            V_NVSTFF: { type: 'number', minimum: 0, maximum: 600 },
+            V_NVONSIGHT: { type: 'number', minimum: 0, maximum: 600 },
+            V_NVLIMSUPERV: { type: 'number', minimum: 0, maximum: 600 },
+          },
+          ),
+          description: 'National values (packet 3) for the mode ceilings in km/h when they differ from the defaults (30 / 40 / 30 / 100).',
+        },
         message: str('One line for the DMI box, e.g. "Level transition order L2 received (M33 / P41)".', 200),
         chart: { type: 'boolean', description: 'Speed-distance chart of the MA (default true when there is an MA).' },
         clear: { type: 'boolean', description: 'Remove the overlay.' },

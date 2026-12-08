@@ -55,10 +55,19 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
 - Gradient of a track: a text "km:+x; km:-y" in per mille (20.000:+3; 23.000:-5).
 - RBCs without x/y are parked above the layout, centred (Fixed). Interlocking / GSM-R boxes are
   library shapes: use a small box (90 x 26) placed relative to the RBC (place rightOf RBC1, gap 200);
-  a large box near the top goes off the page. The radio link RBC to train: preset radio (Fixed: a
+  a large box near the top goes off the page. L0 / L1 lines without an RBC: place {park: true} puts
+  the Interlocking / LEU box on the row above the layout, centred over the line (Fixed: place above a
+  signal near the page top used to fall back to below the track, inside the ETCS strip; a box is no
+  longer put under a railway object unless asked for). The radio link RBC to train: preset radio (Fixed: a
   straight edge to a train far along the line ran along the track through its symbols, and the
   train was only a small "TR1 ▶" text the edge ended at; trains are now a train symbol on the track
   line, nose at the km, and the radio link comes down onto it and follows it between steps).
+- Trains with a length are drawn to it at the page scale (16 to 240 units): a 30 m loco is shorter
+  than a 200 m train (Fixed). Coupled vehicles (joining, sleeping / non-leading units): coupledTo in
+  the Railway Script trains or set_states {id: "TR2", coupledTo: "TR1"} ("" splits); check_layout does
+  not count a coupled pair as symbol-overlap (Fixed).
+- The train ID ("TR1 ▶") moves off a border board / axle counter label when the train stops next to
+  it (Fixed: beside the body, higher or below), and the radio link drop follows the ID's new place.
 - Two RBCs (handover): RBC2 is parked beside RBC1 over its own share of the line, never on the
   RBC-IXL link; place the interlocking on the side away from the other RBC; one radio link per RBC
   (preset radio), each on its own lane. Show the session state per step: radio {session: "open" |
@@ -95,6 +104,18 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
   certified SUBSET-026 braking.
 - MCP clients: export_scenario {returnContent: true} returns the file (text / base64). The local
   bridge allows 300 calls per minute (the remote one 60).
+- export_drawing drawio / svg / railML / script returns the whole file up to 600 000 characters;
+  longer ones come in parts (Fixed: drawio was cut at 100 000 characters, an invalid file). Rule: while
+  result.truncated, call again with offset = result.nextOffset and join the texts in order
+  (contentHash is the same in every part).
+- Mode ceilings (Fixed): the chart and V perm follow the own mode (SR V_NVSTFF 40, SH V_NVSHUNT 30,
+  OS 30, LS 100, RV V_REVERSE of packet 139; nationalValues overrides) and a modeProfile's speed over
+  its length; speedKmh above the permitted speed returns result.overspeed and a warning.
+- Level transitions: show_etcs_state levelTransition true (or {border, ackM, to}) draws the
+  acknowledgement window L_ACKLEVELTR (from packet 41 on the track, else the announcement border)
+  in rear of the border, like the mode profile's (Fixed).
+- Reversing (RV): modeProfile {mode: "RV"} draws the reversing area of packet 138 (D_STARTREVERSE,
+  L_REVERSEAREA) with V_REVERSE and D_REVERSE (packet 139) from the group that carries them (Fixed).
 
 ## Scenarios
 
@@ -109,7 +130,17 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
   set_states in every step, then add_scenario_step captures it. Overlay cells have stable ids, so
   the step diff stays small. confidence false for an unknown position (SoM before the first BG).
 - Confidence grows with the distance from the LRBG (Q_LOCACC + odometry % of the distance) and
-  resets at each balise group; show it by moving the train past a BG between steps.
+  resets at each balise group; show it by moving the train past a BG between steps. A train that ran
+  over points into a siding keeps the LRBG read on the main track (Fixed: it said "position unknown").
+- Overlay texts (markers, other trains, the front / LRBG label, EoA / SvL, borders) that would collide
+  are staggered into free rows automatically (Fixed; result.labelsMoved): check_layout reports 0 for the
+  strip without the client moving anything.
+- Setting a route over a section a train occupies keeps it occupied (Fixed: it turned green
+  "reserved"); result.keptOccupied lists those sections (OS / permissive routes into an occupied section).
+- Change of cab / reversing: set_states {id: "TR1", direction: "reverse"} turns the train round where it
+  stands (front = old rear end, arrow flips, occupancy kept); with at in the same item it turns first,
+  then moves. Re-applying the script with direction reverse flips the arrow too (Fixed).
+- A tab named with tabs {action: "new", name} keeps that name when apply_railway_script runs (Fixed).
 - Scenario diff texts used to show "%rdId%". Fixed: placeholders are resolved.
 
 ## UML

@@ -18,6 +18,8 @@ import { readAttr } from './object-data';
 import { cellSchemeId, readStates } from './state-apply';
 import type { StateItem } from './state-apply';
 import type { RailObject } from './validation';
+import type { Cell, GraphDataModel } from '@maxgraph/core';
+import { styleOf } from './layout-lint';
 
 /** Tolerance (km) for "touches" when comparing km ranges: 1 m. */
 const EPS_KM = 0.001;
@@ -28,6 +30,49 @@ const up = (s: string): string => s.trim().toUpperCase();
 const kmOf = (o: RailObject, key = 'km'): number | null => parseNumber(o.values[key] || readAttr(o.cell, `rd${key[0].toUpperCase()}${key.slice(1)}`), 'km');
 export const trackIdOf = (o: RailObject): string => o.values.trackId || readAttr(o.cell, 'rdTrackId');
 const directionOf = (o: RailObject): 1 | -1 => ((o.values.direction || readAttr(o.cell, 'rdDirection') || 'nominal') === 'reverse' ? -1 : 1);
+
+/**
+ * The label of a train for a direction of travel: the generated "%rdId% ▶" / "◀ %rdId%" arrow moves
+ * to the other side; a label without an arrow stays as it is.
+ */
+export function trainLabelFor(label: string, direction: string): string {
+  if (!/[◀▶]/.test(label)) return label;
+  const core = label.replace(/[◀▶]/g, '').replace(/\s{2,}/g, ' ').trim();
+  return direction === 'reverse' ? `◀ ${core}` : `${core} ▶`;
+}
+
+/** A style with one key changed (string or maxGraph style object). */
+function withStyleKey(raw: unknown, key: string, value: string): unknown {
+  if (typeof raw === 'string') {
+    const re = new RegExp(`(^|;)${key}=[^;]*`);
+    return re.test(raw) ? raw.replace(re, `$1${key}=${value}`) : `${raw.replace(/;?$/, ';')}${key}=${value};`;
+  }
+  return { ...((raw as Record<string, unknown>) ?? {}), [key]: value };
+}
+
+/**
+ * Points a train symbol (a group: body + a nose triangle, direction east) in its direction of
+ * travel: for reverse the parts are mirrored inside the group and the nose points west. Returns
+ * whether anything changed (changes go through the model: call inside an update).
+ */
+export function orientTrain(model: GraphDataModel, cell: Cell, direction: string): boolean {
+  const g = cell.getGeometry();
+  const kids = cell.getChildren?.() ?? [];
+  const nose = kids.find((k) => ['east', 'west'].includes(styleOf(k).direction ?? ''));
+  const want = direction === 'reverse' ? 'west' : 'east';
+  if (!g || !nose || styleOf(nose).direction === want) return false;
+  for (const k of kids) {
+    const kg = k.getGeometry();
+    if (kg && !kg.relative) {
+      const n = kg.clone();
+      n.x = Math.round((g.width - kg.x - kg.width) * 100) / 100;
+      model.setGeometry(k, n);
+    }
+    const d = styleOf(k).direction;
+    if (d === 'east' || d === 'west') model.setStyle(k, withStyleKey(k.getStyle(), 'direction', d === 'east' ? 'west' : 'east') as never);
+  }
+  return true;
+}
 
 /** One track of the train's path: path coordinate s (km, growing in travel direction) = (km - origin) * dir. */
 interface PathTrack {
@@ -93,7 +138,7 @@ export function findJunction(objects: readonly RailObject[], a: RailObject, b: R
 }
 
 /** The points at the rear end of `track` (in travel direction `dir`) joining another track, or null. */
-function rearJunction(objects: readonly RailObject[], track: RailObject, dir: 1 | -1): { track: RailObject; kmHere: number; kmOther: number } | null {
+export function rearJunction(objects: readonly RailObject[], track: RailObject, dir: 1 | -1): { track: RailObject; kmHere: number; kmOther: number } | null {
   const end = kmOf(track, dir === 1 ? 'kmStart' : 'kmEnd');
   if (end === null) return null;
   for (const other of objects) {

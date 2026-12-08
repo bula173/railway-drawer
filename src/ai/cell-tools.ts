@@ -263,7 +263,45 @@ function moveCells(graph: Graph, cells: Cell[], dx: number, dy: number): void {
   }
 }
 
-type Placement = { rightOf?: string; leftOf?: string; above?: string; below?: string; gap?: number };
+type Placement = { rightOf?: string; leftOf?: string; above?: string; below?: string; gap?: number; park?: boolean };
+
+/** Kinds drawn on / beside a track line: a box placed "below" one lands under the track (the ETCS strip goes there). */
+const TRACK_BOUND = new Set(['signal', 'balise', 'baliseGroup', 'axleCounter', 'insulatedJoint', 'points', 'trackSection', 'track', 'levelCrossing', 'bufferStop', 'border', 'train']);
+
+/**
+ * The parking row above the layout (where the Railway Script parks the RBCs): right of the last RBC
+ * on that row, else centred over the tracks; the first free place along the row. For control boxes
+ * (Interlocking, LEU, a second RBC) on any line, with or without an RBC: never under the track or in
+ * the show_etcs_state strip.
+ */
+function parkPlacement(graph: Graph, own: Cell[], w: number, h: number, gap: number): { x: number; y: number } {
+  const mine = new Set<Cell>(own);
+  const others: Box[] = [];
+  const rbcs: Box[] = [];
+  const tracks: Box[] = [];
+  for (const c of graph.getDefaultParent().getChildren?.() ?? []) {
+    if (mine.has(c)) continue;
+    const b = absoluteBounds(c);
+    if (!b) continue;
+    const box = { x: b.x, y: b.y, width: b.width, height: b.height } as Box;
+    const kind = getCellKind(c);
+    if (kind === 'track') tracks.push(box);
+    if (!c.isVertex() || b.width <= 0 || b.height <= 0) continue;
+    others.push(box);
+    if (kind === 'rbc') rbcs.push(box);
+  }
+  const top = tracks.length ? Math.min(...tracks.map((t) => t.y)) : 120;
+  const left = tracks.length ? Math.min(...tracks.map((t) => t.x)) : 40;
+  const right = tracks.length ? Math.max(...tracks.map((t) => t.x + t.width)) : left + 400;
+  const cy = rbcs.length ? rbcs[0].y + rbcs[0].height / 2 : Math.max(h / 2 + 4, top - 90);
+  const y = Math.max(2, cy - h / 2);
+  const start = rbcs.length ? Math.max(...rbcs.map((r) => r.x + r.width)) + gap : (left + right) / 2 - w / 2;
+  const free = (x: number): boolean => x >= 0 && !others.some((o) => o.x < x + w + 10 && o.x + o.width > x - 10 && o.y < y + h + 6 && o.y + o.height > y - 6);
+  for (let i = 0; i < 40; i++) {
+    for (const x of i === 0 ? [start] : [start + i * (w / 2 + 10), start - i * (w / 2 + 10)]) if (free(x)) return { x: Math.round(x), y: Math.round(y) };
+  }
+  return { x: Math.round(Math.max(0, start)), y: Math.round(y) };
+}
 
 /** Top-left for a box of `w`×`h` placed relative to `ref` (centred on the other axis). */
 function placeRelative(ref: Box, place: Placement, w: number, h: number): { x: number; y: number } {
@@ -307,10 +345,15 @@ function freePlacement(graph: Graph, ref: Cell, own: Cell[], refBox: Box, place:
     if (side === 'leftOf' && rbcs.some((o) => row(o) && o.x + o.width <= at.x)) return null;
     return at;
   };
+  // never "below" a railway object on a track unless asked: that is under the track, where the ETCS strip goes
+  const kind = getCellKind(ref);
+  const trackBound = !!kind && TRACK_BOUND.has(kind);
   for (const side of [asked, OPPOSITE[asked], ...PLACE_SIDES.filter((k) => k !== asked && k !== OPPOSITE[asked] && (k === 'below' || k === 'above'))]) {
+    if (trackBound && side === 'below' && asked !== 'below') continue;
     const at = tryAt(side);
     if (at) return side === asked ? { at } : { at, note: `placed ${side} the reference: ${asked} it, the shape or its connector would cover another shape` };
   }
+  if (trackBound) return { at: parkPlacement(graph, own, w, h, typeof place.gap === 'number' && place.gap > 0 ? place.gap : 120), note: `${asked} ${String(place[asked] ?? '')} is off the page or taken: parked on the row above the layout (place {park: true})` };
   return { at: placeRelative(refBox, place, w, h), note: `${asked}: another shape lies in the way on every side` };
 }
 
@@ -422,6 +465,7 @@ export const makeAddShapes = (palette: PaletteCells): Executor => async (target,
       const place = s.place as Placement | undefined;
       let at: { x: number; y: number };
       if (typeof s.x === 'number' && typeof s.y === 'number') at = { x: s.x, y: s.y };
+      else if (place?.park === true) at = parkPlacement(graph, inserted, box.width, box.height, typeof place.gap === 'number' && place.gap > 0 ? place.gap : 120);
       else if (place && (place.rightOf || place.leftOf || place.above || place.below)) {
         const refCell = refs.require(place.rightOf ?? place.leftOf ?? place.above ?? place.below, 'place');
         const refBox = boundsOf(graph, [refCell]) ?? fail(`place: cell ${String(place.rightOf ?? place.leftOf ?? place.above ?? place.below)} has no geometry`);

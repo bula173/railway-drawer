@@ -71,6 +71,9 @@ export function resolveTab(tabs: AiTabs, ref: unknown): AiTab {
   return hit ?? fail(`tab ${JSON.stringify(ref ?? null)} not found; tabs: ${list.map((t, i) => `${i + 1} "${t.name}"`).join(', ')}`);
 }
 
+/** Tabs named through the `tabs` tool (new with a name, rename) -> that name: apply_railway_script keeps it. */
+const namedTabs = new Map<string, string>();
+
 const tabRows = (tabs: AiTabs) => tabs.list().map((t, i) => ({ tab: i + 1, id: t.id, name: t.name, ...(t.active ? { active: true } : {}) }));
 
 /**
@@ -87,12 +90,14 @@ export const tabsTool: Executor = async (target, input) => {
     case 'new': {
       const wanted = name || `Diagram ${tabs.list().length + 1}`;
       const created = tabs.create(wanted);
+      if (name) namedTabs.set(created.id, created.name);
       return ok(`Opened blank tab "${wanted}" (active)`, { tab: created.name, id: created.id, tabs: tabRows(tabs), note: 'The new tab is now the active tab; later tool calls act on it.' });
     }
     case 'rename': {
       const tab = input.tab === undefined ? (tabs.list().find((t) => t.active) ?? fail('no active tab')) : resolveTab(tabs, input.tab);
       if (!name) fail('rename needs name');
       tabs.rename(tab.id, name);
+      namedTabs.set(tab.id, name);
       return ok(`Renamed tab "${tab.name}" to "${name}"`, { id: tab.id, name, tabs: tabRows(tabs) });
     }
     case 'select': {
@@ -108,12 +113,13 @@ export const tabsTool: Executor = async (target, input) => {
 /**
  * A fresh tab (no railway objects, no stored script, a default or template name) is named after the
  * Railway Script applied to it: tab label and project name, so tabs do not all keep a template name.
+ * A tab the client named with the `tabs` tool keeps its name.
  */
 export function nameFreshTab(target: AiTarget, scriptName: string, wasEmpty: boolean): string | null {
   const name = scriptName.trim();
   if (!target.tabs || !name || !wasEmpty) return null;
   const active = target.tabs.list().find((t) => t.active);
-  if (!active || active.name === name) return null;
+  if (!active || active.name === name || namedTabs.get(active.id) === active.name) return null;
   target.tabs.rename(active.id, name);
   return name;
 }

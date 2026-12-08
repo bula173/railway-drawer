@@ -15,7 +15,8 @@ import { ROUTES_LAYER_ID, addRoute } from '../railway/route-store';
 import { describePath, detectConflicts, findRoutePaths, routeRecords } from '../railway/routes';
 import { buildInterlockingTable, computeInterlocking, conflictMatrix, formatAspect, formatFlank } from '../railway/interlocking';
 import { applyObjectStates, resetAllStates, resetObjectStates, runRouteCommand } from '../railway/state-apply';
-import { applyMoves, explicitIds, resolveStateItems } from './step-actions';
+import { readAttr } from '../railway/object-data';
+import { applyCouplings, applyMoves, applyTurns, explicitIds, resolveStateItems } from './step-actions';
 import type { FollowReport } from './step-actions';
 import { buildTopology } from '../railway/topology';
 import { lintLayout } from '../railway/layout-lint';
@@ -59,8 +60,41 @@ import { showEtcsState } from './etcs-overlay-tool';
 import { getBaliseData, recomputeBaliseData, setBalisePackets } from './etcs-tools';
 import { getSkillTool } from './skills/skill-tool';
 
-/** Most characters of text a tool returns (exports, scripts). */
+/** Most characters of text a tool returns (scripts, get_drawing). */
 export const MAX_RESULT_TEXT = 100_000;
+/**
+ * Most characters of one export_drawing text part (drawio / svg / railML / script): well below the
+ * 2 MB bridge frame even with every quote escaped; longer exports come in parts (offset / nextOffset).
+ */
+export const MAX_EXPORT_PART_CHARS = 600_000;
+
+/** FNV-1a hash (hex) of a text: lets a client check that the parts it joined belong to one export. */
+export function textHash(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+/** One part of an export text from `offset` (never splitting a surrogate pair). */
+export function exportPart(text: string, offset: number, max: number): Record<string, unknown> {
+  const start = Math.max(0, Math.min(offset, text.length));
+  let end = Math.min(text.length, start + max);
+  if (end < text.length && end > start) {
+    const c = text.charCodeAt(end - 1);
+    if (c >= 0xd800 && c <= 0xdbff) end--;
+  }
+  const more = end < text.length;
+  return {
+    text: text.slice(start, end),
+    length: text.length,
+    offset: start,
+    ...(more ? { truncated: true, nextOffset: end, note: `part ${start}-${end} of ${text.length} characters: call export_drawing again with the same format and offset ${end}, then join the parts in order (check contentHash)` } : {}),
+    ...(start > 0 || more ? { contentHash: textHash(text) } : {}),
+  };
+}
 
 export type { ToolImage, ToolOutcome } from './tool-kit';
 
@@ -218,13 +252,14 @@ const setStates: Executor = async (target, input) => {
   if (items.length === 0) fail('give items or resetAll=true');
   const objects = collectObjects(model);
   const resolved = resolveStateItems(objects, items);
-  const { stateItems, moves, resetCells, problems, unknown } = resolved;
+  const { stateItems, moves, turns, couplings, resetCells, problems, unknown } = resolved;
   let changed = 0;
   const follow: FollowReport[] = [];
   model.beginUpdate();
   try {
     if (resetCells.length > 0) changed += resetObjectStates(graph, resetCells).length;
     if (stateItems.length > 0) changed += applyObjectStates(graph, stateItems).length;
+    changed += applyTurns(graph, turns) + applyCouplings(graph, couplings);
     if (moves.length > 0) changed += applyMoves(graph, moves, objects, explicitIds(resolved), follow);
   } finally {
     model.endUpdate();
@@ -232,8 +267,13 @@ const setStates: Executor = async (target, input) => {
   const okAll = problems.length === 0;
   return {
     ok: okAll || changed > 0,
-    summary: `Set states on ${stateItems.length + resetCells.length + moves.length} object(s)${problems.length ? ` (${problems.length} problem(s))` : ''}`,
-    result: { changedCells: changed, problems, ...(follow.length > 0 ? { follow: Object.fromEntries(follow.map((f) => [f.train, f.report])) } : {}), ...(unknown.length > 0 ? { validIds: validIdsText(objects) } : {}) },
+    summary: `Set states on ${stateItems.length + resetCells.length + moves.length + turns.length + couplings.length} object(s)${problems.length ? ` (${problems.length} problem(s))` : ''}`,
+    result: {
+      changedCells: changed,
+      problems,
+      ...(turns.length > 0 ? { turned: turns.map((t) => ({ train: t.train.id, direction: t.direction, frontKm: t.km })) } : {}),
+      ...(couplings.length > 0 ? { coupled: couplings.map((c) => ({ train: readAttr(c.cell, 'rdId'), coupledTo: c.coupledTo || null })) } : {}),
+      ...(follow.length > 0 ? { follow: Object.fromEntries(follow.map((f) => [f.train, f.report])) } : {}), ...(unknown.length > 0 ? { validIds: validIdsText(objects) } : {}) },
   };
 };
 
@@ -277,7 +317,7 @@ const routesTool: Executor = async (target, input) => {
   const routeId = typeof input.id === 'string' ? input.id : fail(`"id" (route id) is required for ${action}`);
   const route = findObject(objects, routeId, 'route')[0] ?? fail(`route ${routeId} not found`);
   const res = runRouteCommand(graph, route.cell, action as 'set' | 'occupy' | 'release');
-  return ok(`Route ${route.id}: ${action}`, { id: route.id, changedCells: res.changed.length, missing: res.missing });
+  return ok(`Route ${route.id}: ${action}`, { id: route.id, changedCells: res.changed.length, missing: res.missing, ...(res.keptOccupied ? { keptOccupied: res.keptOccupied, note: `occupied by a train, so not reserved: ${res.keptOccupied.join(', ')}` } : {}) });
 };
 
 const renumberObjects: Executor = async (target, input) => {
@@ -430,7 +470,8 @@ export function withoutLayer(xml: string, layerId: string): string {
 const exportDrawing: Executor = async (target, input) => {
   const format = String(input.format);
   const base = safeFileName(target.tabName());
-  const download = input.download === true && !!target.download;
+  // the file is saved once (the first part), not again for every later part
+  const download = input.download === true && !!target.download && !(typeof input.offset === 'number' && input.offset > 0);
   const model = target.graph.getDataModel();
   let text: string;
   let mime: string;
@@ -478,7 +519,11 @@ const exportDrawing: Executor = async (target, input) => {
     }
   }
   if (download) target.download!(`${base}.${ext}`, text, mime);
-  return ok(`Exported ${format}${download ? ` (downloaded ${base}.${ext})` : ''}`, { format, ...cut(text), ...(download ? { downloaded: `${base}.${ext}` } : {}) });
+  const offset = typeof input.offset === 'number' ? input.offset : 0;
+  if (offset > text.length) fail(`offset ${offset} is beyond the end of the export (${text.length} characters)`);
+  const max = typeof input.maxChars === 'number' ? Math.min(MAX_EXPORT_PART_CHARS, input.maxChars) : MAX_EXPORT_PART_CHARS;
+  const part = exportPart(text, offset, max);
+  return ok(`Exported ${format}${part.truncated ? ` (part from ${offset}, ${text.length} characters in all)` : ''}${download ? ` (downloaded ${base}.${ext})` : ''}`, { format, ...part, ...(download ? { downloaded: `${base}.${ext}` } : {}) });
 };
 
 function base64ToBlob(data: string, mime: string): Blob {

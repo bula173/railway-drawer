@@ -347,6 +347,8 @@ export interface RouteStateResult {
   missing: string[];
   /** Cells whose value or style changed. */
   changed: Cell[];
+  /** Set: sections a train occupies, left occupied (occupancy wins over the reservation). */
+  keptOccupied?: string[];
 }
 
 export type RouteCommandId = 'set' | 'release' | 'occupy';
@@ -372,8 +374,16 @@ export function runRouteCommand(graph: Graph, route: Cell, command: RouteCommand
       if (id.trim() && !missing.includes(id.trim())) missing.push(id.trim());
       return;
     }
-    for (const cell of cells) items.push({ cell, change });
+    for (const cell of cells) {
+      // a section a train stands in stays occupied when a route is set over it
+      if (command === 'set' && cell !== route && readAttr(cell, DIMENSION_ATTR.state).trim() === 'occupied' && change.state) {
+        if (!kept.includes(id.trim())) kept.push(id.trim());
+        continue;
+      }
+      items.push({ cell, change });
+    }
   };
+  const kept: string[] = [];
   const sections = splitRefList(readAttr(route, 'rdSections'));
   const overlap = splitRefList(readAttr(route, 'rdOverlap')).filter((id) => !sections.some((s) => s.toUpperCase() === id.toUpperCase()));
   const points = parsePointsList(readAttr(route, 'rdPoints')).entries;
@@ -408,7 +418,7 @@ export function runRouteCommand(graph: Graph, route: Cell, command: RouteCommand
     for (const [id, pos] of Object.entries(previous)) add(pointsCells, id, { position: typeof pos === 'string' && pos ? pos : null });
     if (entry) add(signalCells, entry, { aspect: 'stop' });
   }
-  return { missing, changed: applyObjectStates(graph, items) };
+  return { missing, changed: applyObjectStates(graph, items), ...(kept.length > 0 ? { keptOccupied: kept } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------

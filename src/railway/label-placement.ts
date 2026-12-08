@@ -63,7 +63,22 @@ const VERTEX_PLACES: Record<string, Record<string, string>> = {
   leftBottomFar: { ...place('left', 'bottom', 'right', 'top'), spacingRight: String(FAR) },
 };
 
+/** A train's ID and arrow: above its body (the generated place), beside it, higher, below. */
+const TRAIN_LIFT = 12;
+const TRAIN_PLACES: Array<Record<string, string>> = [
+  place('center', 'top', 'center', 'bottom', TRAIN_LIFT),
+  place('right', 'top', 'left', 'bottom', TRAIN_LIFT),
+  place('left', 'top', 'right', 'bottom', TRAIN_LIFT),
+  place('center', 'top', 'center', 'bottom', TRAIN_LIFT + 14),
+  place('center', 'bottom', 'center', 'top', 2),
+  place('right', 'bottom', 'left', 'top', 2),
+  place('left', 'bottom', 'right', 'top', 2),
+  place('center', 'top', 'center', 'bottom', TRAIN_LIFT + 28),
+];
+
 function vertexCandidates(kind: KindId, current: Record<string, string>): Candidate[] {
+  // a train: the generated place first (back there once it is free again), then the others
+  if (kind === 'train') return TRAIN_PLACES.map((st) => ({ style: st }));
   const order: string[] =
     kind === 'signal'
       ? current.verticalLabelPosition === 'top'
@@ -160,9 +175,11 @@ function writeStyle(model: GraphDataModel, cell: Cell, keys: Record<string, stri
 
 /**
  * Moves the movable labels of `model` (generated cells of the given layer children) to clear
- * places. Changes go through the model (call inside an update, or on a scratch model).
+ * places. Changes go through the model (call inside an update, or on a scratch model). `only`:
+ * just these cells move (e.g. the trains after a move: "TR1 ▶" off a border board's label), all
+ * other labels stay as they are.
  */
-export function placeLabels(model: GraphDataModel): number {
+export function placeLabels(model: GraphDataModel, only?: ReadonlySet<Cell>): number {
   const root = model.getRoot();
   if (!root) return 0;
   const cells: Cell[] = [];
@@ -180,7 +197,7 @@ export function placeLabels(model: GraphDataModel): number {
       const pts = edgePolyline(c);
       if (!pts || pts.length < 2) continue;
       if (kind && LINE_KINDS.has(kind)) lines.push({ cell: c, pts });
-      if (text && kind && MOVABLE.has(kind)) movable.push(c);
+      if (text && kind && (only ? only.has(c) : MOVABLE.has(kind))) movable.push(c);
       else if (text) fixedLabels.push({ cell: c, box: edgeLabelBox(pts, style, text) });
       continue;
     }
@@ -189,7 +206,7 @@ export function placeLabels(model: GraphDataModel): number {
     const box = { x: b.x, y: b.y, w: b.width, h: b.height };
     if (box.w > 0 && box.h > 0 && !('text' in style)) shapes.push({ cell: c, box });
     if (!text) continue;
-    if (kind && MOVABLE.has(kind)) movable.push(c);
+    if (kind && (only ? only.has(c) : MOVABLE.has(kind))) movable.push(c);
     else fixedLabels.push({ cell: c, box: vertexLabelBox(box, style, text) });
   }
   const placed: Obstacle[] = [];
@@ -256,7 +273,12 @@ export function placeLabels(model: GraphDataModel): number {
       }
     });
     const chosen = cands[best];
-    if (best !== 0) {
+    // a train's candidates are absolute places: write the chosen one when it differs from the current
+    const trainChange = kind === 'train' && Object.entries(chosen.style ?? {}).some(([k, v]) => (style[k] ?? (k.startsWith('spacing') ? '0' : '')) !== v);
+    if (trainChange) {
+      moved++;
+      writeStyle(model, cell, chosen.style!);
+    } else if (kind !== 'train' && best !== 0) {
       moved++;
       if (chosen.style && Object.keys(chosen.style).length) writeStyle(model, cell, chosen.style);
       if (cell.isEdge() && g) {
