@@ -31,7 +31,7 @@ import { applyStyleToCells } from '../services/style-edit';
 import { bordersOnTrack, trackLevelAt } from '../railway/borders';
 import type { BorderInfo } from '../railway/borders';
 import { readRuleSettings } from '../railway/rule-settings';
-import { lineHitsRect, overlapArea, shrink, styleOf, textBoxInside } from '../railway/layout-lint';
+import { MIN_LABEL_GAP, displayedLabel, lineHitsRect, vertexLabelBox, overlapArea, shrink, styleOf, textBoxInside } from '../railway/layout-lint';
 import type { Rect } from '../railway/layout-lint';
 import { numericValue, readEtcsData } from '../railway/etcs/etcs-data';
 import type { ProfileStep } from '../railway/speed-profile/profile';
@@ -154,10 +154,11 @@ export function declutterOverlay(items: OverlayItem[]): number {
   const placed: Rect[] = [];
   const free = (box: Rect): boolean =>
     box.x >= 0 &&
-    !placed.some((p) => overlapArea(shrink(box, 0.25), shrink(p, 0.25)) > 1) &&
+    // never touching another text or a box either (check_layout's min gap MIN_LABEL_GAP)
+    !placed.some((p) => overlapArea(shrink(box, -(MIN_LABEL_GAP / 2 + 1)), shrink(p, -(MIN_LABEL_GAP / 2 + 1))) > 0) &&
     !lines.some((l) => lineHitsRect(l.pts!, shrink(box, 0.5))) &&
     // inside a shape counts too: a moved label must not hide in the DMI box or the chart
-    !shapes.some((sh) => overlapArea(shrink(box, 0.25), shrink(sh, 0.25)) > 3);
+    !shapes.some((sh) => overlapArea(shrink(box, -(MIN_LABEL_GAP + 2)), sh) > 0);
   let moved = 0;
   for (const t of texts) {
     const box = boxOfText(t);
@@ -275,7 +276,7 @@ function overlayLayer(model: GraphDataModel): Cell {
   return layer;
 }
 
-/** Lowest point of the drawing outside the overlay (where the strip starts). */
+/** Lowest point of the drawing outside the overlay, its IDs included (where the strip starts). */
 function drawingBottom(model: GraphDataModel): number {
   let bottom = 0;
   for (const cell of Object.values(model.cells ?? {})) {
@@ -284,6 +285,12 @@ function drawingBottom(model: GraphDataModel): number {
     if (!layer || layer.getId() === ETCS_OVERLAY_LAYER_ID || layer.getId() === 'rd-routes' || cell === layer) continue;
     const b = absoluteBounds(cell);
     if (b && b.y + b.height > bottom) bottom = b.y + b.height;
+    // the IDs written under the symbols (signal / marker board labels) belong to the layout too
+    const text = b && cell.isVertex() ? displayedLabel(cell) : '';
+    if (b && text && styleOf(cell).noLabel !== '1') {
+      const l = vertexLabelBox({ x: b.x, y: b.y, w: b.width, h: b.height }, styleOf(cell), text);
+      bottom = Math.max(bottom, l.y + l.h + MIN_LABEL_GAP);
+    }
   }
   return bottom;
 }
@@ -746,7 +753,8 @@ export const showEtcsState: Executor = async (target, input) => {
       line([{ x, y: top + h }, { x, y: top + h + 4 }], 'endArrow=none;html=1;strokeColor=light-dark(#b0b0b0, #606060);');
       text(formatChainage(km), x - 24, top + h + 4, 48, 'center');
     }
-    text('km', x1 + 4, top + h - 6, 20, 'left');
+    // the unit above the axis end, clear of the last tick label under it
+    text('km', x1 + 4, top + h - 18, 20, 'left');
     chart = { curves: drawn, vmaxKmh: Math.round(vmax / 1.15), kmTicks: ticks, svlM: Math.round(p.svlM), ...(limited ? { lsCeilingKmh: ownCap !== null ? Math.round(ownCap) : null, targetCurves: 'not shown in LS' } : {}) };
   }
 

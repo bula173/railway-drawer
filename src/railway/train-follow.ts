@@ -20,6 +20,7 @@ import type { StateItem } from './state-apply';
 import type { RailObject } from './validation';
 import type { Cell, GraphDataModel } from '@maxgraph/core';
 import { styleOf } from './layout-lint';
+import { parsePointsList } from './routes';
 
 /** Tolerance (km) for "touches" when comparing km ranges: 1 m. */
 const EPS_KM = 0.001;
@@ -355,6 +356,12 @@ export function planTrainFollow(objects: readonly RailObject[], input: FollowInp
     if ((state === 'occupied' || passed.has(entry)) && allFree && touched) {
       items.push({ cell: r.cell, change: { state: 'free', attrs: { rdRouteRestore: null } } });
       routesReleased.push(r.id);
+      // the route's points no longer show it (their position stays)
+      for (const pe of parsePointsList(readAttr(r.cell, 'rdPoints')).entries) {
+        const p = objects.find((o) => o.kind.id === 'points' && up(o.id) === up(pe.id));
+        const st = p ? readStates(p.cell).state || 'free' : 'free';
+        if (p && st !== 'free' && st !== 'disturbed' && !explicit.has(up(p.id))) items.push({ cell: p.cell, change: { state: null } });
+      }
       for (const id of splitRefList(readAttr(r.cell, 'rdOverlap'))) {
         const o = sections.find((s) => up(s.id) === up(id));
         if (o && finalState.get(up(id)) === 'overlap' && !explicit.has(up(id))) {

@@ -43,7 +43,7 @@ describe('skills content', () => {
     for (const s of SKILLS) {
       const text = renderSkill(s);
       for (const word of new Set(text.match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [])) expect(TOOL_NAMES.has(word), `${s.name}: "${word}" is not a tool`).toBe(true);
-      for (const call of s.example) {
+      for (const call of [...s.example, ...(s.moreExamples ?? []).flatMap((x) => x.calls)]) {
         const def = AI_TOOLS.find((t) => t.name === call.tool);
         expect(def, `${s.name}: ${call.tool}`).toBeTruthy();
         expect(checkInput(call.input, def!.input_schema), `${s.name}: ${call.tool}`).toEqual([]);
@@ -61,12 +61,14 @@ describe('skills content', () => {
     }
   });
 
-  it.each(SKILLS.map((s) => [s.name]))('worked example of %s runs headless with no data errors and no layout issues', async (name) => {
+  const EXAMPLES = SKILLS.flatMap((s) => [[s.name, 'main'], ...(s.moreExamples ?? []).map((x) => [s.name, x.title])]);
+  it.each(EXAMPLES)('worked example of %s (%s) runs headless with no data errors and no layout issues', async (name, title) => {
     const skill = getSkill(name)!;
+    const calls = title === 'main' ? skill.example : skill.moreExamples!.find((x) => x.title === title)!.calls;
     dir = mkdtempSync(join(tmpdir(), 'rd-skill-'));
     const s = openDrawioFile(join(dir, `${name}.drawio`), PUBLIC);
     try {
-      for (const call of skill.example) {
+      for (const call of calls) {
         if (BROWSER_ONLY.has(call.tool)) continue;
         let out = await s.execute(call.tool, call.input);
         // headless has one page: draw the UML on it (the browser creates the named page)

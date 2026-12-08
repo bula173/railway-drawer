@@ -14,7 +14,7 @@ import type { PaletteEntry } from '../drawio-shapes/palettes';
 import { parseDrawioStyle, parseStyleString } from '../format/drawio-xml';
 import { absoluteBounds, edgePolyline } from '../railway/geometry';
 import type { Box, Pt } from '../railway/geometry';
-import { getCellKind } from '../railway/object-data';
+import { getCellKind, readAttr } from '../railway/object-data';
 import { normalizeSymbolSizes } from '../railway/normalize-sizes';
 import { ROUTES_LAYER_ID } from '../railway/route-store';
 import { displayedLabel, edgeLabelBox, styleOf, vertexLabelBox } from '../railway/layout-lint';
@@ -53,6 +53,8 @@ export function radioWaypoints(source: Cell, target: Cell): Pt[] | null {
     return c?.getParent() ?? null;
   })();
   const boxes: Box[] = [];
+  /** Text boxes (IDs): the drop must not cross them down to the train's top edge. */
+  const texts = new Set<Box>();
   const ends = new Set<Cell>([source, target]);
   const walk = (cell: Cell): void => {
     for (const c of cell.getChildren?.() ?? []) {
@@ -64,7 +66,9 @@ export function radioWaypoints(source: Cell, target: Cell): Pt[] | null {
           const text = displayedLabel(c);
           if (text) {
             const l = vertexLabelBox({ x: b.x, y: b.y, w: b.width, h: b.height }, styleOf(c), text);
-            boxes.push({ x: l.x, y: l.y, width: l.w, height: l.h } as Box);
+            const lb = { x: l.x, y: l.y, width: l.w, height: l.h } as Box;
+            boxes.push(lb);
+            texts.add(lb);
           }
         }
         if (!getCellKind(c)) walk(c);
@@ -75,7 +79,9 @@ export function radioWaypoints(source: Cell, target: Cell): Pt[] | null {
         if (text && pts) {
           const g = c.getGeometry();
           const l = edgeLabelBox(pts, styleOf(c), text, { x: g?.relative ? Number(g.x) || 0 : 0, offset: { x: Number(g?.offset?.x) || 0, y: Number(g?.offset?.y) || 0 } });
-          boxes.push({ x: l.x, y: l.y, width: l.w, height: l.h } as Box);
+          const lb = { x: l.x, y: l.y, width: l.w, height: l.h } as Box;
+          boxes.push(lb);
+          texts.add(lb);
         }
       }
     }
@@ -83,9 +89,10 @@ export function radioWaypoints(source: Cell, target: Cell): Pt[] | null {
   if (root) for (const layer of root.getChildren?.() ?? []) if (layer.getId() !== ROUTES_LAYER_ID) walk(layer);
   // the train's own ID above its body: the drop comes down beside it, not through it
   const ownText = displayedLabel(target);
+  let own: Box | null = null;
   if (ownText) {
     const l = vertexLabelBox({ x: t.x, y: t.y, w: t.width, h: t.height }, styleOf(target), ownText);
-    if (l.y + l.h <= t.y + 1) boxes.push({ x: l.x, y: l.y, width: l.w, height: l.h } as Box);
+    if (l.y + l.h <= t.y + 1) own = { x: l.x - 2, y: l.y - 2, width: l.w + 4, height: l.h + 4 } as Box;
   }
   // other radio links to the same train (a second RBC: RBC-RBC handover): their lane and drop are taken
   const taken = { lanes: [] as number[], drops: [] as number[] };
@@ -103,21 +110,37 @@ export function radioWaypoints(source: Cell, target: Cell): Pt[] | null {
   const hits = (y: number, dx: number): number => {
     const x0 = Math.min(sx, dx);
     const x1 = Math.max(sx, dx);
-    let n = 0;
-    for (const b of boxes) {
+    const crossed = (b: Box): boolean => {
       const horizontal = b.y < y && b.y + b.height > y && b.x < x1 && b.x + b.width > x0;
-      const down = b.x < dx && b.x + b.width > dx && b.y + b.height > y && b.y < yMax;
+      // the drop runs on down to the train's top edge (an ID just above it counts; a frame round the track does not)
+      const down = b.x < dx && b.x + b.width > dx && b.y + b.height > y && b.y < (texts.has(b) ? t.y - 1 : yMax);
       const up = b.x < sx && b.x + b.width > sx && b.y < y && b.y + b.height > yMin;
-      if (horizontal || down || up) n++;
-    }
+      return horizontal || down || up;
+    };
+    let n = boxes.filter(crossed).length;
+    // through the train's own ID: worse than anything else in the way
+    if (own && crossed(own)) n += 3;
     // a lane or a drop of another RBC's link: the two links would read as one line
     if (taken.lanes.some((l) => Math.abs(l - y) < 8)) n += 2;
     if (taken.drops.some((d) => Math.abs(d - dx) < 8)) n += 2;
     return n;
   };
   // the drop onto the train: its centre, else another point of its body clear of the IDs above it
-  const half = Math.max(0, t.width / 2 - 4);
-  const drops = [0, ...Array.from({ length: Math.floor(half / 3) }, (_, i) => [(i + 1) * 3, -(i + 1) * 3]).flat()].map((d) => r1(tx + d));
+  // (out to 2 units from its ends: a short loco has room only there beside its ID); a consist (the
+  // vehicles coupled to it, rdCoupledTo) is one body: the drop may land on a coupled vehicle
+  let lo = t.x;
+  let hi = t.x + t.width;
+  for (const v of consistCells(target)) {
+    const vb = absoluteBounds(v);
+    if (vb && Math.abs(vb.y - t.y) < t.height) {
+      lo = Math.min(lo, vb.x);
+      hi = Math.max(hi, vb.x + vb.width);
+    }
+  }
+  const reach = Math.max(0, Math.max(tx - lo, hi - tx) - 2);
+  const inBody = [0, ...Array.from({ length: Math.floor(reach / 1.5) }, (_, i) => [(i + 1) * 1.5, -(i + 1) * 1.5]).flat()].filter((d) => tx + d >= lo + 2 && tx + d <= hi - 2).map((d) => r1(tx + d));
+  // last resort, an ID as wide as the body: just beyond an end, then onto the train's end
+  const drops = [...inBody, ...[3, 5, 7].flatMap((d) => [r1(hi + d), r1(lo - d)])];
   let best = { y: yMin, x: tx };
   let bestHits = Infinity;
   for (const dx of drops) {
@@ -131,10 +154,32 @@ export function radioWaypoints(source: Cell, target: Cell): Pt[] | null {
     if (bestHits === 0) break;
   }
   const y = r1(Math.min(best.y, Math.max(yMin, yMax)));
-  return [
-    { x: sx, y },
-    { x: best.x, y },
-  ];
+  // straight down onto the train's top edge (a drop beside the centre would otherwise run on to the
+  // centre at a slant, through the ID)
+  const bottom = r1(t.y - 1);
+  return [{ x: sx, y }, { x: best.x, y }, ...(best.x !== tx && bottom > y ? [{ x: best.x, y: bottom }] : [])];
+}
+
+/** The trains coupled with `train` (rdCoupledTo either way, transitively), without `train`. */
+export function consistCells(train: Cell): Cell[] {
+  const parent = train.getParent();
+  const trains = (parent?.getChildren?.() ?? []).filter((c) => getCellKind(c) === 'train');
+  const id = (c: Cell): string => readAttr(c, 'rdId').toUpperCase();
+  const to = (c: Cell): string => readAttr(c, 'rdCoupledTo').trim().toUpperCase();
+  const seen = new Set<Cell>([train]);
+  const queue = [train];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const c of trains) {
+      if (seen.has(c) || !id(c)) continue;
+      if (to(c) === id(cur) || to(cur) === id(c)) {
+        seen.add(c);
+        queue.push(c);
+      }
+    }
+  }
+  seen.delete(train);
+  return [...seen];
 }
 
 /** Connector presets of connect_cells / add_shapes edges (draw.io styles). */

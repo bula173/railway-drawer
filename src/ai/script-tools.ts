@@ -13,6 +13,7 @@ import { lintLayout } from '../railway/layout-lint';
 import { Document, isSeq, parseDocument } from 'yaml';
 import type { KindId } from '../railway/catalogue';
 import { collectObjects, validateModel } from '../railway/validation';
+import { rerouteRadioLinks } from './step-actions';
 import { generateScript } from '../railway-script/generate';
 import { LISTS, SCRIPT_VERSION, TRACK_NESTED_LISTS } from '../railway-script/language';
 import { parseScript } from '../railway-script/parse';
@@ -288,6 +289,14 @@ export const applyRailwayScript: Executor = async (target, input) => {
       summary: 'Railway Script could not be drawn: nothing changed',
       result: { ok: false, applied: false, mode, errors: diagnosticsOut(out.diagnostics, 'error'), warnings: diagnosticsOut(out.diagnostics, 'warning', 5), ...patchInfo },
     };
+  }
+  // radio links come down onto the trains clear of their (maybe new) IDs: a consist label, a moved train
+  const model = target.graph.getDataModel();
+  model.beginUpdate();
+  try {
+    rerouteRadioLinks(target.graph, collectObjects(model).filter((o) => o.kind.id === 'train').map((o) => o.cell));
+  } finally {
+    model.endUpdate();
   }
   const objects = session.status().lastApply?.objects ?? {};
   const counts = out.counts ?? { added: 0, updated: 0, replaced: 0, removed: 0 };

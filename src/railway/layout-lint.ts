@@ -119,6 +119,17 @@ function coupled(a: Cell, b: Cell): boolean {
   const ib = readAttr(b, 'rdId').toUpperCase();
   return (!!ib && readAttr(a, 'rdCoupledTo').toUpperCase() === ib) || (!!ia && readAttr(b, 'rdCoupledTo').toUpperCase() === ia);
 }
+/** Least gap (drawing units) between two layout IDs, or an overlay text and a layout ID / overlay box. */
+export const MIN_LABEL_GAP = 2;
+/** In the ETCS on-board overlay layer. */
+function inOverlay(cell: Cell): boolean {
+  for (let c: Cell | null = cell; c; c = c.getParent()) if (String(c.getId()) === ETCS_OVERLAY_LAYER) return true;
+  return false;
+}
+/** Labels the min-gap rule applies to: railway objects' IDs and overlay texts. */
+function gapChecked(cell: Cell): boolean {
+  return getCellKind(cell) !== null || inOverlay(cell);
+}
 /** Line-like railway kinds (their labels / lines are the track picture). */
 const LINE_KINDS: ReadonlySet<KindId> = new Set(['track', 'points', 'trackSection', 'route']);
 
@@ -377,12 +388,18 @@ export function lintLayout(model: GraphDataModel, opts: LayoutLintOptions = {}):
     const ab = shrink(a.box, 0.5);
     for (let j = i + 1; j < labels.length; j++) {
       const b = labels[j];
-      if (related(a.owner, b.owner) || trainOver(a.owner, b.owner) || coupled(a.owner, b.owner)) continue;
+      // a train's ID over the ID of something it runs over is a collision (the train body over it is not)
+      if (related(a.owner, b.owner) || coupled(a.owner, b.owner)) continue;
       if (overlapArea(ab, shrink(b.box, 0.5)) > 2) add('label-overlap', `label "${clip(a.text)}" (${a.name}) overlaps label "${clip(b.text)}" (${b.name})`, [a.owner, b.owner], centre(a.box));
+      // min gap: IDs of the layout (section / axle counter / points / signal) and the overlay texts
+      // must not touch either (they read as one word: "AC0TS0")
+      else if (gapChecked(a.owner) && gapChecked(b.owner) && overlapArea(grow(a.box, MIN_LABEL_GAP / 2 + 1), grow(b.box, MIN_LABEL_GAP / 2 + 1)) > 0) add('label-overlap', `label "${clip(a.text)}" (${a.name}) touches label "${clip(b.text)}" (${b.name}): keep ${MIN_LABEL_GAP} units between them`, [a.owner, b.owner], centre(a.box));
     }
     for (const u of shapes) {
       if (related(a.owner, u.cell) || trainOver(a.owner, u.cell)) continue;
       if (labelCoversShape(a.box, u.box, u.kind) > 0) add('label-overlap', `label "${clip(a.text)}" (${a.name}) covers ${desc(u)}`, [a.owner, u.cell], centre(a.box));
+      // an overlay text right against an overlay box (the DMI box, the chart frame)
+      else if (inOverlay(a.owner) && inOverlay(u.cell) && !contains(u.box, a.box) && overlapArea(grow(a.box, MIN_LABEL_GAP + 2), u.box) > 0) add('label-overlap', `label "${clip(a.text)}" (${a.name}) touches ${desc(u)}`, [a.owner, u.cell], centre(a.box));
     }
   }
 
@@ -457,7 +474,8 @@ export function lintLayout(model: GraphDataModel, opts: LayoutLintOptions = {}):
     const trainEnd = [l.cell.getTerminal(true), l.cell.getTerminal(false)].find((t) => t && getCellKind(t) === 'train') ?? null;
     const endBoxes = shapes.filter((u) => u.cell === l.cell.getTerminal(true) || u.cell === l.cell.getTerminal(false)).map((u) => u.box);
     for (const u of shapes) {
-      if (ends.has(u.cell) || related(u.cell, l.cell)) continue;
+      // a coupled vehicle is part of the end train's body (one consist)
+      if (ends.has(u.cell) || related(u.cell, l.cell) || (trainEnd && coupled(u.cell, trainEnd))) continue;
       // a connector reaching its end shape crosses what that shape lies on (a train over a balise group)
       if (endBoxes.some((e) => overlapArea(e, u.box) > 0)) continue;
       const inner = shrink(u.box, 2);
@@ -477,14 +495,16 @@ export function lintLayout(model: GraphDataModel, opts: LayoutLintOptions = {}):
     // a link coming down onto a train ends on the train's top edge: only that last bit (inside the
     // train's own picture) may touch the IDs written just above the track; a drop through a section /
     // axle counter ID next to the train is a crossing (radioWaypoints picks a free drop point)
-    const nearTrain = toTrain ? trimEnd(l.pts, toTrain, 4) : null;
+    const nearTrain = toTrain ? clipAtTrain(l.pts, [toTrain, ...shapes.filter((u) => coupled(u.cell, toTrain)).map((u) => u.cell)]) : null;
     for (const lab of labels) {
-      if (lab.owner === l.cell || related(lab.owner, l.cell) || ends.some((e) => related(e, lab.owner)) || getCellKind(lab.owner) === 'train') continue;
+      // a train's ID ("TR1 ▶") counts too, also the one of the train the link comes down onto
+      const trainLabel = getCellKind(lab.owner) === 'train';
+      if (lab.owner === l.cell || related(lab.owner, l.cell) || (!trainLabel && ends.some((e) => related(e, lab.owner)))) continue;
       // one composed diagram (a UML group: lifelines cross the message texts by design)
       const top = topOf(l.cell);
       if (top !== l.cell && top === topOf(lab.owner)) continue;
-      const kind = getCellKind(lab.owner);
-      const pts = nearTrain && kind && UNDER_TRAIN.has(kind) ? nearTrain : l.pts;
+      // the part of the link inside the train's own picture is its end, not a crossing
+      const pts = nearTrain ?? l.pts;
       if (lineHitsRect(pts, shrink(lab.box, 1))) add('label-crossed', `${l.cell.getTerminal(true) || l.cell.getTerminal(false) ? 'connector' : 'line'} ${l.name} runs through label "${clip(lab.text)}" (${lab.name})`, [l.cell, lab.owner], centre(lab.box));
     }
   }
@@ -509,7 +529,7 @@ function maLabelIssues(root: Cell): Array<{ message: string; cells: Cell[]; at: 
   if (!layer) return [];
   const kids = layer.getChildren();
   const texts = kids.filter((c) => c.isVertex()).map((c) => ({ cell: c, text: displayedLabel(c), b: absoluteBounds(c) }));
-  const ma = texts.find((t) => /^MA\s*(→|->)/.test(t.text));
+  const ma = texts.find((t) => /^MA\s*(→|->)|(←|<-)\s*MA$/.test(t.text));
   const arrow = kids.find((c) => c.isEdge() && styleOf(c).endArrow === 'block');
   const pts = arrow ? edgePolyline(arrow) : null;
   if (!ma?.b || !pts || pts.length < 2) return [];
@@ -523,6 +543,43 @@ function maLabelIssues(root: Cell): Array<{ message: string; cells: Cell[]; at: 
   const beyond = dir > 0 ? box.x + box.w - limit : limit - box.x;
   if (beyond <= 2) return [];
   return [{ message: `ETCS overlay: the text "${clip(ma.text)}" reaches ${Math.round(beyond)} units beyond the ${svl ? 'SvL' : 'EoA'} marker (write it between the train front and the SvL)`, cells: [ma.cell], at: { x: box.x + box.w / 2, y: box.y + box.h / 2 } }];
+}
+
+/** A link to a train up to where it meets the body of the train (or its consist; the far end kept). */
+function clipAtTrain(pts: Pt[], consist: Cell[]): Pt[] {
+  const b = absoluteBounds(consist[0]);
+  if (!b) return pts;
+  const c = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  // the consist's body (the train and the vehicles coupled to it)
+  let box = { x: b.x, y: b.y, w: b.width, h: b.height };
+  for (const v of consist.slice(1)) {
+    const vb = absoluteBounds(v);
+    if (!vb) continue;
+    const x = Math.min(box.x, vb.x);
+    const y = Math.min(box.y, vb.y);
+    box = { x, y, w: Math.max(box.x + box.w, vb.x + vb.width) - x, h: Math.max(box.y + box.h, vb.y + vb.height) - y };
+  }
+  const line = Math.hypot(pts[0].x - c.x, pts[0].y - c.y) < Math.hypot(pts[pts.length - 1].x - c.x, pts[pts.length - 1].y - c.y) ? [...pts].reverse() : pts;
+  const out = [line[0]];
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1];
+    const z = line[i];
+    if (!segmentHitsRect(a, z, box)) {
+      out.push(z);
+      continue;
+    }
+    // first point of the segment inside the box (bisection on the segment)
+    let lo = 0;
+    let hi = 1;
+    for (let k = 0; k < 20; k++) {
+      const m = (lo + hi) / 2;
+      if (segmentHitsRect(a, { x: a.x + (z.x - a.x) * m, y: a.y + (z.y - a.y) * m }, box)) hi = m;
+      else lo = m;
+    }
+    out.push({ x: a.x + (z.x - a.x) * lo, y: a.y + (z.y - a.y) * lo });
+    break;
+  }
+  return out.length > 1 ? out : [line[0], line[0]];
 }
 
 /** The polyline without its last `by` units at the end attached to `end` (the other end kept). */

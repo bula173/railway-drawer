@@ -240,6 +240,62 @@ const somExample: SkillCall[] = [
   { tool: 'export_scenario', input: { scenario: SOM, format: 'html' } },
 ];
 
+/** Joining and splitting: a 30 m loco (TR2) joins the standing train TR1 in OS, one consist, then splits. */
+const JOIN = 'Joining and splitting';
+const JOIN_SCRIPT = { ...L2_LINE_SCRIPT, name: 'Joining', trains: [{ ...L2_LINE_SCRIPT.trains[0], at: 23.8 }, { id: 'TR2', track: 'T1', at: 22.4, direction: 'nominal', etcsLevel: '2', rbc: 'RBC1', length: 30, maxSpeed: 100 }] };
+const joinExample: SkillCall[] = [
+  { tool: 'apply_railway_script', input: { data: JOIN_SCRIPT } },
+  { tool: 'recompute_balise_data', input: { create: [5, 21, 27], apply: true } },
+  IXL_BLOCK,
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 23.8, follow: true }, { id: 'TR2', at: 22.4, follow: true }] } },
+  { tool: 'create_scenario', input: { name: JOIN, description: 'SUBSET-026 joining (OS) and splitting: TR2 joins TR1' } },
+  { tool: 'routes', input: { action: 'set', id: 'R2' } },
+  { tool: 'show_etcs_state', input: { train: 'TR2', routes: ['R2'], mode: 'OS', level: '2', speedKmh: 20, modeProfile: { mode: 'OS', from: 'MB3', lengthM: 1000, speedKmh: 30 }, trains: [{ train: 'TR1', mode: 'SB', label: 'standing in TS2' }], message: 'OS MA to MB5 (M3 + P80): join TR1' } },
+  { tool: 'add_scenario_step', input: { scenario: JOIN, name: '1 TR2 approaches in OS', uml: U('I -> R: route R2 set (TS2 occupied by TR1)\nR -> T: M3 MA + P15 + P80 (mode profile OS)'), text: 'TR2 runs on sight into the occupied TS2.\n\n**Expected:** TS2 stays occupied (keptOccupied), TR2 in **OS**, 30 km/h.' } },
+  { tool: 'set_states', input: { items: [{ id: 'TR2', at: 23.6, follow: true, coupledTo: 'TR1' }] } },
+  { tool: 'show_etcs_state', input: { train: 'TR1', routes: ['R2'], mode: 'FS', level: '2', speedKmh: 0, trains: [{ train: 'TR2', mode: 'SL', label: 'joined, rear cab sleeping' }], message: 'Joined: new train data 230 m (M129)' } },
+  { tool: 'add_scenario_step', input: { scenario: JOIN, name: '2 Coupled: one consist', uml: U('T -> T: TR2 coupled, its cab to SL\nT -> R: M129 Validated train data (230 m)\nR -> T: M8 Acknowledgement of train data'), text: 'TR2 drove up to TR1 and coupled (one consist, label TR1+TR2).\n\n**Expected:** one train of 230 m, TR2 in **SL**.' } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 24.6, follow: true }] } },
+  { tool: 'show_etcs_state', input: { train: 'TR1', routes: ['R2'], mode: 'FS', level: '2', speedKmh: 60, trains: [{ train: 'TR2', mode: 'SL' }], message: 'Joined train runs: one MA (M3)' } },
+  { tool: 'add_scenario_step', input: { scenario: JOIN, name: '3 Joined train runs', uml: U('T -> R: M136 Position report\nR -> T: M3 MA (EoA MB5)'), text: 'Moving TR1 moves the coupled TR2 with it (follow occupies under both).\n\n**Expected:** TS2 occupied under the consist, one MA.' } },
+  { tool: 'set_states', input: { items: [{ id: 'TR2', coupledTo: '' }] } },
+  { tool: 'show_etcs_state', input: { train: 'TR1', mode: 'SB', level: '2', trains: [{ train: 'TR2', mode: 'SB', label: 'own Start of Mission' }], message: 'Split: new train data per part, then Start of Mission' } },
+  { tool: 'add_scenario_step', input: { scenario: JOIN, name: '4 Splitting', uml: U('T -> T: uncoupled; each part SB\nT -> R: M129 Validated train data (200 m)\nT -> R: M150 End of Mission (TR2 part)'), text: 'coupledTo "" splits the consist: each part has its own label again.\n\n**Expected:** two trains, each in **SB**, own Start of Mission.' } },
+  { tool: 'check_layout', input: {} },
+  { tool: 'check_drawing', input: {} },
+];
+
+/** Change of cab: arrival in FS, cab A closed, the train turned round (front = old rear), MA in the reverse direction. */
+const CAB = 'Change of cab';
+const CAB_SCRIPT = {
+  ...L2_LINE_SCRIPT,
+  name: 'Change of cab',
+  signals: [...L2_LINE_SCRIPT.signals, { id: 'MB2', track: 'T1', at: 21.1, direction: 'reverse', type: 'markerBoard' }, { id: 'MB4', track: 'T1', at: 22.95, direction: 'reverse', type: 'markerBoard' }],
+  routes: [...L2_LINE_SCRIPT.routes, { id: 'R4', from: 'MB4', to: 'MB2' }],
+};
+const cabExample: SkillCall[] = [
+  { tool: 'apply_railway_script', input: { data: CAB_SCRIPT } },
+  { tool: 'recompute_balise_data', input: { create: [5, 21, 27], apply: true } },
+  IXL_BLOCK,
+  { tool: 'create_scenario', input: { name: CAB, description: 'SUBSET-026 change of cab in Level 2' } },
+  { tool: 'routes', input: { action: 'set', id: 'R1' } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 22.9, follow: true }] } },
+  { tool: 'show_etcs_state', input: { train: 'TR1', routes: ['R1'], mode: 'FS', level: '2', speedKmh: 0, message: 'Standstill at MB3 (FS)' } },
+  { tool: 'add_scenario_step', input: { scenario: CAB, name: '1 Arrival (FS)', uml: U('R -> T: M3 MA (EoA MB3)\nT -> R: M136 Position report (standstill)'), text: '**Expected:** TR1 at standstill in front of MB3, TS1 occupied.' } },
+  { tool: 'routes', input: { action: 'release', id: 'R1' } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', direction: 'reverse' }] } },
+  { tool: 'show_etcs_state', input: { train: 'TR1', mode: 'SB', level: '2', message: 'Cab A closed, cab B opened: driver ID; position valid (orientation reversed)' } },
+  { tool: 'add_scenario_step', input: { scenario: CAB, name: '2 Cab B opened (SB)', uml: U('T -> R: M150 End of Mission (cab A)\nT -> T: cab B opened, driver ID\nT -> R: M157 SoM position report (valid, reversed)'), text: 'set_states direction reverse turns TR1 where it stands: the front is the old rear end.\n\n**Expected:** TS1 stays occupied (keptOccupied on release), arrow ◀.' } },
+  { tool: 'routes', input: { action: 'set', id: 'R4' } },
+  { tool: 'show_etcs_state', input: { train: 'TR1', routes: ['R4'], mode: 'FS', level: '2', speedKmh: 0, message: 'MA in the reverse direction to MB2 (M3)' } },
+  { tool: 'add_scenario_step', input: { scenario: CAB, name: '3 MA in the reverse direction', uml: U('I -> R: route R4 set (MB4 to MB2)\nR -> T: M3 MA (EoA MB2)'), text: '**Expected:** FS, MA arrow to the left (EoA MB2 ← MA).' } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 21.8, follow: true }] } },
+  { tool: 'show_etcs_state', input: { train: 'TR1', routes: ['R4'], mode: 'FS', level: '2', speedKmh: 60, message: 'Running back in FS' } },
+  { tool: 'add_scenario_step', input: { scenario: CAB, name: '4 Running back', uml: U('T -> R: M136 Position report'), text: '**Expected:** sections behind the train freed, TR1 in **FS** towards MB2.' } },
+  { tool: 'check_layout', input: {} },
+  { tool: 'check_drawing', input: {} },
+];
+
 export const ETCS_SKILLS: Skill[] = [
   {
     name: 'etcs-l2-section',
@@ -300,6 +356,10 @@ export const ETCS_SKILLS: Skill[] = [
     body: PROCEDURE_BODY,
     exampleNote: 'Worked example: Start of Mission in Level 2 with unknown position. For Level transition L1 to L2 use the same line with S1 (main) instead of MB1, train etcsLevel "1" and on BG2: set_balise_packets {"group": "BG2", "mode": "append", "packets": [{"nid": 41, "vars": {"Q_DIR": 1, "Q_SCALE": 1, "D_LEVELTR": 150, "M_LEVELTR": 3, "L_ACKLEVELTR": 500}}]}.',
     example: somExample,
+    moreExamples: [
+      { title: 'Joining and splitting', note: 'Two trains; the joining loco drives up and couples in one item ({id, at, follow, coupledTo}); afterwards moving one vehicle moves the whole consist; coupledTo "" splits.', calls: joinExample },
+      { title: 'Change of cab', note: 'Turn the train with set_states direction "reverse" (front = old rear end); the MA in the reverse direction needs reverse marker boards and a route between them.', calls: cabExample },
+    ],
     verify: '5. Each step: the DMI mode / level and the UML messages match the phase; confidence false until the first balise group.',
   },
 ];

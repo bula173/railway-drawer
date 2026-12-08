@@ -14,7 +14,7 @@ import type { Geometry } from '@maxgraph/core';
 import type { KindId } from './catalogue';
 import { absoluteBounds, edgePolyline } from './geometry';
 import type { Pt } from './geometry';
-import { contains, displayedLabel, edgeLabelBox, labelCoversShape, lineHitsRect, lineOnLine, overlapArea, shrink, styleOf, vertexLabelBox } from './layout-lint';
+import { MIN_LABEL_GAP, contains, displayedLabel, edgeLabelBox, labelCoversShape, lineHitsRect, lineOnLine, overlapArea, shrink, styleOf, vertexLabelBox } from './layout-lint';
 import type { Rect } from './layout-lint';
 import { getCellKind } from './object-data';
 
@@ -214,8 +214,9 @@ export function placeLabels(model: GraphDataModel, only?: ReadonlySet<Cell>): nu
     if (c.isEdge()) return edgePolyline(c)?.[0]?.x ?? 0;
     return absoluteBounds(c)?.x ?? 0;
   };
-  // signals first (their ID keeps its conventional place unless that is taken), then along the line
-  const rank = (c: Cell): number => (getCellKind(c) === 'signal' ? 0 : 1);
+  // signals first (their ID keeps its conventional place unless that is taken), then the symbols'
+  // IDs along the line, then the section IDs (the freest to move: they go round the others)
+  const rank = (c: Cell): number => (getCellKind(c) === 'signal' ? 0 : c.isEdge() ? 2 : 1);
   movable.sort((a, b) => rank(a) - rank(b) || x0(a) - x0(b));
   let moved = 0;
   for (const cell of movable) {
@@ -245,7 +246,9 @@ export function placeLabels(model: GraphDataModel, only?: ReadonlySet<Cell>): nu
     // only what lies near this cell's candidate places
     const boxes = cands.map(boxOf);
     const area = boxes.reduce((r, b) => ({ x0: Math.min(r.x0, b.x), y0: Math.min(r.y0, b.y), x1: Math.max(r.x1, b.x + b.w), y1: Math.max(r.y1, b.y + b.h) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
-    const nearBox = (b: Rect): boolean => b.x < area.x1 && b.x + b.w > area.x0 && b.y < area.y1 && b.y + b.h > area.y0;
+    // (and what lies just beside them: the min gap between IDs)
+    const m = MIN_LABEL_GAP + 2;
+    const nearBox = (b: Rect): boolean => b.x < area.x1 + m && b.x + b.w > area.x0 - m && b.y < area.y1 + m && b.y + b.h > area.y0 - m;
     const nearShapes = shapes.filter((o) => o.cell !== cell && !family(o.cell, cell) && nearBox(o.box));
     const nearLabels = [...fixedLabels, ...placed].filter((o) => !family(o.cell, cell) && nearBox(o.box));
     const nearLines = lines.filter((l) => l.cell !== cell && l.pts.some((p, i) => i > 0 && Math.min(p.x, l.pts[i - 1].x) < area.x1 && Math.max(p.x, l.pts[i - 1].x) > area.x0) && !(kind === 'trackSection' && lineOnLine(cell, l.pts)));
@@ -258,7 +261,11 @@ export function placeLabels(model: GraphDataModel, only?: ReadonlySet<Cell>): nu
         // a railway symbol never hosts another object's label (inside it or touching it counts)
         s += k ? overlapArea(lb, shrink(o.box, 0.5)) + (labelCoversShape(box, o.box, k) ? 50 : 0) : overlapArea(lb, shrink(o.box, 0.5));
       }
-      for (const o of nearLabels) s += overlapArea(lb, shrink(o.box, 0.5));
+      for (const o of nearLabels) {
+        const a = overlapArea(lb, shrink(o.box, 0.5));
+        // touching IDs read as one word ("TSWW1"): a small cost, as check_layout's min gap
+        s += a > 0 ? a : overlapArea(shrink(box, -(MIN_LABEL_GAP / 2 + 1)), shrink(o.box, -(MIN_LABEL_GAP / 2 + 1))) > 0 ? 5 : 0;
+      }
       for (const l of nearLines) if (lineHitsRect(l.pts, shrink(box, 1))) s += 300;
       if (box.x < -0.5 || box.y < -0.5) s += 1000;
       return s;

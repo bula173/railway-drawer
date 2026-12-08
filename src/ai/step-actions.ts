@@ -148,15 +148,16 @@ export function resolveStateItems(objects: RailObject[], items: Input[]): Resolv
 }
 
 /**
- * The trains coupled with `train` (one consist, transitively over rdCoupledTo in either direction),
- * with the couplings of the same call applied first. Without `train` itself.
+ * The trains coupled with `train` (one consist, transitively over rdCoupledTo in either direction).
+ * Of the couplings in the same call only the splits ("") count: a train that drives up and couples
+ * in one item ({id, at, coupledTo}) moves alone, then couples. Without `train` itself.
  */
 export function consistOf(objects: readonly RailObject[], train: RailObject, pending: readonly TrainCoupling[] = []): RailObject[] {
   const trains = objects.filter((o) => o.kind.id === 'train');
   const partnerOf = new Map<RailObject, string>();
   for (const o of trains) {
     const p = pending.find((c) => c.cell === o.cell);
-    const to = (p ? p.coupledTo : readAttr(o.cell, 'rdCoupledTo')).trim().toUpperCase();
+    const to = (p && !p.coupledTo ? '' : readAttr(o.cell, 'rdCoupledTo')).trim().toUpperCase();
     if (to) partnerOf.set(o, to);
   }
   const seen = new Set<RailObject>([train]);
@@ -345,16 +346,28 @@ export function applyMoves(graph: Graph, moves: TrainMove[], objects: RailObject
   // the train's ID ("TR1 ▶") off the labels it now stands next to (a border board, an axle counter ID)
   if (moves.length > 0) n += placeLabels(model, new Set(moves.map((m) => m.cell)));
   // radio links (preset radio) come down onto the train where it now is (clear of its ID's new place)
-  for (const cell of movedCells) {
+  rerouteRadioLinks(graph, moves.map((m) => m.cell));
+  return n;
+}
+
+/** Radio links (preset radio) of the trains come down onto them again (moved, label changed). Inside the caller's update. */
+export function rerouteRadioLinks(graph: Graph, trains: readonly Cell[]): number {
+  const model = graph.getDataModel();
+  let n = 0;
+  for (const cell of trains) {
     for (const edge of cell.getEdges?.() ?? []) {
       if (styleOf(edge)[RADIO_STYLE_KEY] !== '1') continue;
       const eg = edge.getGeometry();
       const rbc = edge.getTerminal(true) === cell ? edge.getTerminal(false) : edge.getTerminal(true);
       const way = rbc ? radioWaypoints(rbc, cell) : null;
       if (!eg || !way) continue;
+      const pts = edge.getTerminal(true) === cell ? way.reverse() : way;
+      const now = eg.points ?? [];
+      if (now.length === pts.length && now.every((p, i) => p.x === pts[i].x && p.y === pts[i].y)) continue;
       const ng = eg.clone();
-      ng.points = (edge.getTerminal(true) === cell ? way.reverse() : way).map((p) => new Point(p.x, p.y));
+      ng.points = pts.map((p) => new Point(p.x, p.y));
       model.setGeometry(edge, ng);
+      n++;
     }
   }
   return n;
@@ -415,8 +428,12 @@ export function applyCouplings(graph: Graph, couplings: TrainCoupling[], objects
     model.setValue(c.cell, v);
     n++;
   }
-  // one label per consist ("TR1+TR2 ▶")
-  if (couplings.length > 0) n += refreshConsistLabels(model, objects.filter((o) => o.kind.id === 'train').map((o) => o.cell));
+  // one label per consist ("TR1+TR2 ▶"); the radio links come down clear of the labels' new places
+  if (couplings.length > 0) {
+    const trains = objects.filter((o) => o.kind.id === 'train').map((o) => o.cell);
+    n += refreshConsistLabels(model, trains);
+    rerouteRadioLinks(graph, trains);
+  }
   return n;
 }
 

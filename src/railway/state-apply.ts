@@ -402,11 +402,16 @@ export function runRouteCommand(graph: Graph, route: Cell, command: RouteCommand
     items.push({ cell: route, change: { state: 'reserved', attrs: restore ? {} : { [ROUTE_RESTORE_ATTR]: JSON.stringify(previous) } } });
     for (const id of sections) add(sectionCells, id, { state: 'reserved' });
     for (const id of overlap) add(sectionCells, id, { state: 'overlap' });
-    for (const p of points) add(pointsCells, p.id, { position: p.position });
+    // the points of the route show it too (the diverging leg in reverse takes the route colour)
+    for (const p of points) {
+      add(pointsCells, p.id, { position: p.position });
+      add(pointsCells, p.id, { state: 'reserved' });
+    }
     if (entry) add(signalCells, entry, { aspect: 'proceed' });
   } else if (command === 'occupy') {
     items.push({ cell: route, change: { state: 'occupied' } });
     for (const id of sections) add(sectionCells, id, { state: 'occupied' });
+    for (const p of points) add(pointsCells, p.id, { state: 'occupied' });
     if (entry) add(signalCells, entry, { aspect: 'stop' });
   } else {
     let previous: Record<string, unknown> = {};
@@ -419,6 +424,7 @@ export function runRouteCommand(graph: Graph, route: Cell, command: RouteCommand
     items.push({ cell: route, change: { state: 'free', attrs: { [ROUTE_RESTORE_ATTR]: null } } });
     for (const id of [...sections, ...overlap]) add(sectionCells, id, { state: 'free' });
     for (const [id, pos] of Object.entries(previous)) add(pointsCells, id, { position: typeof pos === 'string' && pos ? pos : null });
+    for (const p of points) add(pointsCells, p.id, { state: null });
     if (entry) add(signalCells, entry, { aspect: 'stop' });
   }
   return { missing, changed: applyObjectStates(graph, items), ...(kept.length > 0 ? { keptOccupied: kept } : {}) };

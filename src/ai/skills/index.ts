@@ -12,7 +12,7 @@ import { LAYOUT_SKILLS } from './skills-layout';
 import { SCENARIO_SKILLS } from './skills-scenario';
 import { SKILL_NAMES } from './names';
 import type { SkillName } from './names';
-import type { Skill } from './types';
+import type { Skill, SkillCall } from './types';
 
 export type { Skill, SkillArg, SkillCall } from './types';
 export { SKILL_NAMES } from './names';
@@ -26,7 +26,11 @@ export function getSkill(name: string): Skill | undefined {
 
 /** The worked example as pretty JSON (one call per line). */
 export function exampleJson(skill: Skill): string {
-  return `[\n${skill.example.map((c) => `  ${JSON.stringify({ tool: c.tool, input: c.input })}`).join(',\n')}\n]`;
+  return callsJson(skill.example);
+}
+
+function callsJson(calls: readonly SkillCall[]): string {
+  return `[\n${calls.map((c) => `  ${JSON.stringify({ tool: c.tool, input: c.input })}`).join(',\n')}\n]`;
 }
 
 /** The skill as Markdown, with the caller's argument values (prompt arguments) on top. */
@@ -53,6 +57,7 @@ ${skill.exampleNote ? `${skill.exampleNote}\n` : ''}
 ${exampleJson(skill)}
 ~~~
 
+${(skill.moreExamples ?? []).map((x) => `## Worked example: ${x.title}\n${x.note ? `${x.note}\n` : ''}\n~~~json\n${callsJson(x.calls)}\n~~~\n`).join('\n')}
 ## Verify (always)
 1. check_drawing: 0 errors (warnings explained in your reply).
 2. check_layout: 0 issues; fix overlaps (move km, change side, larger page scale) and run it again.

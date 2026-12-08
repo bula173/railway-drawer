@@ -26,6 +26,8 @@ export interface Skill {
   body: string;
   example: SkillCall[];
   exampleNote?: string;
+  /** Further worked examples (variants; run headless by the same unit test). */
+  moreExamples?: Array<{ title: string; note?: string; calls: SkillCall[] }>;
   /** Extra verification lines (Markdown list items numbered from 5). */
   verify?: string;
 }
