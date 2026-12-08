@@ -109,7 +109,8 @@ MA / EoA / SvL, confidence and the DMI box with mode and level).
 2. Otherwise apply_railway_script with the whole layout: one track per line / station track, km
    range covering every km of the description with 0.5 km margin, page.scale 0.25 for 4 to 8 km;
    signals on the right side of travel; axle counters at the signals and sections covering every
-   track; balise groups at least 160 m from signals; rbcs and the train (trains: track, at,
+   track; the balise group of a main signal 0–50 m in rear of it (rule bg-signal-distance; the app
+   draws the signal clear of the group's frame), other groups clear of signals; rbcs and the train (trains: track, at,
    direction, etcsLevel, rbc, length, maxSpeed); routes signal to signal for every MA.
 3. ETCS: recompute_balise_data {create: [5, 21, 27], apply: true}; set_balise_packets (mode
    append) for packet 41 (level transition: D_LEVELTR = distance from the group to the border, M_LEVELTR

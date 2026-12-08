@@ -239,15 +239,22 @@ export function composeVisual(id: SchemeId, values: Partial<Record<StateDimensio
   return out;
 }
 
-/** How a part of the object takes a visual. */
-export type TargetRole = 'stroke' | 'fill' | 'lamp';
+/**
+ * How a part of the object takes a visual. A signal shows its aspect on ONE lamp, the head lamp
+ * at the end of the lamp row away from the mast (`lamp`, as the ERTMS library draws its one lit
+ * lamp); its other lamps are unlit (`lampOff`).
+ */
+export type TargetRole = 'stroke' | 'fill' | 'lamp' | 'lampOff';
+
+/** Fill of an unlit lamp (the ERTMS library's unlit lamp; diagram content, both themes). */
+export const UNLIT_LAMP = 'light-dark(#ffffff, #323200)';
 
 /** The style keys a visual sets on a part with `role` (empty: the part keeps its drawn style). */
 export function visualStyleKeys(visual: StateVisual, role: TargetRole): Record<string, unknown> {
   const keys: Record<string, unknown> = {};
-  if (role === 'lamp') {
+  if (role === 'lamp' || role === 'lampOff') {
     if (visual.lamp !== undefined) {
-      keys.fillColor = visual.lamp;
+      keys.fillColor = role === 'lamp' || visual.lamp === 'none' ? visual.lamp : UNLIT_LAMP;
       keys.gradientColor = 'none';
     }
   } else if (visual.stroke !== undefined) {

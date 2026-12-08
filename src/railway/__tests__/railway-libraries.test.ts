@@ -140,7 +140,7 @@ describe('railway libraries', () => {
     });
   }
 
-  it('lit signals have one lamp per aspect and the lamps take the aspect colour', () => {
+  it('lit signals have one lamp per aspect and the head lamp takes the aspect colour', () => {
     let lit = 0;
     for (const lib of LIBS) {
       for (const e of lib.entries) {
@@ -158,7 +158,8 @@ describe('railway libraries', () => {
           const others = subtree(signal).filter((c) => c !== signal && !lamps.includes(c));
           const before = others.map((c) => styleToString(c.getStyle()));
           setStateOnCells(graph, [signal], 'aspect', 'proceed');
-          for (const lamp of lamps) expect(styleToString(lamp.getStyle()), e.title).toContain(`fillColor=${STATE_COLORS.lampProceed}`);
+          // the aspect on one lamp (the head lamp away from the mast), the others unlit
+          expect(lamps.filter((lamp) => styleToString(lamp.getStyle()).includes(`fillColor=${STATE_COLORS.lampProceed}`)).length, e.title).toBe(1);
           expect(others.map((c) => styleToString(c.getStyle())), e.title).toEqual(before);
         }
         cleanupTestGraph(graph);

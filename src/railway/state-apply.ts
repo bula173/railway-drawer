@@ -146,7 +146,45 @@ function lampTargets(graph: Graph, cell: Cell): Target[] {
     if (effectiveColor(resolvedStyle(graph, c), 'fillColor') === 'none') continue;
     lamps.push({ path: d.path, cell: c, role: 'lamp' });
   }
-  return lamps.length > 0 ? lamps : [{ path: '', cell, role: 'lamp' }];
+  if (lamps.length === 0) return [{ path: '', cell, role: 'lamp' }];
+  markHeadLamp(cell, lamps);
+  return lamps;
+}
+
+/** Position of a part inside the signal symbol (its geometry offsets up to the symbol). */
+function offsetIn(root: Cell, cell: Cell): Pt {
+  let x = 0;
+  let y = 0;
+  for (let p = cell.getParent(); p && p !== root; p = p.getParent()) {
+    x += Number(p.getGeometry()?.x) || 0;
+    y += Number(p.getGeometry()?.y) || 0;
+  }
+  return { x, y };
+}
+
+/**
+ * Of several lamps only the head lamp (farthest from the mast and arm lines) shows the aspect; the
+ * others get the unlit role. A symbol without mast lines keeps every lamp lit.
+ */
+function markHeadLamp(cell: Cell, lamps: Target[]): void {
+  if (lamps.length < 2) return;
+  const mast: Pt[] = [];
+  for (const d of descendants(cell)) {
+    if (!d.cell.isEdge()) continue;
+    const g = d.cell.getGeometry();
+    const o = offsetIn(cell, d.cell);
+    for (const p of [g?.sourcePoint, g?.targetPoint]) if (p) mast.push({ x: o.x + p.x, y: o.y + p.y });
+  }
+  if (mast.length === 0) return;
+  const m = { x: mast.reduce((s, p) => s + p.x, 0) / mast.length, y: mast.reduce((s, p) => s + p.y, 0) / mast.length };
+  const centre = (t: Target): Pt => {
+    const g = t.cell.getGeometry()!;
+    const o = offsetIn(cell, t.cell);
+    return { x: o.x + g.x + g.width / 2, y: o.y + g.y + g.height / 2 };
+  };
+  const dist = (t: Target): number => Math.hypot(centre(t).x - m.x, centre(t).y - m.y);
+  const head = lamps.reduce((a, b) => (dist(b) > dist(a) ? b : a));
+  for (const t of lamps) if (t !== head) t.role = 'lampOff';
 }
 
 function targetsFor(graph: Graph, cell: Cell, scheme: SchemeId): Target[] {

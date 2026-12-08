@@ -307,7 +307,8 @@ describe('runtime states in the script (state / aspect / position)', () => {
     expect(attr(f.graph, 'signal:S1', 'rdAspect')).toBe('proceed');
     const lamps = signalLamps(f.graph, cellOf(f.graph, 'signal:S1'));
     expect(lamps.length).toBeGreaterThan(0);
-    for (const l of lamps) expect((l.getStyle() as Record<string, unknown>).fillColor).toBe(STATE_COLORS.lampProceed);
+    // the aspect on the head lamp, the other lamps unlit
+    expect(lamps.filter((l) => (l.getStyle() as Record<string, unknown>).fillColor === STATE_COLORS.lampProceed).length).toBe(1);
     expect(attr(f.graph, 'points:W1', 'rdPosition')).toBe('reverse');
     expect(attr(f.graph, 'trackSection:TC2', 'rdState')).toBe('');
 

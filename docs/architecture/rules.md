@@ -17,7 +17,7 @@
 
 | Rule id | Label (EN / PL) | Default | Thresholds (default) | What it checks |
 |---|---|---|---|---|
-| `bg-signal-distance` | Balise group in front of a signal / Grupa balis przed semaforem | warning | min 0 m, max 50 m | The nearest balise group (group object or one of its balises) on the approach of every main signal, up to the previous signal of that direction, lies min..max in rear of it; none = finding. |
+| `bg-signal-distance` | Balise group in front of a signal / Grupa balis przed semaforem | warning | min 0 m, max 50 m | The nearest balise group (group object or one of its balises) on the approach of every main signal, up to the previous signal of that direction, lies min..max in rear of it; none = finding. Signals in a level 0 / NTC area by the ETCS level borders on their track (Railway Script `borders`, `trackLevelAt`) are skipped with a note. |
 | `balise-order` | Balise order within a group / Kolejność balis w grupie | error | — | Balises of a group lie in position order 1..n in the group direction (group `direction`, else the common direction of its balises; nominal = increasing x / along the track). |
 | `overlap-length` | Minimum overlap length / Minimalna długość zakładki | warning | min 50 m | From the exit signal to the end of the stored overlap sections (interlocking.ts `walkOverlap`). |
 | `overlap-required` | Route without overlap / Przebieg bez zakładki | warning | — | A route ending at a main signal has an overlap. |

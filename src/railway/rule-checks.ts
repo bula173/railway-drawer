@@ -22,6 +22,8 @@ import { buildTopology, directionAt, forwardIsNominal, locateObject, passage } f
 import type { Issue, RailObject } from './validation';
 import { checkEtcsRules } from './etcs/etcs-checks';
 import { readAttr } from './object-data';
+import { borderInfo, trackLevelAt } from './borders';
+import type { BorderInfo } from './borders';
 import { indicationDistance, stopDistance } from './speed-profile/braking-core';
 
 export interface RuleNote {
@@ -218,7 +220,17 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
       const min = Number(c.params.min);
       const max = Number(c.params.max);
       const skipped: Array<{ name: string; cellId: string }> = [];
+      const unfitted: Array<{ name: string; cellId: string }> = [];
+      const borders = objects.map(borderInfo).filter((x): x is BorderInfo => !!x);
       for (const s of signals(isMainSignal)) {
+        // a signal in a level 0 / NTC area (by the ETCS borders on its track) needs no balise group
+        const trackId = (s.o.values.trackId ?? '').trim();
+        const km = parseNumber(s.o.values.km, 'km');
+        const level = trackId && km !== null ? trackLevelAt(borders, trackId, km, (s.o.values.direction ?? '').trim() === 'reverse' ? 'reverse' : 'nominal') : null;
+        if (level === '0' || level === 'NTC') {
+          unfitted.push({ name: s.o.id || `(cell ${s.o.cellId})`, cellId: s.o.cellId });
+          continue;
+        }
         const ends = walk(topo(), on(), s, !s.forward, (h) => groupOf(h.o) !== null || readsTravel(topo(), h, !h.forward))
           .map((b) => b.end)
           .filter((e): e is Hit => !!e && groupOf(e.o) !== null)
@@ -239,6 +251,7 @@ export function checkRules(objects: RailObject[], settings: RuleSettings = defau
         }
       }
       noteSkipped('bg-signal-distance', skipped, NO_SCALE);
+      noteSkipped('bg-signal-distance', unfitted, 'in a level 0 / NTC area by the ETCS borders on the track');
     }
   }
 

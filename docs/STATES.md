@@ -71,8 +71,11 @@ rendered SVG in the dark theme).
   (e.g. the ERTMS "TC" marker) colours its drawn parts: edges and stroked vertices by stroke, solid
   stroke-less parts (the marker bar) by fill; text parts never.
 - Signals: the lamps = round-ish filled leaf vertices of the symbol (|w - h| <= 25 %, not text; the
-  ERTMS signal groups' 9x9 lamp stencils); they get `fillColor` + `gradientColor=none`. All lamps take
-  the aspect colour. A signal without such parts (a single shape) gets its own fill.
+  ERTMS signal groups' 9x9 lamp stencils); they get `fillColor` + `gradientColor=none`. Only the head
+  lamp (the one farthest from the mast / arm lines, where the ERTMS library draws its lit lamp)
+  takes the aspect colour; the other lamps are drawn unlit (`light-dark(#ffffff, #323200)`; dark: no
+  fill). A signal without mast lines lights every lamp; one without lamps gets its own fill. The
+  library's signals are drawn at stop (red head lamp) by default.
 - Points: the points cell is the diverging leg (ERTMS "Point Left/Right"): faint while normal. The
   straight leg belongs to the track (one track edge), so in **Reverse** it is faded by a view overlay
   (`points-fade.ts`): from the junction along the straight continuation, for the length of the

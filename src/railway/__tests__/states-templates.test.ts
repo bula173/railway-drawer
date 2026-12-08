@@ -63,7 +63,9 @@ describe('states on the ERTMS templates', () => {
         setStateOnCells(graph, [signal], 'aspect', 'proceed');
         const lamps = signalLamps(graph, signal);
         const targets = lamps.length > 0 ? lamps : [signal];
-        for (const lamp of targets) expect(styleToString(lamp.getStyle()), `signal ${readAttr(signal, 'rdId')}`).toContain(`fillColor=${STATE_COLORS.lampProceed}`);
+        // the aspect on one lamp (the head lamp away from the mast), the others unlit
+        const lit = targets.filter((lamp) => styleToString(lamp.getStyle()).includes(`fillColor=${STATE_COLORS.lampProceed}`));
+        expect(lit.length, `signal ${readAttr(signal, 'rdId')}`).toBe(1);
       }
       for (const points of byKind('points')) {
         setStateOnCells(graph, [points], 'state', 'locked');

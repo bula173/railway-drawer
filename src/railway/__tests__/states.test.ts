@@ -16,6 +16,7 @@ import { diffSnapshots } from '../../scenarios/scenario-diff';
 import { allCells, readAttr } from '../object-data';
 import {
   STATE_COLORS,
+  UNLIT_LAMP,
   STATE_SCHEME,
   composeVisual,
   describeStateChanges,
@@ -264,13 +265,19 @@ describe('applying states', () => {
     const textBefore = ownStyle(cell('s1t'));
     setStateOnCells(graph, [s1], 'aspect', 'proceed');
     expect(readAttr(s1, 'rdAspect')).toBe('proceed');
-    for (const id of ['s1a', 's1b']) expect(ownStyle(cell(id))).toMatchObject({ fillColor: STATE_COLORS.lampProceed, gradientColor: 'none' });
+    // the aspect on the head lamp (away from the mast line), the other lamps unlit
+    expect(ownStyle(cell('s1a'))).toMatchObject({ fillColor: STATE_COLORS.lampProceed, gradientColor: 'none' });
+    expect(ownStyle(cell('s1b'))).toMatchObject({ fillColor: UNLIT_LAMP, gradientColor: 'none' });
+    setStateOnCells(graph, [s1], 'aspect', 'stop');
+    expect(ownStyle(cell('s1a')).fillColor).toBe(STATE_COLORS.lampStop);
+    expect(ownStyle(cell('s1b')).fillColor).toBe(UNLIT_LAMP);
     expect(ownStyle(cell('s1t'))).toEqual(textBefore);
     expect(ownStyle(cell('s1m')).strokeColor).toBe('#404040');
     setStateOnCells(graph, [s1], 'aspect', 'dark');
     expect(ownStyle(cell('s1a')).fillColor).toBe('none');
+    expect(ownStyle(cell('s1b')).fillColor).toBe('none');
     commands.undo();
-    expect(ownStyle(cell('s1a')).fillColor).toBe(STATE_COLORS.lampProceed);
+    expect(ownStyle(cell('s1a')).fillColor).toBe(STATE_COLORS.lampStop);
     resetObjectStates(graph, [s1]);
     expect([ownStyle(cell('s1a')), ownStyle(cell('s1b'))]).toEqual(lampsBefore);
 

@@ -8,7 +8,8 @@
   rendering keeps them unchanged; unit-tested). Occupied
   also draws the line thicker (`widthScale` 1.5, at least +2; drawn width kept in `rdBaseStyle`) so it differs from tracks drawn red.
 - `applyObjectStates` = attributes + style keys (`strokeColor`/`fillColor`/`gradientColor`/`dashed`/`dashPattern`/`opacity`)
-  of the object, its drawn parts (groups) or a signal's lamps (round-ish filled leaf vertices; else the signal's own fill)
+  of the object, its drawn parts (groups) or a signal's lamps (round-ish filled leaf vertices; only the head lamp away from the mast takes the aspect, the others
+  `UNLIT_LAMP`; else the signal's own fill)
   via `applyStyleToCells`, ONE undo step; the drawn values are remembered in `rdBaseStyle` (JSON per part path) and put back
   exactly (key order + remembered draw.io string: `applyStyleToCells` now copies `copyRawDrawioStyle`, so a reset saves
   byte-identical styles; tested on every ERTMS template). Reset State keeps `rdPosition` (data), drops state/aspect/look.

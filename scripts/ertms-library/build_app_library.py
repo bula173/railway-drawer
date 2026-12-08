@@ -567,6 +567,12 @@ def relayout_signal(model, el, head_top):
         set_box(model, g, 0, 0, W, H)
     for i, (k, _b) in enumerate(lamps):
         set_box(model, k, rx0 + i * L, ly, L, L)
+    # the one lit lamp (the head lamp, away from the mast) shows the default aspect, stop: red (the
+    # template draws some signals with a yellow lit lamp; the app's states light this same lamp)
+    head = lamps[-1][0] if mast_left else lamps[0][0]
+    fill = style_map(head).get('fillColor', '')
+    if '#ffff00' in fill.lower():
+        set_style_key(head, 'fillColor', 'light-dark(#e00000, #323200)')
     for k, _pts in masts:
         set_edge_ends(model, k, (mx, y0), (mx, y0 + HB))
     arm_end = rx0 if mast_left else rx0 + n * L
