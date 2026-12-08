@@ -8,7 +8,7 @@
  */
 import type { Cell, Graph, GraphDataModel } from '@maxgraph/core';
 import { readAttr } from '../object-data';
-import { centerOf } from '../geometry';
+import { centerOf, upNormal } from '../geometry';
 import type { Pt } from '../geometry';
 import { kmScaleOf } from '../km';
 import { readRuleSettings } from '../rule-settings';
@@ -18,7 +18,7 @@ import { buildTopology, locate } from '../topology';
 import type { RailObject } from '../validation';
 import { collectObjects } from '../validation';
 import type { CreatedItem, Ctx, Direction, Ghost, SuggestionIcon, SuggestionLibraries } from './context';
-import { NO_LIBRARIES, add, directionOf, locateSpots, pointAtKm, upNormal } from './context';
+import { NO_LIBRARIES, add, directionOf, locateSpots, pointAtKm } from './context';
 import { SUGGESTION_RULES } from './rules';
 
 export type { CreatedItem, Ghost, SuggestionIcon, SuggestionLibraries } from './context';

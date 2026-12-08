@@ -21,10 +21,11 @@ import type { CurveInput, Step } from '../speed-profile/braking';
 import { setStateOnCells } from '../state-apply';
 import type { TopoLocation } from '../topology';
 import { parseNumber } from '../catalogue';
+import { upNormal } from '../geometry';
 import type { RailObject } from '../validation';
 import type { Ctx, Direction, Ghost, Placement, SuggestionBody, SuggestionIcon } from './context';
 import {
-  DEFAULT_OVERLAP_M, Draft, EdgeGroupXml, add, bgDistanceM, cellsWithAttr, ghostsFromXml, insertDraftCells, kmOn, signalSpacingM, upNormal,
+  DEFAULT_OVERLAP_M, Draft, EdgeGroupXml, add, bgDistanceM, cellsWithAttr, ghostsFromXml, insertDraftCells, kmOn, signalSpacingM,
 } from './context';
 import type { Cursor, Met } from './walk';
 import { blockBoundaries, cursorAt, cursorIsNominal, metresPerUnit, objectsAhead, turnAround, walk } from './walk';

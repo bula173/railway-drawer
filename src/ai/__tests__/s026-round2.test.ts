@@ -16,6 +16,7 @@ import { readStates } from '../../railway/state-apply';
 import { readAttr } from '../../railway/object-data';
 import { absoluteBounds } from '../../railway/geometry';
 import { trainLabelFor } from '../../railway/train-follow';
+import { TRAIN_BAR_KEY, pictogramFacing } from '../../railway/train-symbol';
 import type { AiTab, AiTabs } from '../target';
 import type { TestTarget } from './helpers';
 import { createTestTarget } from './helpers';
@@ -57,10 +58,11 @@ describe('gap 1: a route set over an occupied section keeps the occupancy', () =
   });
 });
 
-/** The train symbol's nose (the directional triangle): its direction and x inside the group. */
+/** Where the train pictogram points (its direction arrow) and the pictogram's x inside the group. */
 function noseOf(cell: Cell): { direction: string; x: number } {
-  const nose = (cell.getChildren?.() ?? []).find((k) => ['east', 'west'].includes(styleOf(k).direction ?? ''));
-  return { direction: nose ? styleOf(nose).direction ?? '' : '', x: nose?.getGeometry()?.x ?? -1 };
+  const hasArrow = (c: Cell): boolean => (c.getChildren?.() ?? []).some((k) => k.isEdge() || hasArrow(k));
+  const picture = (cell.getChildren?.() ?? []).find((k) => styleOf(k)[TRAIN_BAR_KEY] !== '1' && hasArrow(k));
+  return { direction: pictogramFacing(cell) ?? '', x: picture?.getGeometry()?.x ?? -1 };
 }
 
 describe('gap 2: turning a train round (change of cab)', () => {
@@ -317,7 +319,7 @@ describe('gap 9: the LRBG of a train on a siding is the group read on the main t
 });
 
 describe('gap 10: coupled trains and train length to scale', () => {
-  it('a 30 m loco is drawn shorter than a 200 m train; coupled trains are not an overlap', async () => {
+  it('a 30 m loco is drawn at the pictogram size (no shorter), its front at its km; coupled trains are not an overlap', async () => {
     t = await l2({
       ...L2_LINE_SCRIPT,
       trains: [L2_LINE_SCRIPT.trains[0], { id: 'TR2', track: 'T1', at: 20.63, direction: 'nominal', etcsLevel: '2', length: 30 }],
@@ -325,8 +327,8 @@ describe('gap 10: coupled trains and train length to scale', () => {
     const w1 = absoluteBounds(objectOf(t, 'TR1').cell)!.width;
     const w2 = absoluteBounds(objectOf(t, 'TR2').cell)!.width;
     expect(w1).toBeCloseTo(50, 1);
-    expect(w2).toBeLessThan(w1);
-    expect(w2).toBeGreaterThanOrEqual(16);
+    // the library pictogram keeps its standard size: a loco shorter than it is drawn as the pictogram
+    expect(w2).toBeCloseTo(50, 1);
     // the loco's front at its km: its right edge
     expect(absoluteBounds(objectOf(t, 'TR2').cell)!.x + w2).toBeCloseTo(absoluteBounds(objectOf(t, 'TR1').cell)!.x + w1 + 7.5, 0);
     const overlap = () => lintLayout(t.graph.getDataModel()).issues.filter((i) => i.rule === 'symbol-overlap' && i.ids.includes('TR1') && i.ids.includes('TR2'));
