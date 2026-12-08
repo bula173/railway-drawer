@@ -40,8 +40,11 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
 - Points IDs are drawn next to the junction (Fixed). Hand: read from the toe; on screen toe left and
   leg down = right.
 - Signals show their ID (Fixed: nominal below the track, reverse above). A nominal main signal
-  extends in rear of its km (the post stands at the km, the lamps lie behind it): keep balise groups
-  and boards at least about 40 drawing units away (BG at 20.7 for a signal at 21.0 at scale 0.25).
+  extends in rear of its km (the post stands at the km, the lamps lie behind it): keep other boards
+  and groups clear of it, but its own balise group stands 0-50 m in rear of it (rule
+  bg-signal-distance, e.g. BG at 20.97 for a signal at 21.0); the app draws the signal clear of the
+  group's frame. Signals in a level 0 / NTC area need no group when the level borders are drawn
+  (Railway Script borders). A main signal without an aspect shows stop (red head lamp).
 - Axle counter IDs sit above the track, right of the dot; with only a reverse signal at the same
   km (its foot reaches right above the track) the ID goes below the track (Fixed).
 - A detection point (axle counter, joint) at exactly the signal km counts as "at the signal" (Fixed:
@@ -56,6 +59,10 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
   straight edge to a train far along the line ran along the track through its symbols, and the
   train was only a small "TR1 ▶" text the edge ended at; trains are now a train symbol on the track
   line, nose at the km, and the radio link comes down onto it and follows it between steps).
+- Two RBCs (handover): RBC2 is parked beside RBC1 over its own share of the line, never on the
+  RBC-IXL link; place the interlocking on the side away from the other RBC; one radio link per RBC
+  (preset radio), each on its own lane. Show the session state per step: radio {session: "open" |
+  "closed"} in show_etcs_state draws the link solid / dashed-grey.
 - Edges between block-diagram boxes: avoid a label on a short edge between two boxes (it collides
   with them); prefer fromPort / toPort and enough gap.
 - Tracks of ERTMS kinds were red and route overlays covered tracks and section labels. Fixed: tracks
@@ -79,15 +86,24 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
   reports etcs-linking-missing; accept it or set Q_LINK 0.
 - set_balise_packets for packet 41 (level transition order): the first level is flat in vars
   (Q_DIR, Q_SCALE, D_LEVELTR, M_LEVELTR, L_ACKLEVELTR); the levels list is only for further levels.
-  M_LEVELTR: 0 L0, 1 NTC, 2 L1, 3 L2, 4 L3. Packet 42 (session management) is not in the packet
-  schema: describe it in the step text.
+  M_LEVELTR: 0 L0, 1 NTC, 2 L1, 3 L2, 4 L3. Packets 42 / 80 / 131 / 138 / 139 are in the packet
+  schema (set_balise_packets); when the RBC sends them, write them as packets of the radio message
+  (M3 MA + P131, M24 + P41). National values: see the etcs-glossary resource.
 - get_speed_profile: the overlap of a route is the whole next section, so the SvL can lie far beyond
-  the EoA. It is a simplified model, not certified SUBSET-026 braking.
+  the EoA. show_etcs_state puts the SvL at EoA + overlapM (default the rule settings' overlap, else
+  50 m), with a km axis; the MA label never goes beyond the SvL. It is a simplified model, not
+  certified SUBSET-026 braking.
+- MCP clients: export_scenario {returnContent: true} returns the file (text / base64). The local
+  bridge allows 300 calls per minute (the remote one 60).
 
 ## Scenarios
 
-- Move a train with set_states items {id: "TR1", at: 21.6} (or a step's states). Re-applying the
-  Railway Script to move a train resets route and overlap states. Fixed: trains move by state.
+- Move a train ONLY with set_states items {id: "TR1", at: 21.6, follow: true} (or a step's
+  states): follow occupies the sections under it, frees the ones it left, puts passed signals back
+  to stop, marks a set route in use and releases it once its sections are free; track: "T2" runs it
+  over the joining points (put in reverse) into a siding / branch. Never patch the Railway Script
+  to move a train (it resets route and overlap states). check_drawing warns "train on a free
+  section" when the states disagree with the train.
 - show_etcs_state draws the on-board view below the layout (confidence interval from the last
   relevant balise group, front, MA arrow, EoA / SvL, DMI box, speed-distance chart). Call it after
   set_states in every step, then add_scenario_step captures it. Overlay cells have stable ids, so

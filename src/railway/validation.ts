@@ -26,7 +26,7 @@ import { applyProjectDefaults, readCountryId } from './project-settings';
 import type { Cell, GraphDataModel } from '@maxgraph/core';
 import type { FieldDef, KindDef, KindId } from './catalogue';
 import { fieldValueProblem, getKind, parseNumber, splitRefList } from './catalogue';
-import { allCells, getCellKind, getRawKind, readField, readObjectId } from './object-data';
+import { allCells, getCellKind, getRawKind, readAttr, readField, readObjectId } from './object-data';
 import { centerOf, projectOnPolyline, trackPolyline } from './geometry';
 import type { Pt } from './geometry';
 import { checkRoutes } from './route-checks';
@@ -52,6 +52,7 @@ export type RuleId =
   | 'route-endpoint'
   | 'route-path'
   | 'route-points'
+  | 'train-section-state'
   | RuleSetId;
 
 export interface Issue {
@@ -150,6 +151,7 @@ export function validateModelReport(model: GraphDataModel, options: ValidateOpti
   // diagram defaults (project-settings.ts): balise groups without NID_C use the diagram's country
   const objects = applyProjectDefaults(collectObjects(model), readCountryId(model));
   const issues = validateObjects(objects, options);
+  issues.push(...checkTrainSectionStates(objects));
   const rules = checkRules(objects, options.ruleSettings ?? readRuleSettings(model));
   issues.push(...rules.issues);
   // Unknown kinds (e.g. a file from a newer version)
@@ -160,6 +162,49 @@ export function validateModelReport(model: GraphDataModel, options: ValidateOpti
     }
   }
   return { issues: sortIssues(issues, objects), notes: rules.notes };
+}
+
+/**
+ * Runtime states vs trains: once the diagram uses section states (a scenario, set_states), a track
+ * section under a train (by km: front .. front - length on the train's track) that is free means the
+ * states and the train disagree (moved without follow, or a section freed by hand).
+ */
+export function checkTrainSectionStates(objects: RailObject[]): Issue[] {
+  const sections = objects.filter((o) => o.kind.id === 'trackSection');
+  if (!sections.some((s) => readAttr(s.cell, 'rdState').trim())) return [];
+  const km = (v: string | undefined): number | null => (v ? parseNumber(v, 'km') : null);
+  const issues: Issue[] = [];
+  for (const t of objects) {
+    if (t.kind.id !== 'train') continue;
+    const front = km(t.values.km || readAttr(t.cell, 'rdKm'));
+    const track = (t.values.trackId || readAttr(t.cell, 'rdTrackId')).trim().toUpperCase();
+    if (front === null || !track) continue;
+    const lengthM = parseNumber(t.values.length || readAttr(t.cell, 'rdLength'), 'number');
+    const len = (lengthM !== null && lengthM > 0 ? lengthM : 200) / 1000;
+    const dir = readAttr(t.cell, 'rdDirection') === 'reverse' ? -1 : 1;
+    const lo = Math.min(front, front - dir * len);
+    const hi = Math.max(front, front - dir * len);
+    const free = sections.filter((s) => {
+      if ((s.values.trackId ?? '').trim().toUpperCase() !== track) return false;
+      const a = km(s.values.kmStart);
+      const b = km(s.values.kmEnd);
+      if (a === null || b === null) return false;
+      const state = readAttr(s.cell, 'rdState').trim();
+      return Math.min(hi, Math.max(a, b)) - Math.max(lo, Math.min(a, b)) > 0.001 && (state === '' || state === 'free');
+    });
+    if (free.length > 0) {
+      issues.push({
+        severity: 'warning',
+        rule: 'train-section-state',
+        cellId: t.cellId,
+        kind: 'train',
+        objectId: t.id || undefined,
+        message: `Train ${t.id} stands on free section(s) ${free.map((s) => s.id).join(', ')}: occupy them, or move the train with set_states {id, at, follow: true}`,
+        related: free.map((s) => ({ cellId: s.cellId, label: s.id })),
+      });
+    }
+  }
+  return issues;
 }
 
 function sortIssues(issues: Issue[], objects: RailObject[]): Issue[] {

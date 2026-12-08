@@ -14,7 +14,8 @@ import { ROUTES_LAYER_ID, addRoute } from '../railway/route-store';
 import { describePath, detectConflicts, findRoutePaths, routeRecords } from '../railway/routes';
 import { buildInterlockingTable, computeInterlocking, conflictMatrix, formatAspect, formatFlank } from '../railway/interlocking';
 import { applyObjectStates, resetAllStates, resetObjectStates, runRouteCommand } from '../railway/state-apply';
-import { applyMoves, resolveStateItems } from './step-actions';
+import { applyMoves, explicitIds, resolveStateItems } from './step-actions';
+import type { FollowReport } from './step-actions';
 import { buildTopology } from '../railway/topology';
 import { lintLayout } from '../railway/layout-lint';
 import type { LayoutRule } from '../railway/layout-lint';
@@ -47,7 +48,7 @@ import { ToolError, describeCounts, fail, findObject, idsByKind, ok, validIdsTex
 import { makePlaceOnTrack, readAnchor } from './track-tools';
 import { applySuggestionTool, suggestNextObjects } from './suggestion-tools';
 import { createUmlDiagram, getUmlSource, updateUmlDiagram } from './uml-tools';
-import { pagesTool } from './page-tools';
+import { pagesTool, tabsTool } from './page-tools';
 import type { Executor, Input, ToolOutcome } from './tool-kit';
 import { getToolDef } from './tool-defs';
 import type { AiToolName } from './tool-defs';
@@ -215,13 +216,15 @@ const setStates: Executor = async (target, input) => {
   const items = (input.items as Input[] | undefined) ?? [];
   if (items.length === 0) fail('give items or resetAll=true');
   const objects = collectObjects(model);
-  const { stateItems, moves, resetCells, problems, unknown } = resolveStateItems(objects, items);
+  const resolved = resolveStateItems(objects, items);
+  const { stateItems, moves, resetCells, problems, unknown } = resolved;
   let changed = 0;
+  const follow: FollowReport[] = [];
   model.beginUpdate();
   try {
     if (resetCells.length > 0) changed += resetObjectStates(graph, resetCells).length;
     if (stateItems.length > 0) changed += applyObjectStates(graph, stateItems).length;
-    if (moves.length > 0) changed += applyMoves(graph, moves);
+    if (moves.length > 0) changed += applyMoves(graph, moves, objects, explicitIds(resolved), follow);
   } finally {
     model.endUpdate();
   }
@@ -229,7 +232,7 @@ const setStates: Executor = async (target, input) => {
   return {
     ok: okAll || changed > 0,
     summary: `Set states on ${stateItems.length + resetCells.length + moves.length} object(s)${problems.length ? ` (${problems.length} problem(s))` : ''}`,
-    result: { changedCells: changed, problems, ...(unknown.length > 0 ? { validIds: validIdsText(objects) } : {}) },
+    result: { changedCells: changed, problems, ...(follow.length > 0 ? { follow: Object.fromEntries(follow.map((f) => [f.train, f.report])) } : {}), ...(unknown.length > 0 ? { validIds: validIdsText(objects) } : {}) },
   };
 };
 
@@ -496,6 +499,7 @@ const EXECUTORS: Record<AiToolName, Executor> = {
   get_uml_source: getUmlSource,
   update_uml_diagram: updateUmlDiagram,
   pages: pagesTool,
+  tabs: tabsTool,
   place_on_track: makePlaceOnTrack({ createCellsForEntry, cloneWithTerminals }),
   delete_cells: deleteCells,
   set_states: setStates,

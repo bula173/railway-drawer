@@ -19,6 +19,7 @@ import { parseScript } from '../railway-script/parse';
 import type { Diagnostic, ParsedScript } from '../railway-script/parse';
 import { SCRIPT_TEMPLATES } from '../railway-script/templates';
 import { languageReference } from './system-prompt';
+import { nameFreshTab } from './page-tools';
 import type { AiTarget } from './target';
 import { describeCounts, fail, idsByKind, ok } from './tool-kit';
 import type { Executor, Input } from './tool-kit';
@@ -275,6 +276,8 @@ export const applyRailwayScript: Executor = async (target, input) => {
   if (input.dryRun === true) return ok(`Railway Script is valid (dry run, nothing drawn)`, { ok: true, applied: false, dryRun: true, mode, ...validation, ...patchInfo });
   const store = target.scriptStore;
   const previous = store.get();
+  // a fresh tab (nothing drawn, no script) takes the script's name
+  const wasEmpty = !previous.trim() && collectObjects(target.graph.getDataModel()).length === 0;
   const session = await target.scriptSession();
   store.set(text, 'api');
   const out = await session.apply();
@@ -289,6 +292,8 @@ export const applyRailwayScript: Executor = async (target, input) => {
   const objects = session.status().lastApply?.objects ?? {};
   const counts = out.counts ?? { added: 0, updated: 0, replaced: 0, removed: 0 };
   const changed = counts.added + counts.updated + counts.replaced + counts.removed;
+  const js = parsed.doc.toJS() as { name?: unknown } | null;
+  const tabNamed = nameFreshTab(target, typeof js?.name === 'string' ? js.name : '', wasEmpty);
   return ok(changed ? `Applied Railway Script${mode === 'patch' ? ' patch' : ''}: ${describeCounts(objects)}` : 'Railway Script unchanged (the drawing already matches)', {
     ok: true,
     applied: true,
@@ -299,6 +304,7 @@ export const applyRailwayScript: Executor = async (target, input) => {
     warnings: diagnosticsOut(out.diagnostics, 'warning', 10),
     checks: checksSummary(target),
     layout: layoutSummary(target),
+    ...(tabNamed ? { tabRenamed: tabNamed } : {}),
     ...patchInfo,
   });
 };

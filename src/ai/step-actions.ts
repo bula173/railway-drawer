@@ -16,6 +16,7 @@ import type { RailObject } from '../railway/validation';
 import { parseNumber } from '../railway/catalogue';
 import { kmScaleOf } from '../railway/km';
 import { readAttr } from '../railway/object-data';
+import { describeFollow, planTrainFollow, trackIdOf } from '../railway/train-follow';
 import { findObject, validIdsText } from './tool-kit';
 import type { Input } from './tool-kit';
 
@@ -24,11 +25,26 @@ export const STATE_DIMENSIONS: StateDimension[] = ['state', 'aspect', 'position'
 /** Kinds that carry runtime states (named in "valid ids" messages). */
 const STATE_KINDS = ['train', 'trackSection', 'track', 'points', 'signal', 'route', 'levelCrossing', 'balise', 'baliseGroup', 'leu', 'axleCounter', 'insulatedJoint'] as const;
 
-/** A train moved to a new front km (state item `at`). */
+/** A train moved to a new front km (state item `at`, optionally onto another `track`). */
 export interface TrainMove {
   cell: Cell;
   km: number;
   x: number;
+  /** New y of the train (moved onto another track). */
+  y?: number;
+  train: RailObject;
+  fromTrack: RailObject;
+  toTrack: RailObject;
+  /** Front km before the move (null: unknown). */
+  fromKm: number | null;
+  /** Drive the infrastructure (sections, signals, routes, points) along the way. */
+  follow: boolean;
+}
+
+/** What a following move did (set_states / step result). */
+export interface FollowReport {
+  train: string;
+  report: Record<string, unknown>;
 }
 
 export interface ResolvedStates {
@@ -56,7 +72,7 @@ export function resolveStateItems(objects: RailObject[], items: Input[]): Resolv
         continue;
       }
       if (item.at !== undefined && item.at !== null && item.at !== '') {
-        const move = resolveMove(objects, o, item.at);
+        const move = resolveMove(objects, o, item.at, item.track, item.follow === true);
         if (typeof move === 'string') out.problems.push(move);
         else out.moves.push(move);
         if (!STATE_DIMENSIONS.some((d) => typeof item[d] === 'string')) continue;
@@ -85,46 +101,68 @@ export function resolveStateItems(objects: RailObject[], items: Input[]): Resolv
   return out;
 }
 
-/** Where a train goes for `at` (km on its own track), or the problem. */
-function resolveMove(objects: RailObject[], o: RailObject, at: unknown): TrainMove | string {
+/** Where a train goes for `at` (km on its own track, or on `trackRef`), or the problem. */
+function resolveMove(objects: RailObject[], o: RailObject, at: unknown, trackRef: unknown, follow: boolean): TrainMove | string {
   if (o.kind.id !== 'train') return `${o.id}: only trains can be moved with "at" (move other objects in the Railway Script)`;
   const km = typeof at === 'number' ? at : parseNumber(String(at), 'km');
   if (km === null) return `${o.id}: at "${String(at)}" is not a km`;
-  const trackId = o.values.trackId || readAttr(o.cell, 'rdTrackId');
-  const track = findObject(objects, trackId, 'track')[0];
-  const scale = track ? kmScaleOf(track) : null;
-  if (!scale) return `${o.id}: the train is not on a track with a km range (give it track and at in the Railway Script)`;
+  const ownId = trackIdOf(o);
+  const fromTrack = findObject(objects, ownId, 'track')[0];
+  const wanted = typeof trackRef === 'string' && trackRef.trim() ? trackRef.trim() : ownId;
+  const track = findObject(objects, wanted, 'track')[0];
+  if (!track) return `${o.id}: track "${wanted}" not found; tracks: ${validIdsText(objects, ['track'])}`;
+  const scale = kmScaleOf(track);
+  if (!scale) return `${o.id}: track ${track.id} has no km range (give the train track and at in the Railway Script)`;
   const lo = Math.min(scale.kmStart, scale.kmEnd);
   const hi = Math.max(scale.kmStart, scale.kmEnd);
-  if (km < lo - 1e-9 || km > hi + 1e-9) return `${o.id}: km ${km} is outside its track ${track!.id} (${lo}–${hi})`;
+  if (km < lo - 1e-9 || km > hi + 1e-9) return `${o.id}: km ${km} is outside track ${track.id} (${lo}–${hi})`;
+  const p = pointOnScale(scale, km);
+  const fromKm = parseNumber(o.values.km || readAttr(o.cell, 'rdKm'), 'km');
+  let y: number | undefined;
+  if (fromTrack && fromTrack !== track) {
+    // keep the train's offset to its track line on the new track
+    const oldScale = kmScaleOf(fromTrack);
+    const geo = o.cell.getGeometry();
+    const oldY = oldScale && fromKm !== null ? pointOnScale(oldScale, fromKm).y : null;
+    if (geo && oldY !== null) y = Math.round((p.y + (geo.y - oldY)) * 100) / 100;
+  }
+  return { cell: o.cell, km, x: p.x, ...(y !== undefined ? { y } : {}), train: o, fromTrack: fromTrack ?? track, toTrack: track, fromKm, follow };
+}
+
+function pointOnScale(scale: NonNullable<ReturnType<typeof kmScaleOf>>, km: number): { x: number; y: number } {
   const t = scale.kmEnd === scale.kmStart ? 0 : (km - scale.kmStart) / (scale.kmEnd - scale.kmStart);
   let rest = t * scale.length;
-  let x = scale.line[0].x;
   for (let i = 1; i < scale.line.length; i++) {
     const a = scale.line[i - 1];
     const b = scale.line[i];
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     if (rest <= len || i === scale.line.length - 1) {
-      x = a.x + (b.x - a.x) * (len === 0 ? 0 : Math.min(1, rest / len));
-      break;
+      const f = len === 0 ? 0 : Math.min(1, rest / len);
+      return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
     }
     rest -= len;
   }
-  return { cell: o.cell, km, x };
+  return scale.line[0];
 }
 
-/** Moves trains (front at the km, rdKm updated), inside the caller's update. */
-export function applyMoves(graph: Graph, moves: TrainMove[]): number {
+/**
+ * Moves trains (front at the km, rdKm / rdTrackId / rdDirection updated), inside the caller's
+ * update. A following move (follow=true) also drives the infrastructure (train-follow.ts); ids in
+ * `explicit` got their own states in the same call and are left alone. Reports go to `reports`.
+ */
+export function applyMoves(graph: Graph, moves: TrainMove[], objects: RailObject[] = [], explicit: ReadonlySet<string> = new Set(), reports?: FollowReport[]): number {
   const model = graph.getDataModel();
   let n = 0;
   for (const m of moves) {
     const geo = m.cell.getGeometry();
     if (!geo) continue;
+    const plan = m.follow && m.fromKm !== null ? planTrainFollow(objects, { train: m.train, fromKm: m.fromKm, toKm: m.km, fromTrack: m.fromTrack, toTrack: m.toTrack, explicit }) : null;
     const g = geo.clone();
     // the front of the train at the km (as the Railway Script and the train run draw it): the body behind
-    const reverse = readAttr(m.cell, 'rdDirection') === 'reverse';
+    const reverse = (plan ? plan.direction : readAttr(m.cell, 'rdDirection')) === 'reverse';
     g.x = Math.round((reverse ? m.x : m.x - geo.width) * 100) / 100;
-    if (g.x !== geo.x) {
+    if (m.y !== undefined) g.y = m.y;
+    if (g.x !== geo.x || g.y !== geo.y) {
       model.setGeometry(m.cell, g);
       n++;
       // radio links (preset radio) come down onto the train where it now is
@@ -140,13 +178,32 @@ export function applyMoves(graph: Graph, moves: TrainMove[]): number {
       }
     }
     const value = m.cell.getValue() as unknown;
-    if (value instanceof Element && value.getAttribute('rdKm') !== String(m.km)) {
-      const v = value.cloneNode(true) as Element;
-      v.setAttribute('rdKm', String(m.km));
-      model.setValue(m.cell, v);
+    if (value instanceof Element) {
+      const attrs: Record<string, string> = { rdKm: String(m.km) };
+      if (m.toTrack !== m.fromTrack) attrs.rdTrackId = m.toTrack.id;
+      if (plan && plan.direction !== (readAttr(m.cell, 'rdDirection') || 'nominal')) attrs.rdDirection = plan.direction;
+      if (Object.entries(attrs).some(([k, v]) => value.getAttribute(k) !== v)) {
+        const v = value.cloneNode(true) as Element;
+        for (const [k, val] of Object.entries(attrs)) v.setAttribute(k, val);
+        model.setValue(m.cell, v);
+      }
+    }
+    if (plan) {
+      if (plan.items.length > 0) n += applyObjectStates(graph, plan.items).length;
+      reports?.push({ train: m.train.id, report: describeFollow(plan) });
     }
   }
   return n;
+}
+
+/** Upper-case ids given explicit states (follow leaves them alone). */
+export function explicitIds(resolved: ResolvedStates): Set<string> {
+  const ids = new Set<string>();
+  for (const item of [...resolved.stateItems.map((i) => i.cell), ...resolved.resetCells]) {
+    const id = readAttr(item, 'rdId');
+    if (id) ids.add(id.toUpperCase());
+  }
+  return ids;
 }
 
 export interface StepActions {
@@ -160,6 +217,8 @@ export interface StepActions {
 
 export interface PreparedStep {
   run(): number;
+  /** What following train moves did (after run). */
+  follow: FollowReport[];
 }
 
 /**
@@ -190,7 +249,9 @@ export function prepareStepActions(graph: Graph, objects: RailObject[], actions:
     }
     throw new Error(`${label}: ${parts.join('. ')}. Nothing was changed.`);
   }
+  const reports: FollowReport[] = [];
   return {
+    follow: reports,
     run: () => {
       let changed = 0;
       const model = graph.getDataModel();
@@ -200,7 +261,7 @@ export function prepareStepActions(graph: Graph, objects: RailObject[], actions:
         for (const r of routeCalls) changed += runRouteCommand(graph, r.cell, r.action).changed.length;
         if (states.resetCells.length > 0) changed += resetObjectStates(graph, states.resetCells).length;
         if (states.stateItems.length > 0) changed += applyObjectStates(graph, states.stateItems).length;
-        if (states.moves.length > 0) changed += applyMoves(graph, states.moves);
+        if (states.moves.length > 0) changed += applyMoves(graph, states.moves, objects, explicitIds(states), reports);
       } finally {
         model.endUpdate();
       }

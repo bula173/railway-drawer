@@ -142,6 +142,24 @@ export function tabTarget(tab: TabData, tabManager: TabManager): AiTarget {
         tabManager.flushCache();
       },
     },
+    tabs: {
+      list: () => tabManager.getAllTabs().map((t) => ({ id: t.id, name: t.name, active: t.id === tabManager.getActiveTab()?.id })),
+      create: (name) => {
+        const created = tabManager.createTab(name);
+        created.document.setProjectName(name);
+        tabManager.switchTab(created.id);
+        tabManager.flushCache();
+        return { id: created.id, name: created.name, active: true };
+      },
+      rename: (id, name) => {
+        tabManager.renameTab(id, name);
+        tabManager.flushCache();
+      },
+      select: (id) => {
+        tabManager.switchTab(id);
+        tabManager.flushCache();
+      },
+    },
     setTitleBlock: async (input) => (await import('../print/ui/ai-sheets')).aiSetTitleBlock(tab, input),
     exportSheets: async (pages) => (await import('../print/ui/ai-sheets')).aiExportSheets(tab, pages),
     review: {

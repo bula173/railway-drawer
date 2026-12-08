@@ -213,6 +213,7 @@ export const addScenarioStep: Executor = async (target, input) => {
     scenario: scenario.id,
     step: stepRow(step, at),
     changedCells: changed,
+    ...(prepared && prepared.follow.length > 0 ? { follow: Object.fromEntries(prepared.follow.map((f) => [f.train, f.report])) } : {}),
     changesFromPreviousStep: diff,
   });
 };

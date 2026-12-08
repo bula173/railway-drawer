@@ -129,18 +129,18 @@ const movementExample: SkillCall[] = [
   IXL_BLOCK,
   { tool: 'create_scenario', input: { name: 'Train run L2', description: 'TR1 runs MB1 to MB5 under RBC1' } },
   { tool: 'routes', input: { action: 'set', id: 'R1' } },
-  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 20.95 }, { id: 'TS0', state: 'occupied' }] } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 20.95, follow: true }] } },
   { tool: 'show_etcs_state', input: { train: 'TR1', routes: ['R1'], mode: 'FS', level: '2', speedKmh: 120, message: 'MA to MB3 (M3)' } },
   {
     tool: 'add_scenario_step',
     input: { scenario: 'Train run L2', name: '1 Approach MB1', uml: U('I -> R: route R1 set\nR -> T: M3 MA (EoA MB3)\nT -> R: M136 position report (LRBG BG1)'), text: 'TR1 passed **BG1** (LRBG), runs in FS.\n\n**Expected:** MA to MB3, TS0 occupied, TS1 reserved.' },
   },
   { tool: 'check_layout', input: {} },
-  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 21.6 }, { id: 'TS1', state: 'occupied' }, { id: 'TS0', state: 'free' }] } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 21.6, follow: true }] } },
   { tool: 'show_etcs_state', input: { train: 'TR1', routes: ['R1'], mode: 'FS', level: '2', speedKmh: 120 } },
   { tool: 'add_scenario_step', input: { scenario: 'Train run L2', name: '2 In TS1', uml: U('T -> R: M136 position report\nI -> R: TS1 occupied'), text: '**Expected:** TS1 occupied, TS0 free; confidence grows with the distance from BG1.' } },
   { tool: 'routes', input: { action: 'set', id: 'R2' } },
-  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 23.4 }, { id: 'TS2', state: 'occupied' }, { id: 'TS1', state: 'free' }] } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 23.4, follow: true }] } },
   { tool: 'show_etcs_state', input: { train: 'TR1', routes: ['R2'], mode: 'FS', level: '2', speedKmh: 110, message: 'MA extended to MB5' } },
   { tool: 'add_scenario_step', input: { scenario: 'Train run L2', name: '3 Passes BG2', uml: U('I -> R: route R2 set\nR -> T: M3 MA (EoA MB5)\nT -> R: M136 position report (LRBG BG2)'), text: '**Expected:** LRBG = BG2: confidence reset, TS1 released, EoA MB5.' } },
   { tool: 'check_layout', input: {} },
@@ -167,7 +167,9 @@ const PROCEDURE_BODY = `
    append) when the procedure uses them.
 3. create_scenario {name: "<procedure>", description: "SUBSET-026 <procedure>, <initial state>"}.
 4. One step per phase of the procedure. In each step:
-   - set_states (train at, sections, aspects) and routes set when the MA is given or extended;
+   - set_states {items: [{id: TR1, at, follow: true}]} moves the train (the ONLY way: sections
+     under it occupied, left ones freed, passed signals to stop; track: onto a branch / siding) and
+     routes set when the MA is given or extended;
    - show_etcs_state {train, routes (omit for no MA), mode, level, confidence (false while the
      position is unknown or invalid), speedKmh, permittedKmh, message (DMI text)};
    - add_scenario_step {scenario, name, uml (OBU / RBC / IXL messages with numbers, e.g.
@@ -197,7 +199,7 @@ const somExample: SkillCall[] = [
   { tool: 'recompute_balise_data', input: { create: [5, 21, 27], apply: true } },
   IXL_BLOCK,
   { tool: 'create_scenario', input: { name: SOM, description: 'SUBSET-026 Start of Mission, position unknown' } },
-  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 21.3 }, { id: 'TS1', state: 'occupied' }] } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 21.3, follow: true }] } },
   { tool: 'show_etcs_state', input: { train: 'TR1', mode: 'SB', level: '2', confidence: false, message: 'Driver ID and Level 2 entered; position invalid' } },
   { tool: 'add_scenario_step', input: { scenario: SOM, name: '1 Desk open (SB)', uml: U('T -> T: desk opened, driver ID, level 2'), text: 'Train in **SB**, no LRBG stored.\n\n**Expected:** TS1 occupied (axle counter), no MA, no session.' } },
   { tool: 'show_etcs_state', input: { train: 'TR1', mode: 'SB', level: '2', confidence: false, message: 'SoM position report: position unknown' } },
@@ -207,11 +209,11 @@ const somExample: SkillCall[] = [
   },
   { tool: 'show_etcs_state', input: { train: 'TR1', mode: 'SB', level: '2', confidence: false, message: 'Train accepted by RBC1 (M41)' } },
   { tool: 'add_scenario_step', input: { scenario: SOM, name: '3 Train data, train accepted', uml: U('T -> R: M129 Validated train data\nR -> T: M8 Acknowledgement of train data\nR -> T: M41 Train accepted'), text: '**Expected:** train accepted; still no MA.' } },
-  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 21.6 }] } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 21.6, follow: true }] } },
   { tool: 'show_etcs_state', input: { train: 'TR1', mode: 'SR', level: '2', confidence: false, speedKmh: 30, permittedKmh: 40, message: 'SR authorised (M2): drive on sight to the next balise group' } },
   { tool: 'add_scenario_step', input: { scenario: SOM, name: '4 Start: SR', uml: U('T -> R: M132 MA request\nR -> T: M2 SR authorisation'), text: '**Expected:** mode **SR**, ceiling 40 km/h, no EoA shown.' } },
   { tool: 'routes', input: { action: 'set', id: 'R2' } },
-  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 22.95 }] } },
+  { tool: 'set_states', input: { items: [{ id: 'TR1', at: 22.95, follow: true }] } },
   { tool: 'show_etcs_state', input: { train: 'TR1', routes: ['R2'], mode: 'FS', level: '2', speedKmh: 40, message: 'Position known (LRBG BG2), MA to MB5 (M3)' } },
   { tool: 'add_scenario_step', input: { scenario: SOM, name: '5 BG2 passed: FS', uml: U('T -> R: M136 Position report (LRBG BG2)\nI -> R: route R2 set\nR -> T: M3 MA (EoA MB5)'), text: '**Expected:** confidence interval from BG2, FS with MA to MB5, TS2 reserved.' } },
   { tool: 'check_layout', input: {} },

@@ -5,7 +5,7 @@
  *        (project name, Railway Script, scenarios) and cannot be deleted. Like in the app, page
  *        operations are not undoable and showing a page clears the undo history (it is a load).
  */
-import type { AiPages } from './target';
+import type { AiPages, AiTab, AiTabs, AiTarget } from './target';
 import { fail, ok } from './tool-kit';
 import type { Executor } from './tool-kit';
 
@@ -59,3 +59,61 @@ export const pagesTool: Executor = async (target, input) => {
       return fail(`unknown action ${action}`);
   }
 };
+
+/** A tab given as its 1-based number, id or name (case-insensitive). */
+export function resolveTab(tabs: AiTabs, ref: unknown): AiTab {
+  const list = tabs.list();
+  const key = typeof ref === 'number' ? String(ref) : typeof ref === 'string' ? ref.trim() : '';
+  const hit =
+    list.find((t) => t.id === key) ??
+    list.find((t) => t.name.toLowerCase() === key.toLowerCase()) ??
+    (/^\d+$/.test(key) ? list[Number(key) - 1] : undefined);
+  return hit ?? fail(`tab ${JSON.stringify(ref ?? null)} not found; tabs: ${list.map((t, i) => `${i + 1} "${t.name}"`).join(', ')}`);
+}
+
+const tabRows = (tabs: AiTabs) => tabs.list().map((t, i) => ({ tab: i + 1, id: t.id, name: t.name, ...(t.active ? { active: true } : {}) }));
+
+/**
+ * `tabs`: the app's diagram tabs (each one a project of its own): list, new (blank tab named `name`,
+ * shown), rename, select. The active tab is the target of every later tool call.
+ */
+export const tabsTool: Executor = async (target, input) => {
+  const tabs = target.tabs ?? fail('tabs are not available here (headless mode works on one file)');
+  const action = String(input.action);
+  const name = typeof input.name === 'string' ? input.name.trim() : '';
+  switch (action) {
+    case 'list':
+      return ok(`${tabs.list().length} tab(s)`, { tabs: tabRows(tabs) });
+    case 'new': {
+      const wanted = name || `Diagram ${tabs.list().length + 1}`;
+      const created = tabs.create(wanted);
+      return ok(`Opened blank tab "${wanted}" (active)`, { tab: created.name, id: created.id, tabs: tabRows(tabs), note: 'The new tab is now the active tab; later tool calls act on it.' });
+    }
+    case 'rename': {
+      const tab = input.tab === undefined ? (tabs.list().find((t) => t.active) ?? fail('no active tab')) : resolveTab(tabs, input.tab);
+      if (!name) fail('rename needs name');
+      tabs.rename(tab.id, name);
+      return ok(`Renamed tab "${tab.name}" to "${name}"`, { id: tab.id, name, tabs: tabRows(tabs) });
+    }
+    case 'select': {
+      const tab = resolveTab(tabs, input.tab);
+      tabs.select(tab.id);
+      return ok(`Active tab: "${tab.name}"`, { id: tab.id, name: tab.name, tabs: tabRows(tabs) });
+    }
+    default:
+      return fail(`unknown action ${action}`);
+  }
+};
+
+/**
+ * A fresh tab (no railway objects, no stored script, a default or template name) is named after the
+ * Railway Script applied to it: tab label and project name, so tabs do not all keep a template name.
+ */
+export function nameFreshTab(target: AiTarget, scriptName: string, wasEmpty: boolean): string | null {
+  const name = scriptName.trim();
+  if (!target.tabs || !name || !wasEmpty) return null;
+  const active = target.tabs.list().find((t) => t.active);
+  if (!active || active.name === name) return null;
+  target.tabs.rename(active.id, name);
+  return name;
+}

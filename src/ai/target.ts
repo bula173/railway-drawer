@@ -61,6 +61,23 @@ export interface AiPages {
   remove(index: number): Promise<void>;
 }
 
+/** One diagram tab of the app (a project of its own). */
+export interface AiTab {
+  id: string;
+  name: string;
+  active: boolean;
+}
+
+/** The app's diagram tabs. Selecting / creating a tab makes it the target of the next tool calls. */
+export interface AiTabs {
+  list(): AiTab[];
+  /** Opens a blank tab named `name` (tab label and project name) and makes it active. */
+  create(name: string): AiTab;
+  /** Renames a tab (label and project name: Save / Export file name, title bar). */
+  rename(id: string, name: string): void;
+  select(id: string): void;
+}
+
 export interface AiTarget {
   /** Graph of the tab the tools act on. */
   readonly graph: Graph;
@@ -105,6 +122,8 @@ export interface AiTarget {
   setTitleBlock?(input: Record<string, unknown>): Promise<object>;
   /** Drawing pages of the tab; missing = one page only (headless mode). */
   pages?: AiPages;
+  /** The app's diagram tabs; missing = this tab only (headless mode). */
+  tabs?: AiTabs;
   /** Saves the sheets PDF (1-based page numbers; all when empty) in the user's browser. */
   exportSheets?(pages: number[]): Promise<{ fileName: string; sheets: number }>;
   /** Saves the design report PDF (src/ui/design-report) in the user's browser. */

@@ -37,6 +37,7 @@ export type AiToolName =
   | 'get_uml_source'
   | 'update_uml_diagram'
   | 'pages'
+  | 'tabs'
   | 'delete_cells'
   | 'set_states'
   | 'routes'
@@ -104,7 +105,7 @@ export const MAX_SCENARIO_STEPS = 30;
 const STEP_STATES: ToolSchema = {
   type: 'array',
   maxItems: 300,
-  description: 'Object states of the step: [{id, state|aspect|position}] ("" = back to the default free/stop/normal); a train moves with {id: "TR1", at: 21.6} (km of its front).',
+  description: 'Object states of the step: [{id, state|aspect|position}] ("" = back to the default free/stop/normal); a train moves with {id: "TR1", at: 21.6, follow: true} (km of its front; track: "T2" onto a branch).',
   items: obj(
     {
       id: str('Railway object id, e.g. TC3, S2, W1.', 80),
@@ -112,7 +113,9 @@ const STEP_STATES: ToolSchema = {
       state: str('State value or "".', 40),
       aspect: str('Signal aspect or "".', 40),
       position: str('Points position or "".', 40),
-      at: { type: ['number', 'string'], maxLength: 20, description: 'Trains: new front km on its track (moves the train; the Railway Script follows).' },
+      at: { type: ['number', 'string'], maxLength: 20, description: 'Trains: new front km (moves the train; the Railway Script follows).' },
+      track: str('Trains with at: the track the front is on after the move (onto a branch / siding over the points joining the tracks).', 80),
+      follow: { type: 'boolean', description: 'Trains with at: drive the infrastructure (sections under the train occupied, left ones freed, passed signals to stop, routes in use / released, points run over to reverse). Recommended.' },
     },
     ['id']
   ),
@@ -435,6 +438,21 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     mutating: true,
   },
   {
+    name: 'tabs',
+    title: 'Tabs',
+    description:
+      'Diagram tabs of the app (each tab is a project of its own; the ACTIVE tab is the target of every other tool). action: list | new (blank tab named `name`, made active: use one tab per procedure / scenario instead of reusing a template tab) | rename (tab, name; default the active tab: tab label and project / file name) | select (tab: make it active). tab = 1-based number, id or name. apply_railway_script on a fresh tab (nothing drawn, no script) names the tab after the script `name`. Not undo steps. Example: {"action": "new", "name": "06 Shunting initiated by driver"}',
+    input_schema: obj(
+      {
+        action: { type: 'string', enum: ['list', 'new', 'rename', 'select'] },
+        tab: { type: ['integer', 'string'], minimum: 1, maxLength: 200, description: 'Tab number (1 = first), id or name.' },
+        name: str('Tab name (new / rename).', 200),
+      },
+      ['action']
+    ),
+    mutating: true,
+  },
+  {
     name: 'delete_cells',
     title: 'Delete cells',
     description: 'Deletes cells by cell id or railway object id (e.g. "S1"), or everything with all=true, in ONE undo step. Railway objects owned by the Railway Script come back on the next apply unless removed from the script too.',
@@ -448,7 +466,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'set_states',
     title: 'Set object states',
     description:
-      'Sets runtime states (not infrastructure) in ONE undo step. state: sections/tracks/points/routes free|occupied|reserved|overlap|locked|disturbed, level crossings open|closed|disturbed, balises/LEUs/axle counters/joints free|disturbed. aspect: signals stop|proceed|caution|shunt|dark. position: points normal|reverse|moving|outOfControl. at: the new front km of a train (moves it along its track; keeps every other state, unlike re-applying the Railway Script). A value of "" resets that dimension; reset=true resets the listed objects; resetAll=true resets every object.',
+      'Sets runtime states (not infrastructure) in ONE undo step. state: sections/tracks/points/routes free|occupied|reserved|overlap|locked|disturbed, level crossings open|closed|disturbed, balises/LEUs/axle counters/joints free|disturbed. aspect: signals stop|proceed|caution|shunt|dark. position: points normal|reverse|moving|outOfControl. at: the new front km of a train — THE way to move a train between scenario steps (keeps every other state, unlike re-applying the Railway Script); track: the track of the new front (runs over the points joining the tracks, e.g. into a siding); follow=true: the train drives the infrastructure like a real one (sections under it occupied, sections it left freed, signals it passed back to stop, a set route whose entry it passed in use and released once its sections are free, the points it runs over to reverse; explicit states in the same call win), reported as result.follow. A value of "" resets that dimension; reset=true resets the listed objects; resetAll=true resets every object. Example: {"items": [{"id": "TR1", "at": 21.7, "track": "T2", "follow": true}]}',
     input_schema: obj({
       items: {
         type: 'array',
@@ -460,7 +478,9 @@ export const AI_TOOLS: readonly AiToolDef[] = [
             state: str('State value or "".', 40),
             aspect: str('Signal aspect or "".', 40),
             position: str('Points position or "".', 40),
-            at: { type: ['number', 'string'], maxLength: 20, description: 'Trains: new front km on its track (moves the train).' },
+            at: { type: ['number', 'string'], maxLength: 20, description: 'Trains: new front km (moves the train).' },
+            track: str('Trains with at: track of the new front (onto a branch / siding over the joining points).', 80),
+            follow: { type: 'boolean', description: 'Trains with at: drive the infrastructure along the way (recommended).' },
             reset: { type: 'boolean' },
           },
           ['id']
@@ -900,7 +920,7 @@ export const AI_TOOLS: readonly AiToolDef[] = [
     name: 'show_etcs_state',
     title: 'Show ETCS on-board state',
     description:
-      'Draws what the ETCS on-board knows at one moment as an overlay strip UNDER the layout, x-aligned with the km (its own layer, so a scenario step captures it; calling again replaces it, clear=true removes it; ONE undo step): the train front with its position CONFIDENCE interval (min/max safe front = locAccuracyM + odometryPercent × distance since the last relevant balise group LRBG, which resets when the train passes a group; default nearest group in rear), the MOVEMENT AUTHORITY arrow to the EoA with EoA and SvL markers (routes of the MA, or eoa signal), a DMI-like box (mode, level, speed / permitted speed, message) and a speed-distance CHART (MRSP, permitted, SBI, EBI, EBD of the simplified braking model; chart=false omits it). Move the train first (apply_railway_script patch trains at), then call this, then add_scenario_step. Example: {"train": "TR1", "routes": ["R1"], "mode": "FS", "level": "2", "speedKmh": 100, "message": "MA received (M3)"}',
+      'Draws what the ETCS on-board knows at one moment as an overlay strip UNDER the layout, x-aligned with the km (its own layer, so a scenario step captures it; calling again replaces it, clear=true removes it; ONE undo step): the train front with its position CONFIDENCE interval (min/max safe front = locAccuracyM + odometryPercent × distance since the last relevant balise group LRBG, which resets when the train passes a group; default nearest group in rear), the MOVEMENT AUTHORITY arrow to the EoA with EoA and SvL markers (routes of the MA, or eoa signal), a DMI-like box (mode, level, speed / permitted speed, message) and a speed-distance CHART (MRSP, permitted, SBI, EBI, EBD of the simplified braking model; chart=false omits it). Move the train first with set_states {id, at, follow: true} (or the step states), then call this, then add_scenario_step. Example: {"train": "TR1", "routes": ["R1"], "mode": "FS", "level": "2", "speedKmh": 100, "message": "MA received (M3)"}',
     input_schema: obj(
       {
         train: str('Train id (Railway Script trains), e.g. TR1.', 80),
