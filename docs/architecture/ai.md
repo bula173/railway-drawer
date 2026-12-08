@@ -1,6 +1,6 @@
 # AI assistant
 
-- One tool core for the in-app chat and MCP: `tool-defs.ts` (56 tools, JSON Schemas, `additionalProperties: false`),
+- One tool core for the in-app chat and MCP: `tool-defs.ts` (57 tools, JSON Schemas, `additionalProperties: false`),
   `schema-check.ts` (strict validator, also used by the Worker / local server), `tools.ts` `executeAiTool(target, name,
   input)` (never throws; at most ONE undoable edit per call, edits reported for "Undo AI turn"), `target.ts` `AiTarget`
   (graph, undo, Railway Script store/session, optional catalogue/templates/render/download), `app-target.ts` (the ACTIVE
