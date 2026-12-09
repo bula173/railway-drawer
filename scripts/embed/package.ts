@@ -186,6 +186,12 @@ function main(): void {
     process.exit(1);
   }
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string; license?: string };
+  // embed.json states package.json's licence: it must be the one LICENSE carries (hosts list it, e.g. ReqManTool)
+  const licenseText = fs.readFileSync(path.join(ROOT, 'LICENSE'), 'utf8');
+  if (!pkg.license || !licenseText.trimStart().startsWith(`${pkg.license} License`)) {
+    console.error(`package.json "license" (${pkg.license ?? 'none'}) does not match LICENSE ("${licenseText.trimStart().split('\n')[0]}").`);
+    process.exit(1);
+  }
   // A host pins the released zip by its hash (ReqManTool view/bundled-licences.json): a rebuilt zip of the same version
   // differs (builtAt), so it is never replaced silently. Bump the version, or pass --force for a local throwaway build.
   const zipPath = path.join(OUT, `${NAME}-${pkg.version}.zip`);
