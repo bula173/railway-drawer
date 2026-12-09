@@ -1,6 +1,8 @@
 /**
- * Packs the built app (dist/, `npm run build`) as the embeddable diagram editor of a host page such as
- * ReqManTool (docs/architecture/embed.md): `npm run build:embed`.
+ * Packs the embed build (dist-embed/build/: `vite build --mode embed`, see `npm run build:embed`) as the embeddable
+ * diagram editor of a host page such as ReqManTool (docs/architecture/embed.md). The embed build has the text files
+ * of public/ (stencil sets, libraries, templates) in its JS chunks (src/core/public-text.ts: it never fetches), so the
+ * package leaves those files out.
  *
  * Output (dist-embed/, not committed):
  * - railway-drawer-embed/: the static editor, opened as `index.html?embed=1&proto=json…` from any base path
@@ -10,7 +12,7 @@
  * - railway-drawer-embed-<version>.zip: the same files at the zip's root (deflated), the way ReqManTool
  *   serves its editor from a zip (drawio.zip).
  *
- * Usage: node scripts/embed/package.ts [--force]   (after npm run build; Node >= 22.18 strips TypeScript types)
+ * Usage: node scripts/embed/package.ts [--force]   (after the embed build; Node >= 22.18 strips TypeScript types)
  * An existing zip of the same version is kept (hosts pin its hash) unless --force; older versions' zips stay.
  */
 import { execFileSync, execSync } from 'node:child_process';
@@ -20,13 +22,15 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const DIST = path.join(ROOT, 'dist');
+const DIST = path.join(ROOT, 'dist-embed', 'build');
 const OUT = path.join(ROOT, 'dist-embed');
 const NAME = 'railway-drawer-embed';
 const PACKAGE_DIR = path.join(OUT, NAME);
 
 /** Files of dist/ that only a web host uses, or that are not shipped (source maps). */
 const DROPPED = /(^|\/)(_headers|_redirects|\.htaccess|\.assetsignore)$|\.map$/;
+/** public/ text files the embed build bundles (src/core/public-text.ts BUNDLED): never requested, so not shipped. */
+const BUNDLED = /^(stencils\/.*\.xml|libraries\/[^/]*\.xml|templates\/.*\.(json|drawio|xml))$/;
 
 interface ProdPackage {
   name: string;
@@ -178,7 +182,7 @@ function writeZip(zipPath: string, dir: string): number {
 
 function main(): void {
   if (!fs.existsSync(path.join(DIST, 'index.html'))) {
-    console.error('dist/index.html is missing: run `npm run build` first (or `npm run build:embed`).');
+    console.error('dist-embed/build/index.html is missing: run `npm run build:embed`.');
     process.exit(1);
   }
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string; license?: string };
@@ -192,7 +196,7 @@ function main(): void {
   fs.rmSync(PACKAGE_DIR, { recursive: true, force: true });
   fs.mkdirSync(PACKAGE_DIR, { recursive: true });
 
-  for (const name of files(DIST)) if (!DROPPED.test(name)) copy(path.join(DIST, name), path.join(PACKAGE_DIR, name));
+  for (const name of files(DIST)) if (!DROPPED.test(name) && !BUNDLED.test(name)) copy(path.join(DIST, name), path.join(PACKAGE_DIR, name));
 
   copy(path.join(ROOT, 'LICENSE'), path.join(PACKAGE_DIR, 'LICENSE'));
   copy(path.join(ROOT, 'NOTICE'), path.join(PACKAGE_DIR, 'NOTICE'));

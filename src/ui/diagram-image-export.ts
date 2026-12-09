@@ -10,6 +10,7 @@
  * also while the app shows the dark theme.
  */
 import { ensureStencilsForXml } from '../drawio-shapes/engine';
+import { dataUrlToBlob } from '../core/data-url';
 import { renderEntryForParity } from './drawio-palette';
 import type { PaletteEntry } from './drawio-palette';
 
@@ -110,6 +111,5 @@ export async function renderXmlToSvgDocument(xml: string, opts: ImageRenderOptio
 /** `<mxGraphModel>` XML as a PNG blob (scale 2, on the model's background, white by default). */
 export async function renderXmlToPngBlob(xml: string, opts: ImageRenderOptions = {}): Promise<Blob> {
   const dataUrl = await renderXmlToPng(stripModelComments(xml), { scale: 2, border: 10, background: modelBackground(xml), ...opts });
-  const res = await fetch(dataUrl);
-  return res.blob();
+  return dataUrlToBlob(dataUrl);
 }

@@ -23,8 +23,8 @@ package is served (relative base, any path). Other draw.io parameters (`spin`, `
 ## Protocol (`src/ui/embed`)
 
 `embed-protocol.ts` is pure (parsing, options, events, texts; unit tested); `embed-session.ts` binds it to the active
-tab. Messages are JSON strings; the editor only accepts messages whose `source` is `window.parent`, and posts to
-`window.parent` with target origin `'*'` (the frame's own origin is opaque).
+tab. Messages are JSON strings; the editor only accepts messages whose `source` is its host (`window.parent`, or
+`window.opener` in a window of its own, below), and posts to it with target origin `'*'` (its own origin is opaque).
 
 | Editor -> host | When |
 |---|---|
@@ -55,10 +55,33 @@ files round-trip losslessly (unknown shapes, `image=data:image/png,…` styles),
 The host frames the editor with `sandbox="allow-scripts allow-downloads"` (no `allow-same-origin`): opaque origin, no
 cookies or storage (the app's `safe-storage` falls back silently), no access to the host. Hence:
 
-- every file must be sent with `Access-Control-Allow-Origin: *` (module scripts, `import()`, `fetch` of stencils and
-  libraries are CORS requests from origin `null`); ALM OS does this for `drawio/*`.
+- every file must be sent with `Access-Control-Allow-Origin: *` (module scripts and `import()` are CORS requests from
+  origin `null`); ALM OS does this for `drawio/*`.
+- The embed build makes no fetch() / XHR at all (`src/core/public-text.ts`): a sandboxed page's fetch carries no
+  cookies, so a host behind a login proxy (Cloudflare Access on almos) answers it with a redirect to its login page
+  and the palettes failed ("Could not load this palette") while scripts and images loaded. The stencil sets, the
+  railway libraries (`public/libraries/*.xml`) and the SUBSET-026 templates are lazy `?raw` chunks of the embed build,
+  the PDF fonts `?inline` chunks; PNG data URLs are decoded in place (`src/core/data-url.ts`), never fetched (a CSP
+  `connect-src 'self'` blocks data:). Pictures (`<img>`, `public/img`) stay files. The standalone build keeps fetching
+  (no MB of text in its chunks).
 - No request leaves the package directory: AI, sharing / remote providers, PlantUML servers and template / library
   URLs are hidden. A CSP like ALM OS's `DRAWIO_CSP` works without `'unsafe-eval'` (`embed-package.spec.ts`).
+
+## A window of its own
+
+A host may open the editor with `window.open` instead of a frame (ReqManTool: a modal frame is too small). When
+`window.parent === window` and `window.opener` is set (`hostOf` in `embed-session.ts`), the protocol talks to the
+opener exactly as to a frame's parent (`'*'`, messages only from that window). The host serves the page with the CSP
+`sandbox allow-scripts allow-downloads`, so the origin stays opaque. The window closes itself (`window.close()`)
+after `exit`, and after the `export` that follows a Save and close (ReqManTool asks for the picture, then closes);
+closed by the user, it posts `exit` (with `modified`) on `pagehide`. Without a parent or opener, posts go to itself.
+
+## Small frames
+
+The host's frame or window may be small (~1100×820 in ALM OS, less): in embed mode the top bar wraps onto a second
+row instead of pushing Save / Close out of view (`src/styles/embed.css`; the menus keep their width so their
+dropdowns are not clipped), the toolbar scrolls sideways, the side panels scroll, and below 900 px they are hidden
+behind their toolbar toggles (narrow-screen mode).
 
 ## Development
 
@@ -68,10 +91,11 @@ framed by any page (`frame-ancestors *`, no `X-Frame-Options`) and sends `Access
 
 ## Package (`npm run build:embed`)
 
-`npm run build` then `scripts/embed/package.ts`:
+`vite build --mode embed` (into `dist-embed/build/`; `import.meta.env.MODE === 'embed'` switches the loaders to the
+bundle) then `scripts/embed/package.ts`:
 
-- `dist-embed/railway-drawer-embed/`: `dist/` without source maps and web-host files (`_headers`, `_redirects`,
-  `.htaccess`, `.assetsignore`), plus `embed.json` (name, version, build commit, protocol summary), `LICENSE`, `NOTICE`,
+- `dist-embed/railway-drawer-embed/`: the embed build without source maps, web-host files (`_headers`, `_redirects`,
+  `.htaccess`, `.assetsignore`) and the public/ text files it bundles (stencil sets, libraries, templates), plus `embed.json` (name, version, build commit, protocol summary), `LICENSE`, `NOTICE`,
   `THIRD-PARTY-LICENSES.txt` (every production dependency with its licence text, from `npm query .prod`) and
   `licenses/` (draw.io, stencils, ERTMS library, draw.io libraries).
 - `dist-embed/railway-drawer-embed-<version>.zip`: the same files at the zip root (deflate), for hosts that serve the
@@ -80,8 +104,9 @@ framed by any page (`frame-ancestors *`, no `X-Frame-Options`) and sends `Access
 `embed.json` `build` is `git describe --dirty` (`<commit>-dirty` when packed from uncommitted changes). A host pins
 the released zip by its sha256 (ReqManTool `view/bundled-licences.json`) and a rebuild differs (`builtAt`), so the
 script refuses to replace an existing zip of the same version: bump `package.json` `version` for a new release
-(`--force`, i.e. `npm run build:embed -- --force`, only for a local throwaway build). `dist-embed/` is not committed. The editor chunk budget is unchanged: the embed code is its own chunk, loaded only
-with `?embed=1`.
+(`--force`, i.e. `npm run build:embed -- --force`, only for a local throwaway build). `dist-embed/` is not committed.
+The standalone editor's chunk budget is unchanged: the embed code is its own chunk, loaded only with `?embed=1`, and
+the bundled texts exist only in the embed build.
 
 ## Tests
 

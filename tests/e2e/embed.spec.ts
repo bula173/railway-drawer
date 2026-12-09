@@ -7,7 +7,7 @@
  */
 import { expect, test } from '@playwright/test';
 import type { FrameLocator, Page } from '@playwright/test';
-import { DRAWIO_FILE, PARAMS, PIXEL, UNKNOWN_STYLE, cellCount, exportedPng, hostPage, messages, send, waitFor, xmlpng } from './embed-host';
+import { DRAWIO_FILE, PARAMS, PIXEL, UNKNOWN_STYLE, cellCount, exportedPng, hostPage, hostWindowPage, messages, send, waitFor, xmlpng } from './embed-host';
 
 /**
  * The host page's directory: another origin than the editor (`127.0.0.1` vs `localhost`), routed. It must be a
@@ -18,10 +18,10 @@ function hostDir(baseURL: string): string {
 }
 
 /** Opens the host page with the framed editor and waits for its `init`. */
-async function openHost(page: Page, baseURL: string): Promise<FrameLocator> {
+async function openHost(page: Page, baseURL: string, size?: { width: number; height: number }): Promise<FrameLocator> {
   const editorUrl = `${baseURL}/?${PARAMS}`;
   const host = hostDir(baseURL);
-  await page.route(`${host}**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: hostPage(editorUrl) }));
+  await page.route(`${host}**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: hostPage(editorUrl, size) }));
   await page.goto(`${host}index.html`);
   await waitFor(page, 'init');
   return page.frameLocator('#editor');
@@ -160,5 +160,71 @@ test.describe('embed mode (ReqManTool)', () => {
       await expect(frame.locator(`.menu-dropdown-item[data-action="${action}"]`)).toBeHidden();
     }
     await expect(frame.locator('.menu-dropdown-item[data-action="save"]')).toBeVisible();
+  });
+
+  test('a small frame (ALM OS modal, 1100×820 and 640×480): Save / Close stay in view, nothing needs a page scroll', async ({ page, baseURL }) => {
+    for (const size of [{ width: 1100, height: 820 }, { width: 640, height: 480 }]) {
+      const frame = await openHost(page, baseURL!, size);
+      const editorFrame = page.frames().find((f) => f.url().includes('embed=1'))!;
+      const layout = await editorFrame.evaluate(() => {
+        const inView = (el: Element): boolean => {
+          const b = el.getBoundingClientRect();
+          return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;
+        };
+        return {
+          buttons: Array.from(document.querySelectorAll('[data-testid="embed-bar"] button:not([hidden])'), inView),
+          graph: inView(document.getElementById('graph-container')!),
+          rightPanel: getComputedStyle(document.getElementById('rightpanel-container')!).display === 'none' || inView(document.getElementById('rightpanel-container')!),
+          pageScroll: document.documentElement.scrollWidth > innerWidth,
+        };
+      });
+      expect(layout, `${size.width}×${size.height}`).toEqual({ buttons: [true, true, true], graph: true, rightPanel: true, pageScroll: false });
+      await frame.locator('[data-testid="embed-bar"]').getByRole('button', { name: 'Zamknij', exact: true }).click();
+      await waitFor(page, 'exit');
+      await page.unrouteAll();
+    }
+  });
+});
+
+test.describe('embed mode in a window of its own (ReqManTool window.open)', () => {
+  test('window.opener: init → load → Save and close → export → the window closes itself; opaque origin', async ({ page, baseURL }) => {
+    const editorUrl = `${baseURL}/?${PARAMS}`;
+    const host = hostDir(baseURL!);
+    await page.route(`${host}**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: hostWindowPage(editorUrl) }));
+    // ReqManTool serves the editor page with the CSP `sandbox allow-scripts allow-downloads` (an opaque origin)
+    await page.context().route(`${baseURL}/?embed=1*`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': 'sandbox allow-scripts allow-downloads' } });
+    });
+    await page.goto(`${host}index.html`);
+    const popupPromise = page.waitForEvent('popup');
+    await page.evaluate(() => (window as unknown as { openEditor(): void }).openEditor());
+    const popup = await popupPromise;
+    await waitFor(page, 'init');
+    expect(await popup.evaluate(() => window.origin)).toBe('null');
+
+    await send(page, { action: 'load', autosave: 0, saveAndExit: '1', title: 'REQ-14', xml: DRAWIO_FILE });
+    await waitFor(page, 'load');
+    const bar = popup.locator('[data-testid="embed-bar"]');
+    await expect(bar.locator('button:visible')).toHaveText(['Zapisz', 'Zapisz i zamknij', 'Zamknij']);
+
+    // Save (no exit) and its export: the window stays
+    await bar.getByRole('button', { name: 'Zapisz', exact: true }).click();
+    const saved = await waitFor(page, 'save');
+    expect(saved.exit).toBe(false);
+    await send(page, { action: 'export', format: 'xmlpng', xml: saved.xml, scale: 1, border: 8, background: '#ffffff' });
+    await waitFor(page, 'export');
+    expect(popup.isClosed()).toBe(false);
+
+    // Save and close: ReqManTool asks for the picture, then the window closes itself
+    const closed = popup.waitForEvent('close');
+    await bar.getByRole('button', { name: 'Zapisz i zamknij' }).click();
+    const savedExit = await waitFor(page, 'save', 2);
+    expect(savedExit.exit).toBe(true);
+    await send(page, { action: 'export', format: 'xmlpng', xml: savedExit.xml, scale: 1, border: 8, background: '#ffffff' });
+    const exported = await waitFor(page, 'export', 2);
+    expect(exportedPng(String(exported.data)).mxfile).toBe(savedExit.xml);
+    await closed;
+    expect(await page.evaluate(() => (window as unknown as { editorClosed(): boolean }).editorClosed())).toBe(true);
   });
 });

@@ -7,6 +7,7 @@
  *        suggestion again on the current drawing. Lazy chunk (with the bar). docs/architecture/suggestions.md
  */
 import type { Cell, Graph, GraphDataModel } from '@maxgraph/core';
+import { fetchPublicText } from '../../core/public-text';
 import { readAttr } from '../object-data';
 import { centerOf, upNormal } from '../geometry';
 import type { Pt } from '../geometry';
@@ -191,11 +192,11 @@ let libsLoading: Promise<SuggestionLibraries> | null = null;
 export function loadSuggestionLibraries(): Promise<SuggestionLibraries> {
   libsLoading ??= (async () => {
     const { loadErtmsLibraryEntries } = await import('../../drawio-shapes/ertms-library');
-    const { loadMxLibraryFromUrl } = await import('../../drawio-shapes/engine/mxlibrary');
+    const { parseMxLibrary } = await import('../../drawio-shapes/engine/mxlibrary');
     const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
     const [ertms, trackLayout] = await Promise.all([
       loadErtmsLibraryEntries().catch(() => []),
-      loadMxLibraryFromUrl(`${base}libraries/track-layout.xml`).catch(() => []),
+      fetchPublicText(`${base}libraries/track-layout.xml`).then(parseMxLibrary).catch(() => []),
     ]);
     return { ertms, trackLayout };
   })();

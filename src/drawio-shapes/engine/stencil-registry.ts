@@ -18,6 +18,7 @@
  */
 
 import { reportLoadFailure } from '../../core/load-failure';
+import { PublicFileNotFoundError, fetchPublicText } from '../../core/public-text';
 import { createInstallScope, installOnce, isInstalled } from '../../core/install-once';
 import { CellRenderer, Shape, StencilShape, StencilShapeRegistry } from '@maxgraph/core';
 import type { CellState } from '@maxgraph/core';
@@ -246,12 +247,7 @@ function loadStencilFile(file: string): Promise<void> {
   if (!promise) {
     promise = (async () => {
       try {
-        const response = await fetch(url);
-        if (!response.ok) {
-          logger.warn(LOG, `Stencil set not available (HTTP ${response.status})`, { url });
-          return;
-        }
-        const text = await response.text();
+        const text = await fetchPublicText(url);
         const doc = new DOMParser().parseFromString(text, 'text/xml');
         if (!doc.documentElement || doc.getElementsByTagName('parsererror').length > 0) {
           logger.warn(LOG, 'Stencil set is not well-formed XML', { url });
@@ -260,6 +256,10 @@ function loadStencilFile(file: string): Promise<void> {
         const names = parseStencilSet(doc);
         logger.debug(LOG, 'Stencil set loaded', { url, stencils: names.length });
       } catch (err) {
+        if (err instanceof PublicFileNotFoundError) {
+          logger.warn(LOG, `Stencil set not available (${err.message})`, { url });
+          return;
+        }
         reportLoadFailure('warn', LOG, 'Stencil set failed to load', err, { url });
       }
     })();

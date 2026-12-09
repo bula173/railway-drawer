@@ -7,6 +7,7 @@
  */
 import { decompress } from '../../drawio-shapes/engine/codec';
 import type { DiagramTemplate } from './template-types';
+import { fetchPublicText } from '../../core/public-text';
 
 export const S026_TEMPLATES_DIR = 'templates/subset-026/';
 
@@ -22,12 +23,6 @@ interface IndexEntry {
   model: string;
 }
 
-async function fetchText(url: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  return res.text();
-}
-
 /** Turns the generated index into templates (`loadProject` fetches the file under `dir`). */
 export function s026TemplatesFromIndex(index: { group: string; templates: IndexEntry[] }, dir: string): DiagramTemplate[] {
   return index.templates.map((e) => ({
@@ -40,12 +35,12 @@ export function s026TemplatesFromIndex(index: { group: string; templates: IndexE
     tags: `etcs subset-026 subset026 srs procedure scenario template ${e.steps ?? ''} steps ${e.file}`.toLowerCase(),
     builtIn: true,
     group: index.group,
-    loadProject: () => fetchText(dir + e.file),
+    loadProject: () => fetchPublicText(dir + e.file),
   }));
 }
 
 /** The SUBSET-026 templates served under `baseUrl` (default BASE_URL). */
 export async function loadSubset026Templates(baseUrl: string = import.meta.env.BASE_URL): Promise<DiagramTemplate[]> {
   const dir = `${baseUrl.replace(/\/?$/, '/')}${S026_TEMPLATES_DIR}`;
-  return s026TemplatesFromIndex(JSON.parse(await fetchText(`${dir}index.json`)) as { group: string; templates: IndexEntry[] }, dir);
+  return s026TemplatesFromIndex(JSON.parse(await fetchPublicText(`${dir}index.json`)) as { group: string; templates: IndexEntry[] }, dir);
 }

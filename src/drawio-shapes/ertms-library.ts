@@ -7,6 +7,7 @@
  */
 import { parseMxLibrary } from './engine/mxlibrary';
 import type { LibraryEntry } from './engine/mxlibrary';
+import { fetchPublicText } from '../core/public-text';
 
 export const ERTMS_LIBRARY_FILE = 'libraries/ertms.xml';
 
@@ -23,10 +24,7 @@ export function fetchErtmsLibraryText(baseUrl: string = import.meta.env.BASE_URL
   const url = ertmsLibraryUrl(baseUrl);
   let pending = textCache.get(url);
   if (!pending) {
-    pending = fetch(url).then((response) => {
-      if (!response.ok) throw new Error(`HTTP ${response.status} loading ${url}`);
-      return response.text();
-    });
+    pending = fetchPublicText(url);
     pending.catch(() => textCache.delete(url));
     textCache.set(url, pending);
   }

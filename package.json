@@ -1,7 +1,7 @@
 {
   "name": "railway-drawer",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.6.1",
   "author": "Marcin Kwiatkowski",
   "type": "module",
   "license": "Apache-2.0",
@@ -9,7 +9,7 @@
     "dev": "vite",
     "dev:embed": "RD_EMBED_DEV=1 vite",
     "build": "tsc --version && tsc && vite build --base ./",
-    "build:embed": "npm run build && node scripts/embed/package.ts",
+    "build:embed": "tsc && vite build --base ./ --mode embed --outDir dist-embed/build --emptyOutDir && node scripts/embed/package.ts",
     "preview": "vite preview",
     "preview:cf": "npm run build && wrangler dev",
     "deploy": "npm run build && wrangler deploy",

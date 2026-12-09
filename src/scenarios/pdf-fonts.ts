@@ -3,7 +3,7 @@
  * @brief Unicode fonts for the scenario PDF: DejaVu Sans (+ Bold) and DejaVu Sans Mono from the
  *        pinned `dejavu-fonts-ttf` package (Bitstream Vera / DejaVu license, free to embed).
  *
- * Vite emits the TTFs as separate assets; they are only fetched when a PDF contains characters the
+ * Vite emits the TTFs as separate assets (the embed build: lazy data-URL chunks); they are only loaded when a PDF contains characters the
  * 14 standard PDF fonts cannot show (Polish letters, arrows, ...). Imported only by scenario-pdf.ts,
  * which is itself loaded lazily.
  */
@@ -34,9 +34,20 @@ async function fetchFont(url: string): Promise<string> {
   return toBase64(await res.arrayBuffer());
 }
 
+/** The embed build (docs/architecture/embed.md) makes no fetch(): its fonts are lazy chunks (data URLs). */
+async function inlineFonts(): Promise<[string, string, string]> {
+  const fonts = await Promise.all([
+    import('dejavu-fonts-ttf/ttf/DejaVuSans.ttf?inline'),
+    import('dejavu-fonts-ttf/ttf/DejaVuSans-Bold.ttf?inline'),
+    import('dejavu-fonts-ttf/ttf/DejaVuSansMono.ttf?inline'),
+  ]);
+  const [sans, sansBold, mono] = fonts.map((font) => font.default.slice(font.default.indexOf(',') + 1));
+  return [sans, sansBold, mono];
+}
+
 /** Fetches the fonts once per page (null when they cannot be loaded: the PDF falls back to Latin-1). */
 export function loadPdfFonts(): Promise<PdfFontFiles | null> {
-  cached ??= Promise.all([fetchFont(sansUrl), fetchFont(sansBoldUrl), fetchFont(monoUrl)])
+  cached ??= (import.meta.env.MODE === 'embed' ? inlineFonts() : Promise.all([fetchFont(sansUrl), fetchFont(sansBoldUrl), fetchFont(monoUrl)]))
     .then(([sans, sansBold, mono]) => ({ sans, sansBold, mono }))
     .catch((error: unknown) => {
       reportLoadFailure('warn', 'Scenarios', 'PDF fonts could not be loaded, using the standard fonts', error);

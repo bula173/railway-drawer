@@ -338,11 +338,17 @@
   `image=data:image/png,…` picture) -> drag a shape -> Save (whole `<mxfile>`, unknown style and picture unchanged) ->
   export xmlpng (ReqManTool's PNG reader finds the saved file, data URL <= 2,800,000 chars) -> status -> Close
   (`modified:false`); no request outside the host and the editor. Lossless Save and close of an unchanged draw.io file,
-  Ctrl+S, Close with changes (confirm: Cancel / discard -> `modified:true`); `load` with `xml: ''` and the trimmed File menu.
-  Host helpers: `tests/e2e/embed-host.ts`.
+  Ctrl+S, Close with changes (confirm: Cancel / discard -> `modified:true`); `load` with `xml: ''` and the trimmed File menu;
+  small frames (1100×820, 640×480): the three embed-bar buttons, the canvas and the right panel in view, no page
+  scroll. Window mode: a routed host page opens the editor with `window.open` (the editor page fulfilled with the CSP
+  `sandbox allow-scripts allow-downloads`: `window.origin === 'null'`): load, Save + export keep the window, Save and
+  close + export close it. Host helpers: `tests/e2e/embed-host.ts`.
 - `tests/e2e/embed-package.spec.ts` (own `node:http` server on a free port): the BUILT package
   (`dist-embed/railway-drawer-embed`, `npm run build:embed`; skipped locally when missing, required in CI where the e2e
-  job packs the verify job's `dist/`) served below `/plugin/reqman/drawio/` with ALM OS's content types, `ACAO: *` and
+  job runs `npm run build:embed`) served below `/plugin/reqman/drawio/` with ALM OS's content types, `ACAO: *` and
   its editor CSP without `'unsafe-eval'` (plus a report-uri), framed by `/plugin/reqman/view/index.html` (same server).
-  The xmlpng flow must work with no CSP console message or report, no failed request (except the fixture's unknown
-  `stencils/vendor.xml`) and no request outside `/plugin/reqman/`.
+  Like almos behind Cloudflare Access, every fetch/XHR (`Sec-Fetch-Dest: empty`) gets a 302 to a login page: the
+  ERTMS, ERTMS/ETCS extra, Polish signalling and Track layout palettes load, a draw.io stencil shape loads its set as
+  a chunk, then the xmlpng flow; no fetch/XHR, no CSP console message or report, no failed or redirected request, no
+  request outside `/plugin/reqman/`. Second test: the package in a window (`window.open`, CSP `sandbox …`), Save and
+  close + export closes it.

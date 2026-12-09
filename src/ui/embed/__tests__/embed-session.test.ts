@@ -3,7 +3,7 @@ import { PNG } from 'pngjs';
 import { setConfirmProvider } from '../../../core/confirm';
 import { bytesToPngDataUrl, pngDataUrlToBytes, readPngMxfile, writePngMxfile } from '../../../services/png-mxfile';
 import type { TabManager } from '../../tabs';
-import { EmbedSession } from '../embed-session';
+import { EmbedSession, hostOf } from '../embed-session';
 
 /** A small real PNG as a data URL (jsdom has no canvas: it stands for the rendered diagram). */
 function pngDataUrl(): string {
@@ -213,5 +213,75 @@ describe('EmbedSession (draw.io embed JSON protocol)', () => {
     await flush();
     expect(render.calls[0].xml).toContain('<mxCell id="1" parent="0"');
     expect(h.events('export')).toHaveLength(1);
+  });
+
+  describe('in a window of its own (window.opener)', () => {
+    const inWindow = () => {
+      const h = fakeHost();
+      const close = vi.fn();
+      const app = fakeApp();
+      const session = new EmbedSession(app.tabManager, { ...h.host, close });
+      sessions.push(session);
+      return { app, h, close, session };
+    };
+
+    it('hostOf: the parent in a frame, the opener (with close) in a window, none for a page on its own', () => {
+      const parent = {} as Window;
+      const framed = { parent } as unknown as Window;
+      expect(hostOf(framed)).toEqual({ parent });
+      const opener = {} as Window;
+      const win = { opener, close: vi.fn() } as unknown as Window & { close: ReturnType<typeof vi.fn> };
+      (win as unknown as { parent: Window }).parent = win;
+      const host = hostOf(win)!;
+      expect(host.parent).toBe(opener);
+      host.close!();
+      expect(win.close).toHaveBeenCalledTimes(1);
+      const alone = { opener: null } as unknown as Window;
+      (alone as unknown as { parent: Window }).parent = alone;
+      expect(hostOf(alone)).toBeNull();
+    });
+
+    it('Close posts exit, then closes the window', async () => {
+      const { h, close } = inWindow();
+      (document.querySelector('[data-command="embedExit"]') as HTMLButtonElement).click();
+      await flush();
+      expect(h.events('exit')).toEqual([{ event: 'exit', modified: false, target: '*' }]);
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    it('Save and close: the window closes after the export the host asks for, not after the save', async () => {
+      const { h, close } = inWindow();
+      (document.querySelector('[data-command="embedSaveAndExit"]') as HTMLButtonElement).click();
+      await flush();
+      expect(h.events('save')).toHaveLength(1);
+      expect(close).not.toHaveBeenCalled();
+      h.send({ action: 'export', format: 'xmlpng', xml: String(h.events('save')[0].xml) });
+      await flush();
+      expect(h.events('export')).toHaveLength(1);
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    it('Save (no exit) and its export keep the window open', async () => {
+      const { h, close } = inWindow();
+      (document.querySelector('[data-command="embedSave"]') as HTMLButtonElement).click();
+      h.send({ action: 'export', format: 'xmlpng' });
+      await flush();
+      expect(h.events('export')).toHaveLength(1);
+      expect(close).not.toHaveBeenCalled();
+    });
+
+    it('closed by the user (pagehide): posts exit with the unsaved state, once', async () => {
+      const { app, h } = inWindow();
+      app.edit('B');
+      h.host.self.dispatchEvent(new Event('pagehide'));
+      h.host.self.dispatchEvent(new Event('pagehide'));
+      expect(h.events('exit')).toEqual([{ event: 'exit', modified: true, target: '*' }]);
+    });
+
+    it('a frame ignores pagehide (its host removes it)', () => {
+      const { h } = start();
+      h.host.self.dispatchEvent(new Event('pagehide'));
+      expect(h.events('exit')).toEqual([]);
+    });
   });
 });

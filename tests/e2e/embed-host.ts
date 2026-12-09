@@ -27,9 +27,9 @@ export const DRAWIO_FILE =
 export type Message = Record<string, unknown>;
 
 /** The host page: ReqManTool's frame and message handling, recording the editor's events in `window.msgs`. */
-export function hostPage(editorUrl: string): string {
+export function hostPage(editorUrl: string, size = { width: 1400, height: 860 }): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>host</title></head><body style="margin:0">
-<iframe id="editor" sandbox="allow-scripts allow-downloads" title="Diagram editor" style="border:0;width:1400px;height:860px" src="${editorUrl}"></iframe>
+<iframe id="editor" sandbox="allow-scripts allow-downloads" title="Diagram editor" style="border:0;width:${size.width}px;height:${size.height}px" src="${editorUrl}"></iframe>
 <script>
   window.msgs = [];
   const frame = document.getElementById('editor');
@@ -38,6 +38,26 @@ export function hostPage(editorUrl: string): string {
     try { window.msgs.push(JSON.parse(e.data)); } catch (err) { window.msgs.push({ bad: String(e.data) }); }
   });
   window.send = (action) => frame.contentWindow.postMessage(JSON.stringify(action), '*');
+</script></body></html>`;
+}
+
+/**
+ * The host page of ReqManTool's window mode: `window.openEditor()` opens the editor with window.open (the page is
+ * served with the CSP `sandbox allow-scripts allow-downloads`, so the window has an opaque origin too); the same
+ * `window.msgs` / `window.send` as the frame host, talking to that window.
+ */
+export function hostWindowPage(editorUrl: string): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><title>host</title></head><body>
+<script>
+  window.msgs = [];
+  let editor = null;
+  window.openEditor = () => { editor = window.open(${JSON.stringify(editorUrl)}, 'rd-editor', 'width=1100,height=820'); };
+  window.addEventListener('message', (e) => {
+    if (!editor || e.source !== editor || typeof e.data !== 'string') return;
+    try { window.msgs.push(JSON.parse(e.data)); } catch (err) { window.msgs.push({ bad: String(e.data) }); }
+  });
+  window.send = (action) => editor.postMessage(JSON.stringify(action), '*');
+  window.editorClosed = () => !editor || editor.closed;
 </script></body></html>`;
 }
 

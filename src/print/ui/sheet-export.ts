@@ -18,6 +18,7 @@
  * A fitted drawing is scaled into the largest free area beside / above the blocks.
  */
 import { renderXmlToSvg, stripModelComments } from '../../ui/diagram-image-export';
+import { dataUrlToBlob } from '../../core/data-url';
 import { globalNotificationManager } from '../../ui/notification';
 import { openAppModal } from '../../ui/app-dialogs';
 import type { DiagramSession } from '../../ui/session';
@@ -352,7 +353,7 @@ export async function exportSheets(session: DiagramSession, output: SheetOutput,
     } else {
       const { width, height } = plan.geometry.paper;
       const dataUrl = await rasterize(svg, width, height, rasterDpi(width, height, 150));
-      downloadBlob(await (await fetch(dataUrl)).blob(), `${sheetFileBase(name, plan)}.png`);
+      downloadBlob(dataUrlToBlob(dataUrl), `${sheetFileBase(name, plan)}.png`);
     }
   }
   return plans.length;

@@ -85,14 +85,8 @@ jobs:
     - name: Install Chromium
       run: npx playwright install --with-deps chromium
 
-    - name: Download the build
-      uses: actions/download-artifact@v4
-      with:
-        name: railway-drawer-build
-        path: dist/
-
-    - name: Pack the embed package (embed-package.spec.ts)
-      run: node scripts/embed/package.ts
+    - name: Build the embed package (embed-package.spec.ts; its own build, vite --mode embed)
+      run: npm run build:embed
 
     - name: Run E2E tests
       run: >-

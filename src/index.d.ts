@@ -13,6 +13,11 @@ declare module '*.ttf?url' {
   export default url;
 }
 
+declare module '*.ttf?inline' {
+  const dataUrl: string;
+  export default dataUrl;
+}
+
 declare module '*.xml?raw' {
   const content: string;
   export default content;

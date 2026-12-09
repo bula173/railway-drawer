@@ -36,11 +36,20 @@ const STATUS_MS = 4000;
 
 /** What the session needs of the page (tests give their own). */
 export interface EmbedHost {
-  /** The window the protocol talks to (`window.parent`). */
+  /** The window the protocol talks to: `window.parent` in a frame, `window.opener` in a window the host opened. */
   parent: Window;
   /** The window whose `message` events carry the host's actions. */
   self: Window;
   search: string;
+  /** In a window of its own: closes it once the host is done with it (after `exit`, or the export after a saved exit). */
+  close?: () => void;
+}
+
+/** The host of this page: its frame's parent, else the window that opened it (null when neither). */
+export function hostOf(win: Window): Pick<EmbedHost, 'parent' | 'close'> | null {
+  if (win.parent !== win) return { parent: win.parent };
+  const opener = win.opener as Window | null;
+  return opener && opener !== win ? { parent: opener, close: () => win.close() } : null;
 }
 
 /** The session the embed bar's commands act on. */
@@ -70,6 +79,10 @@ export class EmbedSession {
   private sentXml: string | null = null;
   private modified = false;
   private busy: 'loading' | 'saving' | null = null;
+  /** The last save was Save and close: the export the host asks for next ends the session. */
+  private exitAfterExport = false;
+  /** The window is closing (exit posted): no second `exit` on pagehide. */
+  private closing = false;
   private statusText = '';
   private statusTimer: ReturnType<typeof setTimeout> | null = null;
   private changeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -101,12 +114,14 @@ export class EmbedSession {
     this.render();
 
     host.self.addEventListener('message', this.onMessage);
+    if (host.close) host.self.addEventListener('pagehide', this.onPageHide);
     this.post({ event: 'init' });
   }
 
   destroy(): void {
     if (activeSession === this) setActiveSession(null);
     this.host.self.removeEventListener('message', this.onMessage);
+    this.host.self.removeEventListener('pagehide', this.onPageHide);
     this.stopWatching();
     if (this.statusTimer) clearTimeout(this.statusTimer);
     if (this.changeTimer) clearTimeout(this.changeTimer);
@@ -168,6 +183,7 @@ export class EmbedSession {
       globalNotificationManager.error(this.texts.tooLarge);
       return;
     }
+    this.exitAfterExport = exit;
     this.sentXml = xml;
     this.busy = 'saving';
     this.render();
@@ -199,6 +215,8 @@ export class EmbedSession {
         data = bytesToPngDataUrl(writePngMxfile(bytes, xml));
       }
       this.post({ event: 'export', format, data, xml, message: action });
+      // ReqManTool asks for the picture after a save and closes the editor when it has it (saved exit)
+      if (this.exitAfterExport) this.closeWindow();
     } catch (error) {
       globalNotificationManager.error(`${this.texts.exportFailed}: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -239,7 +257,23 @@ export class EmbedSession {
       if (!discard) return;
     }
     this.post({ event: 'exit', modified });
+    this.closeWindow();
   }
+
+  /** A window of its own closes itself (after the message above is queued); a frame is removed by its host. */
+  private closeWindow(): void {
+    if (!this.host.close) return;
+    this.closing = true;
+    const close = this.host.close;
+    setTimeout(close, 0);
+  }
+
+  /** A window of its own closed by the user (or the browser): tell the host, as Close would (once). */
+  private readonly onPageHide = (): void => {
+    if (this.closing) return;
+    this.closing = true;
+    this.post({ event: 'exit', modified: this.isModified() });
+  };
 
   // ------------------------------------------------------------------ UI
 
@@ -318,5 +352,7 @@ export class EmbedSession {
 
 /** Starts embed mode on the tab manager's one tab (main-editor.ts, `?embed=1`). */
 export function startEmbedSession(tabManager: TabManager): EmbedSession {
-  return new EmbedSession(tabManager, { parent: window.parent, self: window, search: window.location.search });
+  // No host (the page opened on its own): posts go to itself, as draw.io's embed mode does
+  const host = hostOf(window) ?? { parent: window };
+  return new EmbedSession(tabManager, { ...host, self: window, search: window.location.search });
 }

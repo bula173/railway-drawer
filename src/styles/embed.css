@@ -32,6 +32,30 @@
   display: none !important;
 }
 
+/*
+ * Small frames and windows (a host's modal, ~1100x820 and less): the top bar wraps onto a second row instead of
+ * pushing the embed bar (Save / Close) out of view; the menus keep their natural width, so their dropdowns are not
+ * clipped by a scroll container. The toolbar scrolls sideways, the side panels scroll (and below 900 px they are
+ * hidden behind their toggles, src/ui/narrow-screen.ts).
+ */
+.rd-embed .top-bar {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 52px;
+  padding-block: 5px;
+  row-gap: 4px;
+  column-gap: 16px;
+}
+
+.rd-embed .menu-bar {
+  flex: 1 0 auto;
+}
+
+.rd-embed .top-bar-right {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
 .rd-embed-bar {
   display: inline-flex;
   align-items: center;
