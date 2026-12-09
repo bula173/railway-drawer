@@ -1,7 +1,8 @@
 # E2E specs (tests/e2e)
 
 - CI fails on flaky tests (`failOnFlakyTests` with CI set): the 2 retries only absorb infrastructure failures and a
-  test that passes only on a retry fails the run. Production code has no `console.log`/`info`/`debug` (eslint
+  test that passes only on a retry fails the run. `tests/e2e/warmup.ts` (global setup) opens the app once before the first
+  test, so no test meets a cold dev server (Vite transforms the modules on the first request). Production code has no `console.log`/`info`/`debug` (eslint
   `no-console` error, warn/error allowed): log through `src/drawio/logger.ts` (debug only in dev builds).
 - All specs run on any port, headless and offline (`E2E_PORT`, default 3000). The chromium project uses
   `devices['Desktop Chrome']`.
