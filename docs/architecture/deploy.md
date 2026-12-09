@@ -26,7 +26,8 @@
   maxGraph's eval paths (`StylesheetCodec` / `ObjectCodec` / `StencilShape.allowEval`) are switched off in
   `registerDrawioCodecs` (files are untrusted).
 - LAN: `./deploy.sh` -> `npm ci`, `npm run build`, timestamped backup of
-  `root@192.168.0.22:/var/www/html/railway-drawer`, scp `dist/`, verify. Served at
+  `root@192.168.0.22:/var/www/html/railway-drawer` (hard-link copy, 3 kept), rsync `dist/` (only changed files,
+  compressed, swapped in at the end), verify. Served at
   `http://192.168.0.22/railway-drawer/`. Override the host with `SERVER_HOST=<ip> ./deploy.sh`. The security headers
   come from `dist/.htaccess`: Apache needs `a2enmod headers` and `AllowOverride FileInfo` (or All) for the directory,
   otherwise the file is ignored (or a 500 without mod_headers is avoided by its `<IfModule>`).

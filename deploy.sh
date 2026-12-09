@@ -6,9 +6,11 @@
 # Cloudflare Workers Builds on push (wrangler.jsonc).
 # Security headers (CSP etc.): the build writes dist/.htaccess from public/_headers. Apache applies it
 # only with mod_headers (`a2enmod headers`) and `AllowOverride FileInfo` (or All) for
-# /var/www/html/railway-drawer; scp -r copies the dotfile.
+# /var/www/html/railway-drawer; rsync copies the dotfile.
+# Upload: rsync --checksum sends only files whose content changed (the LAN link is slow Wi-Fi, ~1 MB/s), compressed;
+# --delay-updates swaps them in at the end, so a page load never mixes the old index.html with new assets.
 
-set -e  # Exit on error
+set -eo pipefail  # Exit on error (pipefail: a failed rsync is not hidden by the grep after it)
 
 # Configuration
 SERVER_HOST="${SERVER_HOST:-192.168.0.22}"  # override: SERVER_HOST=<ip> ./deploy.sh
@@ -74,12 +76,13 @@ if ! ssh -o ConnectTimeout=5 "${SERVER_USER}@${SERVER_HOST}" "echo 'SSH OK'" > /
 fi
 echo -e "${GREEN}✓ SSH connection OK${NC}"
 
-# Step 5: Back up the deployed build (timestamp taken locally)
+# Step 5: Back up the deployed build (timestamp taken locally). A hard-link copy: instant and no extra space; rsync
+# replaces changed files by new ones (never in place), so the backup keeps the old content.
 BACKUP_NAME="${BUILD_NAME}.backup.$(date +%Y%m%d_%H%M%S)"
 echo -e "\n${YELLOW}Step 5: Creating backup on server...${NC}"
 ssh "${SERVER_USER}@${SERVER_HOST}" "cd '${SERVER_PATH}' && \
   if [ -d '${BUILD_NAME}' ]; then \
-    mv '${BUILD_NAME}' '${BACKUP_NAME}' && echo 'Backup created: ${BACKUP_NAME}'; \
+    cp -al '${BUILD_NAME}' '${BACKUP_NAME}' && echo 'Backup created: ${BACKUP_NAME}'; \
   else \
     echo 'No previous build to backup'; \
   fi"
@@ -96,7 +99,8 @@ fi
 
 # Step 6: Upload build
 echo -e "\n${YELLOW}Step 6: Uploading build...${NC}"
-scp -r "$BUILD_DIR" "${SERVER_USER}@${SERVER_HOST}:${SERVER_PATH}/${BUILD_NAME}"
+rsync -rlpt --checksum --compress --delete-delay --delay-updates --stats "$BUILD_DIR/" \
+  "${SERVER_USER}@${SERVER_HOST}:${SERVER_PATH}/${BUILD_NAME}/" | grep -E "files transferred|Total transferred file size|sent .* bytes"
 echo -e "${GREEN}✓ Build uploaded${NC}"
 
 # Step 7: Verify deployment
