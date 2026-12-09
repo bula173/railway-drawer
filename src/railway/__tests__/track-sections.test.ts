@@ -5,7 +5,7 @@
  * pass runs in the edit that placed / moved / deleted a joint, templates with sections and Railway
  * Script tracks are left alone, the setting switches it off.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Cell, Graph } from '@maxgraph/core';
 import { importDrawioXmlIntoModel } from '../../services/drawio-xml';
 import { GraphCommandService } from '../../services/graph-command-service';
@@ -14,7 +14,8 @@ import { allCells, getCellKind, readAttr } from '../object-data';
 import { trackPolyline } from '../geometry';
 import { buildTopology } from '../topology';
 import { collectObjects } from '../validation';
-import { classifySectionEdit, installAutoSections, isAutoSectionsOn, loadAutoSections, resetAutoSectionsCache, toggleAutoSections } from '../auto-sections-hook';
+import { classifySectionEdit, installAutoSections, isAutoSectionsOn, loadAutoSections, toggleAutoSections } from '../auto-sections-hook';
+import { readRootAttribute } from '../project-settings';
 import { splitTracksIntoSections } from '../track-sections';
 
 const obj = (id: string, attrs: string, cell: string): string => `<object label="" id="${id}" ${attrs}>${cell}</object>`;
@@ -73,10 +74,6 @@ async function setup(xml: string, auto = false): Promise<{ graph: Graph; cell: (
   return { graph: g, cell, commands, sections, refs: (id) => readAttr(cell(id), 'rdSections') };
 }
 
-beforeEach(() => {
-  localStorage.clear();
-  resetAutoSectionsCache();
-});
 
 afterEach(() => {
   uninstall?.();
@@ -184,12 +181,17 @@ describe('split tracks into sections', () => {
 });
 
 describe('auto-split on detection point edits', () => {
-  it('is on by default and persisted', () => {
-    expect(isAutoSectionsOn()).toBe(true);
-    toggleAutoSections();
-    resetAutoSectionsCache();
-    expect(isAutoSectionsOn()).toBe(false);
-    expect(localStorage.getItem('rd.railway.autoSections')).toBe('0');
+  it('is a per-diagram setting: on by default, off = rdAutoSections="0" on the root cell, one undo step', async () => {
+    const { graph, commands } = await setup(model(track('T1', 0, 600, 100)));
+    const m = graph.getDataModel();
+    expect(isAutoSectionsOn(m)).toBe(true);
+    commands.clearHistory();
+    toggleAutoSections(m);
+    expect(isAutoSectionsOn(m)).toBe(false);
+    expect(readRootAttribute(m, 'rdAutoSections')).toBe('0');
+    commands.undo();
+    expect(isAutoSectionsOn(m)).toBe(true);
+    expect(readRootAttribute(m, 'rdAutoSections')).toBeNull();
   });
 
   it('inserting a joint splits the track in the same undo step', async () => {
@@ -250,7 +252,7 @@ describe('auto-split on detection point edits', () => {
     graph.importCells(tmp.getDataModel().getCell('1')!.children!.slice(), 0, 0, graph.getDataModel().getCell('1'));
     cleanupTestGraph(tmp);
     expect(sections().map((s) => s.id)).toEqual(['N1']);
-    toggleAutoSections();
+    toggleAutoSections(graph.getDataModel());
     graph.moveCells([cell('j1')], 10, 0);
     expect(sections().map((s) => s.id)).toEqual(['N1']);
   });

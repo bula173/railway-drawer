@@ -10,9 +10,10 @@ import { Cell, Geometry, Point } from '@maxgraph/core';
 import type { CellStyle, Graph, GraphDataModel } from '@maxgraph/core';
 import { formatStoredNumber, splitRefList } from './catalogue';
 import type { Pt } from './geometry';
-import { ID_PLACEHOLDER, buildDataValue, readObjectId, setRailwayData, usedIds, nextFreeId } from './object-data';
+import { ID_PLACEHOLDER, buildDataValue, readAttr, readObjectId, setRailwayData, usedIds, nextFreeId } from './object-data';
+import { renameObjectIds } from './rename-id';
 import type { RoutePath } from './routes';
-import { findRoutePaths, routeValues } from './routes';
+import { findRoutePaths, parsePointsList, routeValues } from './routes';
 import { buildTopology } from './topology';
 import type { RailObject } from './validation';
 import { collectObjects, indexObjects } from './validation';
@@ -20,6 +21,8 @@ import { parseStyleString } from '../services/drawio-xml';
 
 export const ROUTES_LAYER_ID = 'rd-routes';
 export const ROUTE_COLOR = '#ff8f00';
+/** Attribute of routes created automatically ('1'; auto-routes.ts). */
+export const AUTO_ROUTE_ATTR = 'rdAutoRoute';
 
 export function routeEdgeStyle(): CellStyle {
   const style = parseStyleString(
@@ -87,12 +90,48 @@ export function nextRouteId(model: GraphDataModel): string {
   return nextFreeId('route', usedIds(model, 'route'));
 }
 
+const upperId = (s: string | null | undefined): string => (s ?? '').trim().toUpperCase();
+const pointsSignature = (points: ReadonlyArray<{ id: string; position: string }>): string =>
+  points
+    .map((p) => `${upperId(p.id)}:${p.position}`)
+    .sort()
+    .join(',');
+
+/**
+ * A route created automatically (auto-routes.ts, `rdAutoRoute`) for the same entry, exit and points
+ * positions becomes the user's route (Route tool, AI add, suggestion) instead of a duplicate: it
+ * loses the marker and takes the wanted ID (references follow, rename-id.ts). Null when there is none.
+ */
+function adoptAutoRoute(model: GraphDataModel, path: RoutePath, entry: RailObject, exit: RailObject, id?: string): Cell | null {
+  const want = pointsSignature(path.points);
+  const route = collectObjects(model).find(
+    (r) =>
+      r.kind.id === 'route' &&
+      readAttr(r.cell, AUTO_ROUTE_ATTR) === '1' &&
+      upperId(r.values.entrySignal) === upperId(entry.id) &&
+      upperId(r.values.exitSignal) === upperId(exit.id) &&
+      pointsSignature(parsePointsList(r.values.points).entries) === want
+  );
+  if (!route) return null;
+  model.beginUpdate();
+  try {
+    setRailwayData(model, [route.cell], { attrs: { [AUTO_ROUTE_ATTR]: null } });
+    const wanted = id?.trim();
+    if (wanted && upperId(wanted) !== upperId(route.id)) renameObjectIds(model, [{ cell: route.cell, to: wanted }]);
+  } finally {
+    model.endUpdate();
+  }
+  return route.cell;
+}
+
 /**
  * Adds a route object for `path` (one undoable edit): the edge on the Routes layer with the
  * route data, and the route ID in the entry signal's "Routes" list.
  */
 export function addRoute(graph: Graph, path: RoutePath, entry: RailObject, exit: RailObject, id?: string): Cell {
   const model = graph.getDataModel();
+  const adopted = adoptAutoRoute(model, path, entry, exit, id);
+  if (adopted) return adopted;
   const routeId = id?.trim() || nextRouteId(model);
   const value = buildDataValue('', { kind: 'route', values: { id: routeId, ...routeValues(path, entry, exit) } }) as Element;
   value.setAttribute('label', ID_PLACEHOLDER);

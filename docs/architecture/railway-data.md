@@ -28,6 +28,9 @@
   in the Data panel with nothing selected ("Diagram railway settings", `#rd-rw-country`, one undo step); a balise
   group's empty NID_C field shows it as placeholder. Library templates do not pin NID_C (they follow the diagram).
   `rdRuleSettings` on the same root cell: the rule checks' settings ([rules.md](rules.md)).
+  `rdAutoSections` / `rdAutoRoutes` (`0` = off, missing = on): automatic split of tracks into sections at TC joints /
+  axle counters and automatic routes between signals for this diagram (Data panel checkboxes `input[data-setting]`,
+  Railway menu checkboxes; [railway-tools.md](railway-tools.md)).
 - **Checks** (`validation.ts`, model only, `geometry.ts` for absolute positions): duplicate-id, required (ID error,
   NID_C/NID_BG warning; NID_C only when the diagram has no usable default), invalid-value, unknown-kind, balise-without-group (error), group-count / group-position
   (warning), missing-reference (error), signal-off-track (warning: centre > `SIGNAL_TRACK_DISTANCE` 40 px from its

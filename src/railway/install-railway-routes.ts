@@ -42,6 +42,7 @@ export type RouteCommand =
   | 'updateRoutes'
   | 'recalcKm'
   | 'splitSections'
+  | 'createRoutes'
   | 'toggleSnap'
   | 'toggleRoutes'
   | 'toggleKmRuler';
@@ -268,6 +269,20 @@ export function installRailwayRoutes(tabManager: TabManager, notify: RailwayNoti
           })
           .catch((error: unknown) => {
             if (reportLoadFailure('error', 'Railway', 'track sections could not be loaded', error)) notify.error('Could not split the tracks');
+          });
+        break;
+      }
+      case 'createRoutes': {
+        if (!graph) break;
+        // Railway > Create Routes (auto-routes.ts, lazy): every pair of consecutive signals facing the same way
+        import('./auto-routes')
+          .then(({ createRoutes }) => {
+            const r = createRoutes(graph);
+            if (r.created.length + r.removed.length === 0) notify.success('Routes are up to date');
+            else notify.success(`Routes: ${r.created.length} created${r.created.length ? ` (${r.created.join(', ')})` : ''}, ${r.removed.length} removed${r.removed.length ? ` (${r.removed.join(', ')})` : ''}`);
+          })
+          .catch((error: unknown) => {
+            if (reportLoadFailure('error', 'Railway', 'route creation could not be loaded', error)) notify.error('Could not create the routes');
           });
         break;
       }

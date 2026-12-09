@@ -13,6 +13,7 @@ import { DRAWIO_MENU_PREFIX, executeDrawioMenuAction } from '../../drawio-shapes
 import { isCanvasProblemsOn, toggleCanvasProblems } from '../../railway/live-problems';
 import { isAutoOccupancyOn, toggleAutoOccupancy } from '../../railway/auto-occupancy-hook';
 import { isAutoSectionsOn, toggleAutoSections } from '../../railway/auto-sections-hook';
+import { isAutoRoutesOn, toggleAutoRoutes } from '../../railway/auto-routes-hook';
 import type { ShortcutSpec } from '../shortcut-keys';
 import { isMod } from './keymap';
 import type { Command } from './types';
@@ -92,8 +93,10 @@ export const railwayCommands: readonly Command[] = [
     isChecked: () => isAutoOccupancyOn(),
     run: () => toggleAutoOccupancy(),
   },
-  // Railway > Auto-split Tracks into Sections (src/railway/auto-sections-hook.ts, persisted, default on)
-  { id: 'toggleAutoSections', label: 'Auto-split Tracks into Sections', isChecked: () => isAutoSectionsOn(), run: () => toggleAutoSections() },
+  // Railway > Auto-create Routes / Auto-split Tracks into Sections: per diagram (root attributes, saved
+  // with the file, one undo step; src/railway/auto-routes-hook.ts, auto-sections-hook.ts), default on
+  { id: 'toggleAutoRoutes', label: 'Auto-create Routes', isChecked: (ctx) => !!ctx.tab && isAutoRoutesOn(ctx.tab.graph.getDataModel()), run: (ctx) => ctx.tab && toggleAutoRoutes(ctx.tab.graph.getDataModel()) },
+  { id: 'toggleAutoSections', label: 'Auto-split Tracks into Sections', isChecked: (ctx) => !!ctx.tab && isAutoSectionsOn(ctx.tab.graph.getDataModel()), run: (ctx) => ctx.tab && toggleAutoSections(ctx.tab.graph.getDataModel()) },
   // ---- problems on the canvas (src/railway/live-problems.ts: badges from the live checks run)
   {
     id: 'toggleCanvasProblems',

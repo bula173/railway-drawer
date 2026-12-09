@@ -181,12 +181,20 @@
   (one undo); Data panel State select; route Set (sections/route green, W1 reverse, S1 proceed) / Railway > Object State >
   Occupy Route / Release (W1 back); State Legend; scenario "Show changes" lists `TC2: free → occupied` and `S2: aspect stop →
   proceed`; dark theme renders the state colours unchanged; Reset All States. Screenshots `test-results/object-states/`.
+- `tests/e2e/auto-routes.spec.ts` (any port, real mouse / keys; station T1 + W1 + T2, nominal signals S1, S4, S2, S3
+  inserted in one edit): Auto-create Routes (default on) -> S1>S4 (W1 normal), S1>S3 (W1 reverse), S4>S2 on the Routes
+  layer, rendered, auto-marked, in S1's `routes`; Delete on S4 -> S1>S2 instead, ONE Ctrl+Z restores S4 and its routes;
+  dragging S2 moves the end of S4>S2. Switched off for the diagram (menu checkbox -> `rdAutoRoutes="0"`): Edit > Delete of S4
+  leaves its routes until Railway > Create Routes (toast "Routes: 1 created …, 2 removed …", then "Routes are up to
+  date"); the Data panel checkbox switches it back on. Screenshot
+  `test-results/auto-routes/routes.png`.
 - `tests/e2e/track-sections.spec.ts` (any port, real mouse; track T1 km 1-1.6 with TC joints J1 / J2 inserted in one
   edit, no sections): Auto-split Tracks into Sections (default on) -> TS1-TS3 between the joints and the track ends, rendered,
   joints' `sections` = their two sections; dragging J1 moves the boundary (IDs kept), ONE Ctrl+Z undoes the drag and the
-  split; Delete on J2 merges its sections (a tie keeps the first ID). Switched off (Railway menu checkbox, persisted) a drag
-  changes no section; the track's context menu "Split into Sections" brings them up to date (toast "Split T1 …"), Railway >
-  Split Tracks into Sections then reports "up to date". Screenshot `test-results/track-sections/split.png`.
+  split; Delete on J2 merges its sections (a tie keeps the first ID). Switched off for the diagram (Railway menu checkbox -> root
+  attribute `rdAutoSections="0"`) a drag changes no section; the track's context menu "Split into Sections" brings them up
+  to date (toast "Split T1 …"), Railway > Split Tracks into Sections then reports "up to date"; the Data panel's diagram
+  settings show it unchecked, a new tab has it on. Screenshot `test-results/track-sections/split.png`.
 - `tests/e2e/train-run.spec.ts` (any port; layout TC1-TC4 200 m, S1-S3, R1/R2, train TR1 ETCS L2 72 km/h 100 m via
   `tab.document.load`): Railway > Train Run… (defaults from TR1, routes "R1, R2", 13 events), t = 0 reserved green /
   overlap / S1 proceed in the view graph, play at 10×: a MutationObserver log of `data-occupied` = '' → TC1 → TC1,TC2 →
@@ -201,7 +209,7 @@
   curves, a hand-edited value -> custom; Profile / Curves CSV parsed, SVG (inlined colours) and PNG downloads;
   Save train in diagram -> `rdTrainParams`, one undo step; two selected signals; unknown route -> error; the two
   braking rules listed (off) in Rule Settings. `test.slow()`. Screenshots `test-results/speed-profile/`.
-- `tests/e2e/compare-review.spec.ts` (any port): station opened via File > Open and edited -> File > Compare… "last saved
+- `tests/e2e/compare-review.spec.ts` (any port): station (`rdAutoRoutes="0"`: no automatic routes from the edits) opened via File > Open and edited -> File > Compare… "last saved
   version" (as opened) -> highlights (one rdDiff cell per change), change list in railway wording, kind filter, zoom ring,
   CSV, Esc; comment on S2 with Ctrl/Cmd+Alt+M -> marker top-left of the cell, reply, resolve, status Accepted, reload
   (autosave) keeps it, Review panel item / filters / record CSV / jump, .drawio has `rdReview`; fake remote file with
@@ -319,7 +327,7 @@
   over a reload; palette click next to a selection: below when the east side is taken, Shift east, Ctrl/Cmd north,
   Ctrl/Cmd+Shift west, one undo each; tab label rename renames the matching project (title, export name), Save As
   relabels a tab named like the project, a label of its own stays (also over a reload).
-- `tests/e2e/style-edit.spec.ts` (any port): line color/width/dash and fill through the Properties panel on cells from an
+- `tests/e2e/style-edit.spec.ts` (any port; the ERTMS template test switches Auto-create Routes off for its diagram): line color/width/dash and fill through the Properties panel on cells from an
   ERTMS template, a user template and the draw.io/ERTMS palettes (group first click, child second click); checks the
   cell's own style and the SVG. Reads the graph via `import('/src/services/service-registry.ts')` (dev server only).
 - `tests/e2e/embed.spec.ts` (dev server with `RD_EMBED_DEV=1`, playwright.config.ts; any port): embed mode as ReqManTool

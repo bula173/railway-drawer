@@ -51,7 +51,7 @@ tools/mcp-local/src + stylelint), test:run, build, `wrangler deploy --dry-run` a
 Playwright subset (legacy-smoke, drawio-palette, templates, scenarios, style-edit, share, gitlab, ertms-data,
 scenario-uml-text, theme-contrast, remote-persist, scenario-doc, editor-commands, dark-shapes, ertms-routes, railml, drawio-compat,
 interaction, hover-arrows, railway-script, ux-batch, ux-batch2a, ux-batch2b, ux-batch3, move-connect, object-states, canvas-scroll,
-railway-shapes, backlog-ui, ai, ai-scenarios, mcp-setup-script, numbering-live-checks, all-shapes, access-identity, press-to-move, deselect, print-sheets, train-run, interlocking, etcs-data, speed-profile, test-spec-report, smart-suggestions, mcp-skills, compare-review, scenario-from-description, auto-occupancy, track-sections, csp, embed, embed-package; the e2e job packs the verify job's `dist/` with
+railway-shapes, backlog-ui, ai, ai-scenarios, mcp-setup-script, numbering-live-checks, all-shapes, access-identity, press-to-move, deselect, print-sheets, train-run, interlocking, etcs-data, speed-profile, test-spec-report, smart-suggestions, mcp-skills, compare-review, scenario-from-description, auto-occupancy, track-sections, auto-routes, csp, embed, embed-package; the e2e job packs the verify job's `dist/` with
 `scripts/embed/package.ts` for embed-package). No
 draw.io download is needed (`scripts/drawio-palettes` only runs locally, its output is committed). It does not deploy.
 

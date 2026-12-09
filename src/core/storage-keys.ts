@@ -79,8 +79,6 @@ export const STORAGE_KEYS = {
   plantumlServer: 'rd.plantuml.server',
   /** Railway > Object State > Auto-occupy Under Trains on/off ('1' | '0', default on; railway/auto-occupancy-hook.ts). */
   railwayAutoOccupancy: 'rd.railway.autoOccupancy',
-  /** Railway > Auto-split Tracks into Sections on/off ('1' | '0', default on; railway/auto-sections-hook.ts). */
-  railwayAutoSections: 'rd.railway.autoSections',
   /** Railway km ruler on/off ('1' | '0'). */
   railwayKmRuler: 'rd.railway.kmRuler',
   /** Railway live checks on/off ('1' | '0'). */

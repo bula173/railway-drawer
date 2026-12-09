@@ -1,7 +1,7 @@
 /**
  * @file auto-sections-hook.ts
- * @brief Auto-split tracks into sections, the eager part (small): the setting (Railway > Auto-split
- *        Tracks into Sections, localStorage `rd.railway.autoSections`, default on) and the graph
+ * @brief Auto-split tracks into sections, the eager part (small): the per-diagram setting (Railway > Auto-split
+ *        Tracks into Sections, Data panel: root attribute `rdAutoSections`, project-settings.ts; default on) and the graph
  *        installer (setup-graph.ts 'auto-sections', editor graphs only).
  *
  * The installer listens to the model's BEFORE_UNDO: an edit that inserted, moved or deleted an
@@ -13,17 +13,14 @@
  * file (RootChange) and inserting content together with its track sections (a template, a paste)
  * are left alone: they keep their sections as drawn.
  *
- * The logic is lazy (import() when the installer runs while the setting is on, or when it is turned
- * on); an edit made before it loaded gets its pass as a separate edit once it has.
+ * The logic is lazy (import() when the installer runs); an edit made before it loaded gets its pass
+ * as a separate edit once it has.
  */
-import type { Cell, EventObject, EventSource, Geometry, Graph } from '@maxgraph/core';
+import type { Cell, EventObject, EventSource, Geometry, Graph, GraphDataModel } from '@maxgraph/core';
 import { ChildChange, GeometryChange, InternalEvent, RootChange, ValueChange } from '@maxgraph/core';
-import { readFlag, writeFlag } from '../core/safe-storage';
-import { STORAGE_KEYS } from '../core/storage-keys';
 import { reportLoadFailure } from '../core/load-failure';
 import { getCellKind } from './object-data';
-
-export const AUTO_SECTIONS_KEY = STORAGE_KEYS.railwayAutoSections;
+import { AUTO_SECTIONS_ATTR, isDiagramAutoOn, setDiagramAuto } from './project-settings';
 
 /** A detection point the edit changed, with where it was before (null: inserted). */
 export interface ChangedPoint {
@@ -35,25 +32,19 @@ export interface ChangedPoint {
 
 type SectionsModule = typeof import('./track-sections');
 
-let enabled: boolean | null = null;
 let logic: SectionsModule | null = null;
 let loading: Promise<SectionsModule | null> | null = null;
 
-/** Whether tracks are split into sections at their detection points automatically (default on). */
-export function isAutoSectionsOn(): boolean {
-  enabled ??= readFlag(AUTO_SECTIONS_KEY, true);
-  return enabled;
+/** Whether the diagram (`rdAutoSections` on its root cell, missing = on) splits tracks into sections at their detection points automatically. */
+export function isAutoSectionsOn(model: GraphDataModel): boolean {
+  return isDiagramAutoOn(model, AUTO_SECTIONS_ATTR);
 }
 
-export function toggleAutoSections(): void {
-  enabled = !isAutoSectionsOn();
-  writeFlag(AUTO_SECTIONS_KEY, enabled);
-  if (enabled) void loadAutoSections();
-}
-
-/** Tests: forget the cached flag (the next read goes to storage). */
-export function resetAutoSectionsCache(): void {
-  enabled = null;
+/** Switches it for the diagram (one undoable edit, saved with the file). */
+export function toggleAutoSections(model: GraphDataModel): void {
+  const on = !isAutoSectionsOn(model);
+  setDiagramAuto(model, AUTO_SECTIONS_ATTR, on);
+  if (on) void loadAutoSections();
 }
 
 /** Loads the split logic (once); resolves null when the chunk failed to load. */
@@ -107,14 +98,14 @@ export function installAutoSections(graph: Graph): () => void {
     }
   };
   const onBeforeUndo = (_sender: EventSource, evt: EventObject): void => {
-    if (busy || !isAutoSectionsOn() || !graph.isEnabled()) return;
+    if (busy || !isAutoSectionsOn(model) || !graph.isEnabled()) return;
     const edit = evt.getProperty('edit') as { changes?: unknown[] } | undefined;
     const points = classifySectionEdit(edit?.changes ?? []);
     if (!points) return;
     if (!logic) {
       // not loaded yet: its own edit once it is
       void loadAutoSections().then((m) => {
-        if (m && isAutoSectionsOn() && graph.container) run(m, points);
+        if (m && isAutoSectionsOn(model) && graph.container) run(m, points);
       });
       return;
     }
@@ -127,6 +118,7 @@ export function installAutoSections(graph: Graph): () => void {
     model.addListener(InternalEvent.BEFORE_UNDO, late);
   };
   model.addListener(InternalEvent.BEFORE_UNDO, onBeforeUndo);
-  if (isAutoSectionsOn()) void loadAutoSections();
+  // the files a tab opens later set the diagram setting: load the (small) logic anyway
+  void loadAutoSections();
   return () => model.removeListener(onBeforeUndo);
 }

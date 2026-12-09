@@ -84,6 +84,7 @@ import { installPanning } from './pan';
 import { installHoverArrowConnectionHooks } from './hover-arrows';
 import { installAutoOccupancy } from '../railway/auto-occupancy-hook';
 import { installAutoSections } from '../railway/auto-sections-hook';
+import { installAutoRoutes } from '../railway/auto-routes-hook';
 
 export type GraphProfile = 'editor' | 'view' | 'thumbnail';
 
@@ -224,6 +225,8 @@ export const GRAPH_INSTALLERS: readonly GraphInstaller[] = [
   { name: 'auto-occupancy', profiles: EDITOR, install: installAutoOccupancy },
   // a track with TC joints / axle counters is split into track sections in the edit that placed them (logic lazy)
   { name: 'auto-sections', profiles: EDITOR, install: installAutoSections },
+  // routes between consecutive signals facing the same way, in the edit that placed a signal (after the split; logic lazy)
+  { name: 'auto-routes', profiles: EDITOR, install: installAutoRoutes },
 ];
 
 /** The installer names of a profile, in order (tests, diagnostics). */

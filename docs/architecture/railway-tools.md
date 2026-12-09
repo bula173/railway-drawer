@@ -30,6 +30,28 @@
   if missing + edge + the ID appended to the entry signal's `rdRoutes`). Railway > Show Routes toggles the layer's
   `visible` directly (view state, saved with the file, not undoable). Railway > Update Route Paths recomputes
   geometry/length from the drawing (path with the stored sections). Route edges are selectable -> Data panel edits them.
+- **Routes from signals** (`auto-routes.ts`, lazy; user-confirmed behaviour): a route from every train signal (with an ID
+  and a direction, any type except shunting) to the NEXT signal facing the same way: `findRoutePaths` (passing shunting
+  signals), one route per path / points positions (max 8 per pair), created with `addRoute` (Routes layer, `R<n>`, in the
+  entry signal's `routes`) and marked `rdAutoRoute="1"`. An existing route with the same entry, exit and points positions
+  counts as that route (without points text: when the pair has one path). Signals of a Railway Script (`rdScript`) are
+  skipped (the script owns its routes). `addRoute` (Route tool, AI `routes add`, suggestions) adopts an auto route with
+  the same entry, exit and points instead of adding a duplicate: it takes the wanted ID (rename-id.ts) and loses the
+  marker. Dead routes: a route naming a signal that no
+  longer exists is deleted (hand-drawn ones too); an auto route whose path is gone (signal inserted between, points leg
+  removed, ...) is deleted; hand-drawn routes otherwise stay (route checks). A deleted route's ID leaves its entry
+  signal's `routes`. One model update.
+  - **Auto** (`auto-routes-hook.ts`, eager and small; setup-graph installer `auto-routes` after `auto-sections`):
+    Railway > Auto-create Routes (`toggleAutoRoutes`) and the Data panel's diagram settings: per diagram, root attribute
+    `rdAutoRoutes` (`0` = off, missing = on; saved with the file, one undo step). On BEFORE_UNDO, an
+    edit that inserted / moved / deleted a signal or changed its ID, type or direction (`classifyRouteEdit`) gets the pass
+    appended to the SAME edit, as a one-shot listener (runs last: after snap and the section split). Pairs looked at: the
+    changed signals as entry or exit against every signal, plus the pairs between the other ends of routes that named a
+    changed signal (S4 deleted between S1 and S2 -> S1>S2 again); routes of changed signals that keep a path get its new
+    geometry, sections, overlap and length. RootChange and edits that insert a route (template, paste) are left alone.
+  - **Command** `railwayRoute:createRoutes`: Railway > Create Routes, every pair; toast with created / removed IDs or
+    "Routes are up to date".
+  - Tests: `src/railway/__tests__/auto-routes.test.ts`, `tests/e2e/auto-routes.spec.ts`.
 - **Route tool** (`route-tool.ts` `RouteTool`): toolbar `#btn-route-tool` / Railway > Route Tool; while active a
   capture-phase listener on `#graph-container` swallows pointer events (no selection/moves), hit test `signalAt`
   (bounds + 6, else nearest centre within 25). After the start signal: the signals with a path in its direction are
@@ -75,7 +97,8 @@
   its two sections first, then IDs of sections on other tracks it already listed. Tracks with `rdScript` (Railway Script)
   are skipped: the script owns their sections. One model update.
   - **Auto** (`auto-sections-hook.ts`, eager and small; setup-graph installer `auto-sections`, editor graphs): Railway >
-    Auto-split Tracks into Sections (`toggleAutoSections`, localStorage `rd.railway.autoSections`, default on). On the
+    Auto-split Tracks into Sections (`toggleAutoSections`) and the Data panel's diagram settings: per diagram, root
+    attribute `rdAutoSections` (`0` = off, missing = on; project-settings.ts, saved with the file, one undo step). On the
     model's BEFORE_UNDO, an edit that inserted / moved / deleted a joint or axle counter or changed its `rdTrackId`
     (`classifySectionEdit`) gets the split of the tracks within 40 of the point's old and new centre appended to the SAME
     edit (one Ctrl+Z). The pass is added as a one-shot listener while the event fires, so it runs last in that dispatch,
@@ -94,7 +117,7 @@
 - **Train run** (Railway > Train Run…, `railwayRoute:trainRun`, handled by `train-run/install-train-run.ts`): animated run
   over a route chain, see [train-run.md](train-run.md).
 - Wiring (`install-railway-routes.ts`, one call in `boot/features.ts`): menu items `data-action="railwayRoute:<cmd>"`
-  (tool, routeTable, conflictTable, conflictMatrix, ruleSettings, updateRoutes, recalcKm, splitSections, toggleSnap, toggleRoutes, toggleKmRuler) -> the `railwayRoute:` command
+  (tool, routeTable, conflictTable, conflictMatrix, ruleSettings, updateRoutes, createRoutes, recalcKm, splitSections, toggleSnap, toggleRoutes, toggleKmRuler) -> the `railwayRoute:` command
   emits the bus event `railway-route-request` (also the toolbar route tool / km ruler buttons); `aria-checked` kept in sync.
 - Tests: `src/railway/__tests__/routes.test.ts` (topology incl. sections/vertex points, path search over points and
   signal directions, route tool, route object draw.io round trip + undo, conflicts/tables, route checks, snapping math +

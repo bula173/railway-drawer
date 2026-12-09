@@ -23,7 +23,8 @@ const line = (x1: number, y1: number, x2: number, y2: number): string =>
 const box = (x: number, y: number): string => `<mxGeometry x="${x}" y="${y}" width="20" height="20" as="geometry"/>`;
 const TRACK = 'endArrow=none;html=1;strokeWidth=4;';
 const SIGNAL = 'triangle;whiteSpace=wrap;html=1;fillColor=#000000;';
-const STATION_MODEL = `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+// rdAutoRoutes="0": no routes made by the edits (moving S1 would add S1 > S2), the counts stay the edits'
+const STATION_MODEL = `<mxGraphModel><root><object label="" rdAutoRoutes="0" id="0"><mxCell/></object><mxCell id="1" parent="0"/>
 ${obj('tc1', 'rdKind="trackSection" rdId="TC1"', TRACK, line(40, 200, 340, 200), true)}
 ${obj('tc2', 'rdKind="trackSection" rdId="TC2"', TRACK, line(340, 200, 640, 200), true)}
 ${obj('s1', 'rdKind="signal" rdId="S1" rdAspects="3" rdDirection="nominal"', SIGNAL, box(60, 210))}

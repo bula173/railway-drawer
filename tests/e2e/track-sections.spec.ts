@@ -4,8 +4,8 @@
  *        a real mouse: a track T1 with two TC joints inserted in one edit -> three sections TS1..TS3
  *        between the joints and the track ends, drawn on the track, the joints naming their two
  *        sections; dragging J1 along the track moves the boundary (IDs kept) and ONE Ctrl+Z undoes
- *        the drag and the split together; Delete on J2 merges its two sections. Switched off (menu
- *        checkbox, persisted) a drag changes no section; the context menu of the track then offers
+ *        the drag and the split together; Delete on J2 merges its two sections. Switched off for the
+ *        diagram (menu checkbox -> root attribute rdAutoSections="0") a drag changes no section; the context menu of the track then offers
  *        "Split into Sections", which brings them up to date (toast). Screenshot in
  *        test-results/track-sections/. Any port.
  */
@@ -131,7 +131,8 @@ test('switched off: a drag changes no section; Split into Sections (context menu
   const item = page.locator('.menu-dropdown[data-menu="railway"] [data-action="toggleAutoSections"]');
   await expect(item).toHaveAttribute('aria-checked', 'true');
   await item.click();
-  expect(await page.evaluate(() => localStorage.getItem('rd.railway.autoSections'))).toBe('0');
+  // per diagram: stored on the root cell (saved with the file)
+  expect(await inGraph<string>(page, `return graph.getDataModel().getRoot().value?.getAttribute?.('rdAutoSections') ?? '';`)).toBe('0');
   await page.keyboard.press('Escape');
 
   await drag(page, await client(page, 300, 200), 60);
@@ -158,4 +159,19 @@ test('switched off: a drag changes no section; Split into Sections (context menu
 
   await page.locator('.menu-item[data-menu="railway"]').click();
   await expect(item).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
+
+  // the Data panel with nothing selected shows the diagram's setting
+  await inGraph(page, 'graph.clearSelection();');
+  await page.locator('.right-panel-switch-btn[data-right-panel="data"]').click();
+  const setting = page.locator('[data-testid="railway-diagram-settings"] input[data-setting="rdAutoSections"]');
+  await expect(setting).not.toBeChecked();
+  // another diagram keeps its own setting (on)
+  await page.evaluate(async () => {
+    const registry = await import('/src/services/service-registry.ts' as string);
+    registry.ServiceRegistry.getTabManager().openNewTab();
+  });
+  await expect(setting).toBeChecked();
+  await page.locator('.menu-item[data-menu="railway"]').click();
+  await expect(item).toHaveAttribute('aria-checked', 'true');
 });

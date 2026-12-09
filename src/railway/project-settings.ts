@@ -12,6 +12,10 @@
  * - `rdRuleSettings`: the rule checks' settings (rule-settings.ts), JSON of the values that differ
  *   from the defaults.
  *
+ * - `rdAutoSections` / `rdAutoRoutes`: `0` turns off the automatic split of tracks into sections at
+ *   their TC joints / axle counters (auto-sections-hook.ts) / the automatic routes between signals
+ *   (auto-routes-hook.ts) for this diagram; missing = on. Railway menu checkboxes and the Data panel.
+ *
  * Edited in the Data panel with nothing selected ("Diagram"). One undoable model edit per change.
  */
 import type { GraphDataModel } from '@maxgraph/core';
@@ -54,6 +58,20 @@ export function setCountryId(model: GraphDataModel, value: string | null): boole
   const next = text === '' ? null : normalizeCountryId(text);
   if (text !== '' && next === null) throw new Error(`NID_C must be an integer 0–${NID_C_MAX}`);
   return setRootAttribute(model, COUNTRY_ATTR, next);
+}
+
+export const AUTO_SECTIONS_ATTR = 'rdAutoSections';
+export const AUTO_ROUTES_ATTR = 'rdAutoRoutes';
+export type AutoSetting = typeof AUTO_SECTIONS_ATTR | typeof AUTO_ROUTES_ATTR;
+
+/** Whether an automatic pass of the diagram is on (`rdAutoSections` / `rdAutoRoutes`; missing = on). */
+export function isDiagramAutoOn(model: GraphDataModel, attr: AutoSetting): boolean {
+  return readRootAttribute(model, attr) !== '0';
+}
+
+/** Switches an automatic pass of the diagram (one undoable edit; on = the attribute removed). */
+export function setDiagramAuto(model: GraphDataModel, attr: AutoSetting, on: boolean): boolean {
+  return setRootAttribute(model, attr, on ? null : '0');
 }
 
 /** A data attribute of the root cell (null when it is not set). */

@@ -15,7 +15,7 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { autosaveText } from './autosave-cache';
-import { openLeftTab } from './menu-helpers';
+import { clickMenuItem, openLeftTab } from './menu-helpers';
 
 /** Runs `body` (function body text) with `graph` = the active tab's graph and `arg`. */
 async function inGraph<T>(page: Page, body: string, arg?: unknown): Promise<T> {
@@ -143,6 +143,8 @@ test.describe('style edits on inserted templates and palette shapes', () => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
     await freshApp(page);
+    // no automatic routes for this diagram: their highlight would lie over the template's lines
+    await clickMenuItem(page, 'railway', 'toggleAutoRoutes');
 
     await openLeftTab(page, 'templates');
     await page.locator('#templates-panel [data-section="builtin"] .rd-tpl-tile').first().click();

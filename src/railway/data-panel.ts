@@ -20,7 +20,8 @@ import { STATE_SCHEME } from './states';
 import type { StateDimension } from './states';
 import type { Issue } from './validation';
 import { collectObjects } from './validation';
-import { COUNTRY_ATTR, DEFAULT_COUNTRY_ID, normalizeCountryId, readCountryId, readCountryIdRaw, setCountryId } from './project-settings';
+import { AUTO_ROUTES_ATTR, AUTO_SECTIONS_ATTR, COUNTRY_ATTR, DEFAULT_COUNTRY_ID, isDiagramAutoOn, normalizeCountryId, readCountryId, readCountryIdRaw, setCountryId, setDiagramAuto } from './project-settings';
+import type { AutoSetting } from './project-settings';
 import { emit } from '../core/event-bus';
 import { ETCS_ATTR, readEtcsData } from './etcs/etcs-data';
 
@@ -190,6 +191,19 @@ export function createRailwayDataPanel(options: RailwayDataPanelOptions): Railwa
       el('div', 'rd-rw-hint', 'Used by balise groups without their own NID_C (checks, railML countryID). Saved with the diagram.')
     );
     box.append(row);
+    // automatic passes of this diagram (auto-sections-hook.ts, auto-routes-hook.ts), one undo step each
+    const auto = (attr: AutoSetting, text: string): void => {
+      const check = el('label', 'rd-rw-row rd-rw-check');
+      const input = el('input');
+      input.type = 'checkbox';
+      input.dataset.setting = attr;
+      input.checked = isDiagramAutoOn(graph.getDataModel(), attr);
+      input.addEventListener('change', () => setDiagramAuto(graph.getDataModel(), attr, input.checked));
+      check.append(input, el('span', undefined, text));
+      box.append(check);
+    };
+    auto(AUTO_SECTIONS_ATTR, 'Split tracks into sections at TC joints / axle counters automatically');
+    auto(AUTO_ROUTES_ATTR, 'Create routes between consecutive signals automatically');
     return box;
   }
 
@@ -466,7 +480,10 @@ export function createRailwayDataPanel(options: RailwayDataPanelOptions): Railwa
       // the settings are re-read on every refresh (undo, file load) unless being typed in
       const country = root.querySelector<HTMLInputElement>('#rd-rw-country');
       if (signature !== 'empty' || !country || settingsGraph !== graph) renderEmpty('Select a shape to edit its railway data.', graph);
-      else if (document.activeElement !== country) country.value = readCountryIdRaw(graph.getDataModel()) ?? '';
+      else {
+        if (document.activeElement !== country) country.value = readCountryIdRaw(graph.getDataModel()) ?? '';
+        root.querySelectorAll<HTMLInputElement>('input[data-setting]').forEach((i) => (i.checked = isDiagramAutoOn(graph.getDataModel(), i.dataset.setting as AutoSetting)));
+      }
       signature = 'empty';
       return;
     }
