@@ -83,6 +83,7 @@ import {
 import { installPanning } from './pan';
 import { installHoverArrowConnectionHooks } from './hover-arrows';
 import { installAutoOccupancy } from '../railway/auto-occupancy-hook';
+import { installEtcsOverlayFollow } from '../ai/etcs-overlay-hook';
 import { installAutoSections } from '../railway/auto-sections-hook';
 import { installAutoRoutes } from '../railway/auto-routes-hook';
 
@@ -227,6 +228,8 @@ export const GRAPH_INSTALLERS: readonly GraphInstaller[] = [
   { name: 'auto-sections', profiles: EDITOR, install: installAutoSections },
   // routes between consecutive signals facing the same way, in the edit that placed a signal (after the split; logic lazy)
   { name: 'auto-routes', profiles: EDITOR, install: installAutoRoutes },
+  // the ETCS overlay is drawn again at the new front in the edit that moved its train (after auto-occupancy: the km; logic lazy)
+  { name: 'etcs-overlay-follow', profiles: EDITOR, install: installEtcsOverlayFollow },
 ];
 
 /** The installer names of a profile, in order (tests, diagnostics). */

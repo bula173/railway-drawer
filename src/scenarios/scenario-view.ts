@@ -27,7 +27,8 @@ import { closeActionMenuWithin, exportMenu } from './action-menu';
 import type { ScenarioExportFormat } from './action-menu';
 import './scenarios.css';
 import './scenario-doc.css';
-import { readItem, writeItem } from '../core/safe-storage';
+import type { ScenarioMotion } from './scenario-motion';
+import { readFlag, readItem, writeFlag, writeItem } from '../core/safe-storage';
 import { STORAGE_KEYS } from '../core/storage-keys';
 
 /** localStorage key of the side panel state ('collapsed' | 'open'). */
@@ -58,6 +59,17 @@ function writeShowChanges(on: boolean): void {
   } catch {
     // storage blocked
   }
+}
+
+/** localStorage key of the "Animate" toggle ('1' | '0'; default on). */
+export const ANIMATE_KEY = STORAGE_KEYS.scenarioAnimate;
+
+type MotionModule = typeof import('./scenario-motion');
+let motionLoading: Promise<MotionModule | null> | null = null;
+
+/** The motion chunk (once); null when it failed to load (the steps then change at once). */
+function loadMotion(): Promise<MotionModule | null> {
+  return (motionLoading ??= import('./scenario-motion').catch(() => (motionLoading = null)));
 }
 
 function writeCollapsed(collapsed: boolean): void {
@@ -126,6 +138,7 @@ export class ScenarioViewer {
   private renderedUml: string | null = null;
   private renderedText: string | null = null;
   private umlSeq = 0;
+  private umlShown: Promise<void> = Promise.resolve();
   private collapsed = readCollapsed();
   /** "Show changes": highlights the differences to the previous step (a copy of the snapshot is shown). */
   private showChanges = readShowChanges();
@@ -138,6 +151,12 @@ export class ScenarioViewer {
   private intervalSelect: HTMLSelectElement | null = null;
   private loopBox: HTMLInputElement | null = null;
   private readonly autoplay: ScenarioAutoplay;
+  private animate = readFlag(ANIMATE_KEY, true);
+  private animateToggle: HTMLInputElement | null = null;
+  /** Scenario id + index of the step on the view graph (a move to a neighbour animates). */
+  private renderedStep: { scenarioId: string; index: number } | null = null;
+  /** The motion controller (lazy chunk; null until loaded: steps then change at once). */
+  private motion: ScenarioMotion | null = null;
 
   constructor(private readonly options: ScenarioViewerOptions) {
     this.autoplay = new ScenarioAutoplay({
@@ -182,6 +201,19 @@ export class ScenarioViewer {
     writeShowChanges(on);
     if (this.diffToggle) this.diffToggle.checked = on;
     if (this.state) this.render();
+  }
+
+  /** "Animate" toggle (remembered in localStorage `rd.scenario.animate`): steps glide, UML messages play. */
+  setAnimate(on: boolean): void {
+    this.animate = on;
+    writeFlag(ANIMATE_KEY, on);
+    if (this.animateToggle) this.animateToggle.checked = on;
+    if (on) void this.ensureMotion();
+    else this.motion?.stop();
+  }
+
+  isAnimating(): boolean {
+    return this.animate;
   }
 
   isShowingChanges(): boolean {
@@ -254,6 +286,8 @@ export class ScenarioViewer {
     if (!this.state) return;
     const { tabId } = this.state;
     this.autoplay.pause();
+    this.motion?.stop();
+    this.renderedStep = null;
     closeActionMenuWithin(this.wrapper);
     this.state = null;
     this.lastDiff = null;
@@ -286,6 +320,8 @@ export class ScenarioViewer {
 
   destroy(): void {
     this.close();
+    this.motion?.destroy();
+    this.motion = null;
     this.graph?.destroy();
     this.graph = null;
     this.wrapper?.remove();
@@ -355,7 +391,14 @@ export class ScenarioViewer {
     diffToggle.type = 'checkbox';
     diffToggle.checked = this.showChanges;
     diffLabel.append(diffToggle, document.createTextNode(' Show changes'));
-    banner.append(badge, prev, text, next, autoplayGroup, diffLabel);
+    // Animate: the train and the ETCS overlay glide to the next step, the UML messages play one by one
+    const animateLabel = el('label', 'rd-scn-banner-check rd-scn-animate-label');
+    animateLabel.title = 'Move to the next step smoothly and play the UML messages one by one, also on the drawing';
+    const animateToggle = el('input', 'rd-scn-animate');
+    animateToggle.type = 'checkbox';
+    animateToggle.checked = this.animate;
+    animateLabel.append(animateToggle, document.createTextNode(' Animate'));
+    banner.append(badge, prev, text, next, autoplayGroup, diffLabel, animateLabel);
     if (this.options.onExport) {
       banner.appendChild(
         exportMenu(
@@ -423,6 +466,7 @@ export class ScenarioViewer {
     interval.addEventListener('change', () => this.setAutoplaySettings({ seconds: Number(interval.value) }));
     loop.addEventListener('change', () => this.setAutoplaySettings({ loop: loop.checked }));
     diffToggle.addEventListener('change', () => this.setShowChanges(diffToggle.checked));
+    animateToggle.addEventListener('change', () => this.setAnimate(animateToggle.checked));
     replace.addEventListener('click', () => {
       const scenario = this.currentScenario();
       if (!this.state || !scenario) return;
@@ -445,6 +489,7 @@ export class ScenarioViewer {
     this.intervalSelect = interval;
     this.loopBox = loop;
     this.diffToggle = diffToggle;
+    this.animateToggle = animateToggle;
     this.legendEl = legend;
     this.changesSection = changesSection;
     this.changesEl = changesEl;
@@ -511,6 +556,7 @@ export class ScenarioViewer {
 
   private mount(tabId: string): void {
     this.ensureDom();
+    if (this.animate) void this.ensureMotion();
     const graph = this.ensureGraph();
     const live = this.options.getLiveGraph(tabId);
     const liveDiv = liveGraphDiv(tabId);
@@ -560,12 +606,25 @@ export class ScenarioViewer {
         console.error('[Scenarios] Could not compare the steps:', error);
       }
     }
+    const was = this.renderedStep;
+    const moved = !was || was.scenarioId !== this.state.scenarioId || was.index !== this.state.index;
+    const neighbour = !!was && was.scenarioId === this.state.scenarioId && Math.abs(was.index - this.state.index) === 1;
+    this.renderedStep = { scenarioId: this.state.scenarioId, index: this.state.index };
+    // not when the system asks for less motion
+    const animated = moved && this.animate && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    // a step shown while the last one still moves: the last one ends at once
+    if (moved) this.motion?.stop();
+    const intervalS = this.autoplay.isPlaying() ? this.autoplay.getSettings().seconds : null;
     if (shownXml !== this.renderedXml) {
+      // the motion chunk loads when the view opens: a move before it has loaded changes at once
+      const before = this.motion && animated && neighbour && this.renderedXml !== null ? this.motion.capture() : null;
       this.renderedXml = shownXml;
       this.loadSnapshot(shownXml);
+      if (before) this.motion?.move(before, intervalS);
     }
     this.renderChanges(prevStep !== null);
-    this.renderSide(step);
+    const umlShown = this.renderSide(step);
+    if (animated) void this.ensureMotion().then((m) => m?.play(umlShown, intervalS));
     this.options.onStateChange?.({ ...this.state });
   }
 
@@ -610,23 +669,33 @@ export class ScenarioViewer {
     host.appendChild(list);
   }
 
-  /** UML (async: a server rendering may take a while; stale answers are dropped) and Markdown. */
-  private renderSide(step: ScenarioStepData): void {
+  /** UML (async: a server rendering may take a while; stale answers are dropped) and Markdown. Settles when the UML is shown. */
+  private renderSide(step: ScenarioStepData): Promise<void> {
     if (step.text !== this.renderedText) {
       this.renderedText = step.text;
       showMarkdown(this.textEl!, step.text, 'No text for this step.');
     }
-    if (step.uml === this.renderedUml) return;
+    if (step.uml === this.renderedUml) return this.umlShown;
     this.renderedUml = step.uml;
     const seq = ++this.umlSeq;
     const host = this.umlEl!;
     host.classList.add('rd-scn-busy');
     const render = this.options.renderUml ?? ((source: string) => renderStepUml(source));
-    void render(step.uml).then((result) => {
+    this.umlShown = render(step.uml).then((result) => {
       if (seq !== this.umlSeq) return;
       host.classList.remove('rd-scn-busy');
       showUmlResult(host, result, 'No UML diagram for this step.');
     });
+    return this.umlShown;
+  }
+
+  /** The motion controller, once its chunk has loaded (null: failed, or the view closed meanwhile). */
+  private async ensureMotion(): Promise<ScenarioMotion | null> {
+    if (this.motion) return this.motion;
+    const m = await loadMotion();
+    if (!m || !this.state || !this.graph || !this.wrapper || !this.umlEl) return null;
+    this.motion ??= new m.ScenarioMotion(this.graph, this.wrapper, this.umlEl);
+    return this.motion;
   }
 
   private loadSnapshot(xml: string): void {

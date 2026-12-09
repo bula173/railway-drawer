@@ -101,10 +101,14 @@ const MOVEMENT_BODY = `
 - Balise group passed: the LRBG changes, the confidence interval resets; between groups it grows
   (Q_LOCACC + odometry % of the distance since the LRBG).
 - show_etcs_state: MA arrow to the EoA, EoA / SvL markers, min / max safe front, DMI box (mode,
-  level, V / V perm, message), speed-distance chart (MRSP, permitted, SBI, EBI, EBD).
+  level, V / V perm, message), speed-distance chart (MRSP, permitted, SBI, EBI, EBD) from the train
+  front to the SvL. It follows the train: after set_states moves it, the overlay is already drawn at
+  the new front with the same MA; call show_etcs_state again only when the MA, mode, speed or
+  message changes (a longer / shorter MA: other routes or eoa).
 - Step text: what happened, then "**Expected:** ..." with the checkable result.
 - UML: Train (OBU) / RBC / Interlocking messages of the step (M3 MA, M136 position report, M132 MA
-  request ...).
+  request ...). Name the participants like the drawing ("TR1 (OBU)", RBC1, Interlocking): the
+  scenario view plays the messages one by one and runs each on the drawing between those systems.
 
 - Route set into an occupied section (OS / permissive): the section stays occupied (keptOccupied).
 

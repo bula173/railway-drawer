@@ -632,11 +632,17 @@ function layoutAndDraw(d: SequenceDiagram): SequenceSvgResult {
     return side === 'left' ? xs[i] - 5 + (lv - 1) * 5 : xs[i] + 5 + (lv - 1) * 5;
   };
 
+  let msgCount = 0;
   for (const e of d.events) {
     switch (e.t) {
       case 'msg': {
         const a = index.get(e.from)!;
         const b = index.get(e.to)!;
+        // one group per message: the scenario view plays the messages one after the other (uml-playback.ts)
+        const named = (i: number): string => escapeXml(ps[i].label.join(' '));
+        out.push(
+          `<g class="rd-uml-msg" data-msg="${msgCount++}" data-from-id="${escapeXml(e.from)}" data-to-id="${escapeXml(e.to)}" data-from="${named(a)}" data-to="${named(b)}" data-label="${escapeXml(e.label.join(' '))}">`
+        );
         const label = e.label;
         const labelH = Math.max(1, label.length) * LINE;
         const stroke = e.color ?? COLORS.stroke;
@@ -656,6 +662,7 @@ function layoutAndDraw(d: SequenceDiagram): SequenceSvgResult {
           touch(x0, Math.max(loopX, x0 + 6 + numW + linesWidth(label)));
           lastMsgY = msgY;
           y = msgY + 14 + 14;
+          out.push('</g>');
         } else {
           const msgY = y + labelH;
           const dir = b > a ? 1 : -1;
@@ -675,6 +682,7 @@ function layoutAndDraw(d: SequenceDiagram): SequenceSvgResult {
           if (e.suffix === '!!') destroyed.set(e.to, msgY);
           lastMsgY = msgY;
           y = msgY + 14;
+          out.push('</g>');
         }
         break;
       }

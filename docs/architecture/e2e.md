@@ -344,6 +344,10 @@
   scroll. Window mode: a routed host page opens the editor with `window.open` (the editor page fulfilled with the CSP
   `sandbox allow-scripts allow-downloads`: `window.origin === 'null'`): load, Save + export keep the window, Save and
   close + export close it. Host helpers: `tests/e2e/embed-host.ts`.
+- `tests/e2e/scenario-motion.spec.ts`: the scenario view's Animate on a SUBSET-026 template (Entry into Full
+  Supervision): the step's UML messages play one by one (`g.rd-uml-msg-pending` / `-active`) and run on the drawing
+  (`g.rd-scn-msg-overlay[data-message]`: Interlocking -> RBC1, RBC1 -> TR1), the next step glides
+  (`data-step-moving`, `data-moved-cells`), Animate off shows the step at once and is remembered.
 - `tests/e2e/embed-package.spec.ts` (own `node:http` server on a free port): the BUILT package
   (`dist-embed/railway-drawer-embed`, `npm run build:embed`; skipped locally when missing, required in CI where the e2e
   job runs `npm run build:embed`) served below `/plugin/reqman/drawio/` with ALM OS's content types, `ACAO: *` and

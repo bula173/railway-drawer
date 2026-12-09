@@ -551,6 +551,49 @@ body.rd-scenario-viewing #property-content {
   max-width: 100%;
   height: auto;
 }
+/* UML messages played one by one (uml-playback.ts): the ones not yet sent faint, the one sent highlighted */
+.rd-scn-side-uml g.rd-uml-msg {
+  transition: opacity 0.2s ease-out;
+}
+.rd-scn-side-uml g.rd-uml-msg-pending {
+  opacity: 0.15;
+}
+.rd-scn-side-uml g.rd-uml-msg-active line,
+.rd-scn-side-uml g.rd-uml-msg-active polyline {
+  stroke: var(--rd-accent);
+  stroke-width: 2;
+}
+.rd-scn-side-uml g.rd-uml-msg-active text {
+  font-weight: 700;
+}
+.rd-uml-msg-dot {
+  fill: var(--rd-accent);
+}
+/* the same message on the drawing (drawing-messages.ts, view overlay pane) */
+.rd-scn-msg-route {
+  fill: none;
+  stroke: var(--rd-accent);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.3;
+}
+.rd-scn-msg-dot {
+  fill: var(--rd-accent);
+  stroke: var(--rd-bg);
+}
+.rd-scn-msg-label {
+  fill: var(--rd-text);
+  font-family: var(--font-family);
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: var(--rd-bg);
+  stroke-linejoin: round;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rd-scn-side-uml g.rd-uml-msg {
+    transition: none;
+  }
+}
 .rd-scn-busy {
   opacity: 0.6;
 }

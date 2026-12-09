@@ -85,6 +85,20 @@
   on the view; first step: "nothing to compare". Autoplay (`scenario-autoplay.ts` `ScenarioAutoplay`): ▶ Play/⏸ Pause
   `.rd-scn-play-btn`, interval select (1/2/3/5/10/20 s, default 3), Loop; settings in localStorage `rd.scenario.autoplay`;
   stops at the last step (Play there restarts from step 1), manual Prev/Next restarts the interval, closing the view pauses.
+  **Animate** (banner check box `.rd-scn-animate`, localStorage `rd.scenario.animate`, default on; off under
+  `prefers-reduced-motion`): a move to a neighbouring step glides (`step-transition.ts`: cells of both snapshots matched
+  by id move from the old geometry to the new one, edges point by point; the ETCS overlay's braking curves
+  `rd-etcs-overlay-curve-*` are drawn between the old and the new extent — start with the train front, a longer or new
+  MA draws on to the new EoA, a shorter one is taken back; cells only in the new step appear at once; old files' numbered
+  overlay ids `rd-etcs-overlay-<n>` are not moved; the view's own model only, ending on the exact snapshot), then the
+  step's UML messages play one by one (`uml-playback.ts`: the local sequence renderer groups each message,
+  `g.rd-uml-msg[data-from|data-to|data-label]`; the others faint, the current one highlighted with a dot running from the
+  sender to the receiver, Web Animations API) and each runs on the drawing (`drawing-messages.ts`: the systems found by a
+  railway ID in the participant name, else a shape with that text; along the link joining them — radio link, RBC–IXL
+  line — else straight; view overlay pane `g.rd-scn-msg-overlay[data-message]`, screen-sized dot and text). Times
+  (`motionTimes`): by hand 700 ms move + 1.1 s per message; in autoplay fitted into the interval. Another step, closing
+  the view or Animate off ends it at once. Test hooks: `data-step-moving`, `data-moved-cells`, `data-playing-messages`
+  on the view. Server-rendered UML has no message groups: nothing is played.
   Keys: Space = `toggle-play` in `scenarioKeyAction`; keys on focused check boxes/radios/buttons navigate (only text inputs,
   selects, textareas pass).
 - **PDF** (`scenario-pdf.ts` + `pdf-layout.ts` + `pdf-fonts.ts`, all dynamic imports from `install-scenarios.ts`): decision —

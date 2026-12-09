@@ -15,7 +15,7 @@
  *        Calling it again replaces the overlay; clear=true removes it. ONE undo step.
  */
 import { Cell, Geometry, Point } from '@maxgraph/core';
-import type { GraphDataModel } from '@maxgraph/core';
+import type { Graph, GraphDataModel } from '@maxgraph/core';
 import { parseNumber } from '../railway/catalogue';
 import { kmScaleOf, formatChainage } from '../railway/km';
 import type { KmScale } from '../railway/km';
@@ -40,7 +40,7 @@ import type { ProfileStep } from '../railway/speed-profile/profile';
 import { findJunction, rearJunction } from '../railway/train-follow';
 import { RADIO_STYLE_KEY } from './cell-tools';
 import { fail, findObject, ok, validIdsText } from './tool-kit';
-import type { Executor } from './tool-kit';
+import type { Executor, Input, ToolOutcome } from './tool-kit';
 
 export const ETCS_OVERLAY_LAYER_ID = 'rd-etcs-overlay';
 
@@ -126,6 +126,8 @@ export function capSteps(steps: readonly ProfileStep[], fromM: number, toM: numb
 interface OverlayItem {
   cell: Cell;
   kind: 'text' | 'shape' | 'line';
+  /** What the cell shows (its id: `rd-etcs-overlay-<role>`): the same thing keeps its id from step to step. */
+  role: string;
   pts?: Pt[];
   /** Texts: lower = placed first (kept where it is when free). */
   prio?: number;
@@ -269,13 +271,33 @@ export function confidenceInterval(distanceSinceLrbgM: number, accuracyM = 5, od
   return Math.max(0, accuracyM) + (Math.max(0, odometryPercent) / 100) * Math.max(0, distanceSinceLrbgM);
 }
 
-function overlayLayer(model: GraphDataModel): Cell {
-  const existing = model.getCell(ETCS_OVERLAY_LAYER_ID);
-  if (existing && existing.getParent() === model.getRoot()) return existing;
-  const layer = new Cell('ETCS overlay');
+/** Attribute of the overlay layer: the show_etcs_state input it was drawn from (JSON), so it can be drawn again. */
+export const OVERLAY_INPUT_ATTR = 'rdEtcsState';
+let xmlDoc: XMLDocument | null = null;
+
+function overlayLayer(model: GraphDataModel, input: Record<string, unknown>): Cell {
+  // no namespace: draw.io writes `<object>` in lower case and reads it by node name
+  xmlDoc ??= document.implementation.createDocument(null, null, null);
+  const value = xmlDoc.createElement('object');
+  value.setAttribute('label', 'ETCS overlay');
+  value.setAttribute(OVERLAY_INPUT_ATTR, JSON.stringify(input));
+  const layer = new Cell(value);
   layer.setId(ETCS_OVERLAY_LAYER_ID);
   model.add(model.getRoot()!, layer);
   return layer;
+}
+
+/** The show_etcs_state input the overlay of `model` was drawn from (null: no overlay, or one drawn before it was kept). */
+export function readOverlayInput(model: GraphDataModel): Record<string, unknown> | null {
+  const layer = model.getCell(ETCS_OVERLAY_LAYER_ID);
+  const raw = layer && layer.getParent() === model.getRoot() ? readAttr(layer, OVERLAY_INPUT_ATTR) : '';
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Lowest point of the drawing outside the overlay, its IDs included (where the strip starts). */
@@ -297,8 +319,34 @@ function drawingBottom(model: GraphDataModel): number {
   return bottom;
 }
 
-export const showEtcsState: Executor = async (target, input) => {
-  const model = target.graph.getDataModel();
+/** Id of the overlay cell that shows `role` (ids never contain characters the draw.io XML would change). */
+export function overlayCellId(role: string): string {
+  return `${ETCS_OVERLAY_LAYER_ID}-${role.replace(/[^A-Za-z0-9_+.-]/g, '_')}`;
+}
+
+/**
+ * The samples of curve `id` from `fromM` on (metres from the MA start): the first point is
+ * interpolated at `fromM`, so the curve starts exactly at the train front.
+ */
+export function curveFrom(samples: ReadonlyArray<{ s: number; v: Partial<Record<string, number | null>> }>, id: string, fromM: number): Array<{ s: number; v: number }> {
+  const pts = samples.filter((q) => typeof q.v[id] === 'number').map((q) => ({ s: q.s, v: q.v[id] as number }));
+  const i = pts.findIndex((q) => q.s >= fromM - 1e-9);
+  if (i < 0) return [];
+  if (i === 0 || pts[i].s - fromM < 1e-9) return pts.slice(i);
+  const a = pts[i - 1];
+  const b = pts[i];
+  const f = (fromM - a.s) / (b.s - a.s);
+  return [{ s: fromM, v: a.v + (b.v - a.v) * f }, ...pts.slice(i)];
+}
+
+export const showEtcsState: Executor = (target, input) => drawEtcsOverlay(target.graph, input);
+
+/**
+ * show_etcs_state on `graph` (also called by etcs-overlay-follow.ts when a train of the overlay moved).
+ * Synchronous inside: the model is changed before the returned promise settles.
+ */
+export async function drawEtcsOverlay(graph: Graph, input: Input): Promise<Omit<ToolOutcome, 'edits'>> {
+  const model = graph.getDataModel();
   if (input.clear === true) {
     const layer = model.getCell(ETCS_OVERLAY_LAYER_ID);
     if (!layer) return ok('No ETCS overlay to clear', { cleared: false });
@@ -481,10 +529,12 @@ export const showEtcsState: Executor = async (target, input) => {
   // texts get a priority for the de-collision (lower = stays where it is first)
   let prio = 5;
   let vOnly = false;
+  // what the next cell shows (its id); set before each cell
+  let role = 'item';
   const vertex = (label: string, x: number, y: number, w: number, h: number, style: string, isText = false): void => {
     const cell = new Cell(label, new Geometry(x, y, w, h), parseStyleString(style));
     cell.setVertex(true);
-    cells.push({ cell, kind: isText ? 'text' : 'shape', ...(isText ? { prio, vOnly } : {}) });
+    cells.push({ cell, kind: isText ? 'text' : 'shape', role, ...(isText ? { prio, vOnly } : {}) });
   };
   const line = (pts: Pt[], style: string, label = '', pinned = false): void => {
     const geo = new Geometry();
@@ -494,7 +544,7 @@ export const showEtcsState: Executor = async (target, input) => {
     geo.points = pts.slice(1, -1).map((p) => new Point(p.x, p.y));
     const cell = new Cell(label, geo, parseStyleString(style));
     cell.setEdge(true);
-    cells.push({ cell, kind: 'line', pts, ...(pinned ? { pinned } : {}) });
+    cells.push({ cell, kind: 'line', role, pts, ...(pinned ? { pinned } : {}) });
   };
   const text = (label: string, x: number, y: number, w: number, align: 'left' | 'center' | 'right' = 'left', color = C.text): void =>
     vertex(label, x, y, w, 12, `text;html=1;fontSize=8;align=${align};verticalAlign=middle;fontColor=${color};labelBackgroundColor=none;`, true);
@@ -525,18 +575,24 @@ export const showEtcsState: Executor = async (target, input) => {
     const lo = xAt(frontKm! - (dir * err) / 1000);
     const hi = xAt(frontKm! + (dir * err) / 1000);
     const xl = Math.min(lo, hi);
+    role = 'confidence';
     vertex('', xl, rows.position - 3, Math.max(2, Math.abs(hi - lo)), 6, `rounded=0;html=1;fillColor=${C.confidence};strokeColor=${C.confidence};opacity=45;`);
+    role = 'position-text';
     positionText(`${train!.id} front ${formatChainage(frontKm!)} ±${Math.round(err)} m (LRBG ${lrbg!.id}${lrbgVia ? ` on ${lrbgVia}` : ''}${lrbgAhead ? ' ahead' : ''}, ${Math.round(since!)} m)`, xl, xl + Math.abs(hi - lo));
   } else {
+    role = 'position-text';
     positionText(`${train!.id} front ${formatChainage(frontKm!)}${lrbg ? '' : turnS !== null ? ' (position unknown: no balise group ahead after the change of orientation)' : ' (position unknown: no balise group passed)'}`, frontX, frontX);
   }
+  role = 'front';
   line([{ x: frontX, y: rows.position - 9 }, { x: frontX, y: rows.position + 9 }], `endArrow=none;html=1;strokeColor=${C.confidence};strokeWidth=2;`);
+  role = 'front-guide';
   // dotted guide from the train on the track down to its strip
   line([{ x: frontX, y: trackY + 4 }, { x: frontX, y: rows.position - 10 }], `endArrow=none;html=1;dashed=1;dashPattern=1 3;strokeColor=${C.confidence};strokeWidth=1;`, '', true);
   // MA
   if (ma) {
     const eoaX = xAt(ma.eoaKm);
     const svlX = xAt(ma.svlKm);
+    role = 'ma-arrow';
     line([{ x: frontX, y: rows.ma }, { x: eoaX, y: rows.ma }], `endArrow=block;endFill=1;endSize=5;html=1;strokeColor=${C.ma};strokeWidth=2;`);
     // the arrow in the text points the way the MA does (decreasing x: ←)
     const maText = eoaX < frontX ? `EoA ${ma.eoaId} ${formatChainage(ma.eoaKm)} ← MA` : `MA → EoA ${ma.eoaId} ${formatChainage(ma.eoaKm)}`;
@@ -548,12 +604,17 @@ export const showEtcsState: Executor = async (target, input) => {
     const maTextX = fits ? lo + 4 : dir > 0 ? Math.max(4, Math.min(lo + 4, svlX - maTextW)) : Math.max(4, svlX + 2, lo + 4);
     prio = 1;
     vOnly = true;
+    role = 'ma-text';
     text(maText, maTextX, rows.ma - 13, maTextW, 'left', C.ma);
     vOnly = false;
+    role = 'eoa';
     line([{ x: eoaX, y: rows.position - 10 }, { x: eoaX, y: rows.ma + 8 }], `endArrow=none;html=1;strokeColor=${C.eoa};strokeWidth=3;`);
+    role = 'eoa-text';
     text('EoA', eoaX - 30, rows.ma + 8, 28, 'right', C.eoa);
     if (Math.abs(svlX - eoaX) > 1) {
+      role = 'svl';
       line([{ x: svlX, y: rows.position - 10 }, { x: svlX, y: rows.ma + 8 }], `endArrow=none;html=1;dashed=1;strokeColor=${C.svl};strokeWidth=2;`);
+      role = 'svl-text';
       text('SvL', svlX + 3, rows.ma + 8, 28, 'left', C.svl);
     }
   }
@@ -564,7 +625,9 @@ export const showEtcsState: Executor = async (target, input) => {
     if (!inRange(bd.km)) continue;
     const x = xAt(bd.km);
     const announcement = bd.type === 'levelAnnouncement' || bd.type === 'rbcAnnouncement';
+    role = `border-${bd.id}`;
     line([{ x, y: rows.position - 26 }, { x, y: rows.ma + 8 }], `endArrow=none;html=1;strokeColor=#546e7a;strokeWidth=1.5;dashed=1;dashPattern=${announcement ? '1 3' : '6 2 1 2'};`);
+    role = `border-${bd.id}-text`;
     text(borderText(bd), x - 40, rows.position - 38, 80, 'center', '#546e7a');
     bordersShown.push(`${bd.id} ${borderText(bd)}`);
   }
@@ -583,6 +646,7 @@ export const showEtcsState: Executor = async (target, input) => {
       continue;
     }
     const ox = xAt(okm);
+    role = `train-${other.id}`;
     line([{ x: ox, y: rows.position - 7 }, { x: ox, y: rows.position + 7 }], 'endArrow=none;html=1;strokeColor=#78909c;strokeWidth=2;');
     const omode = typeof raw.mode === 'string' ? raw.mode : '';
     // the id once: a label that starts with it ("TR2 stands in TS2") does not repeat it
@@ -590,6 +654,7 @@ export const showEtcsState: Executor = async (target, input) => {
     const idRe = new RegExp(`^${other.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b[\\s:–-]*`, 'i');
     const rest = given.replace(idRe, '');
     const olabel = `${other.id}${omode ? ` ${omode}` : ''}${rest ? ` – ${rest}` : ''}`;
+    role = `train-${other.id}-text`;
     text(olabel, ox + 4, rows.position + 4, Math.min(200, olabel.length * 4.6 + 6), 'left', '#546e7a');
     othersShown.push(olabel);
   }
@@ -603,6 +668,7 @@ export const showEtcsState: Executor = async (target, input) => {
     const color = PROFILE_COLORS[pmode] ?? '#ef6c00';
     const xs = xAt(startKm);
     const xe = xAt(endKm);
+    role = 'profile';
     vertex('', Math.min(xs, xe), rows.profile - 3, Math.max(2, Math.abs(xe - xs)), 6, `rounded=0;html=1;fillColor=${color};strokeColor=${color};opacity=60;`);
     // RV: D_REVERSE, the most the train may run in reverse, from the front against the travel direction
     const maxRevM = pmode === 'RV' ? (typeof profileIn.maxDistanceM === 'number' ? profileIn.maxDistanceM : (rvGroup ? packetValue([rvGroup], 139, 'D_REVERSE') : null)) : null;
@@ -610,15 +676,19 @@ export const showEtcsState: Executor = async (target, input) => {
       pmode === 'RV'
         ? `RV area (P138) ${Math.round(lengthM)} m${profileCap !== null ? `, V_REVERSE ${Math.round(profileCap)} km/h` : ''}${maxRevM !== null ? `, D_REVERSE ${Math.round(maxRevM)} m` : ''}${profileInfoOnly ? ' (in RV)' : ''}`
         : `${pmode} profile (P80) ${Math.round(lengthM)} m${profileCap !== null ? `, ${Math.round(profileCap)} km/h` : ''}`;
+    role = 'profile-text';
     text(label, Math.min(xs, xe), rows.profile + 3, Math.min(230, label.length * 4.4 + 8), 'left', color);
     if (maxRevM !== null && maxRevM > 0 && !profileInfoOnly) {
       const xr = xAt(frontKm! - (dir * maxRevM) / 1000);
+      role = 'profile-reverse';
       line([{ x: frontX, y: rows.profile + 1 }, { x: xr, y: rows.profile + 1 }], `endArrow=block;endFill=0;endSize=4;html=1;strokeColor=${color};strokeWidth=1;dashed=1;dashPattern=4 2;`);
     }
     const ackM = typeof profileIn.ackM === 'number' ? profileIn.ackM : 0;
     if (ackM > 0) {
       const xa = xAt(startKm - (dir * ackM) / 1000);
+      role = 'profile-ack';
       vertex('', Math.min(xa, xs), rows.profile - 2, Math.max(2, Math.abs(xs - xa)), 4, `rounded=0;html=1;fillColor=none;strokeColor=${color};dashed=1;dashPattern=2 2;`);
+      role = 'profile-ack-text';
       text('ack', Math.min(xa, xs), rows.profile - 13, 30, 'left', color);
     }
     profileShown = {
@@ -636,14 +706,20 @@ export const showEtcsState: Executor = async (target, input) => {
   if (levelTr) {
     const color = '#546e7a';
     const xb = xAt(levelTr.km);
+    role = 'level';
     line([{ x: xb, y: rows.level - 6 }, { x: xb, y: rows.level + 6 }], `endArrow=none;html=1;strokeColor=${color};strokeWidth=2;`);
     const lv = levelTr.to ? (levelTr.to === 'NTC' || /[A-Za-z]/.test(levelTr.to) ? levelTr.to : `L${levelTr.to}`) : 'level';
     if (levelTr.ackFromKm !== null) {
       const xa = xAt(levelTr.ackFromKm);
+      role = 'level-ack';
       vertex('', Math.min(xa, xb), rows.level - 2, Math.max(2, Math.abs(xb - xa)), 4, `rounded=0;html=1;fillColor=none;strokeColor=${color};dashed=1;dashPattern=2 2;`);
       const t = `ack ${lv} (${Math.round(Math.abs(levelTr.km - levelTr.ackFromKm) * 1000)} m)`;
+      role = 'level-text';
       text(t, Math.min(xa, xb), rows.level + 3, t.length * 4.4 + 8, 'left', color);
-    } else text(`${lv} transition`, xb + 4, rows.level + 3, 70, 'left', color);
+    } else {
+      role = 'level-text';
+      text(`${lv} transition`, xb + 4, rows.level + 3, 70, 'left', color);
+    }
     levelShown = { ...(levelTr.id ? { border: levelTr.id } : {}), km: Math.round(levelTr.km * 1e4) / 1e4, ...(levelTr.ackFromKm !== null ? { ackFromKm: Math.round(levelTr.ackFromKm * 1e4) / 1e4 } : {}), ...(levelTr.to ? { to: levelTr.to } : {}) };
   }
   // SR distance (D_NVSTFF, or the distance given with M2 / packet 13)
@@ -653,9 +729,12 @@ export const showEtcsState: Executor = async (target, input) => {
     const srKm = frontKm! + (dir * input.srDistanceM) / 1000;
     const srX = xAt(srKm);
     const y = ma ? rows.ma + 8 : rows.ma;
+    role = 'sr';
     line([{ x: frontX, y }, { x: srX, y }], 'endArrow=block;endFill=0;endSize=5;html=1;strokeColor=#ef6c00;strokeWidth=1.5;dashed=1;');
+    role = 'sr-end';
     line([{ x: srX, y: y - 6 }, { x: srX, y: y + 6 }], 'endArrow=none;html=1;strokeColor=#ef6c00;strokeWidth=2;');
     const label = `SR distance ${Math.round(input.srDistanceM)} m`;
+    role = 'sr-text';
     text(label, dir > 0 ? Math.max(4, srX - label.length * 5 - 8) : srX + 4, y - 13, label.length * 5 + 6, 'left', '#ef6c00');
     srShown = { endKm: Math.round(srKm * 1e4) / 1e4 };
   }
@@ -671,9 +750,12 @@ export const showEtcsState: Executor = async (target, input) => {
     const kind = typeof raw.kind === 'string' ? raw.kind : 'info';
     const color = MARKER_COLORS[kind] ?? MARKER_COLORS.info;
     const x = xAt(km);
+    role = `marker-${markersShown.length + 1}`;
     line([{ x, y: rows.position - 12 }, { x, y: rows.ma + 10 }], `endArrow=none;html=1;strokeColor=${color};strokeWidth=2;${kind === 'override' ? 'dashed=1;' : ''}`);
+    role = `marker-${markersShown.length + 1}-dot`;
     vertex('', x - 4, rows.position - 16, 8, 8, `${kind === 'trip' ? 'triangle;direction=south;' : 'ellipse;'}html=1;fillColor=${color};strokeColor=${color};`);
     const label = typeof raw.label === 'string' && raw.label ? raw.label : kind;
+    role = `marker-${markersShown.length + 1}-text`;
     text(label, x + 6, rows.position - 18, Math.min(160, label.length * 4.6 + 6), 'left', color);
     markersShown.push(`${label} ${formatChainage(km)}`);
   }
@@ -712,31 +794,41 @@ export const showEtcsState: Executor = async (target, input) => {
   const rowsOfText = lines.reduce((n, l) => n + Math.max(1, Math.ceil(l.replace(/<[^>]+>/g, '').length / perLine)), 0);
   const dmiH = 12 + rowsOfText * 11;
   const dmiX = Math.max(4, frontX - dmiW / 2);
+  role = 'dmi';
   vertex(lines.join('<br>'), dmiX, rows.dmi, dmiW, dmiH, `rounded=1;html=1;whiteSpace=wrap;fontSize=8;align=left;spacingLeft=6;fillColor=light-dark(#f5f9ff, #1c2733);strokeColor=${C.confidence};fontColor=${C.text};`);
   let chart: Record<string, unknown> | null = null;
   // speed-distance chart
   prio = 6;
-  if (ma && ma.analysis && input.chart !== false) {
+  const chartLeft = ma?.analysis && frontM !== null ? ma.analysis.profile.svlM - frontM : Infinity;
+  if (ma?.analysis && input.chart !== false && chartLeft < 1) warnings.push('the front is at or beyond the SvL: no speed-distance chart');
+  if (ma && ma.analysis && input.chart !== false && chartLeft >= 1) {
     const top = rows.dmi + dmiH + 36;
     const h = 90;
     const samples = ma.analysis.braking.samples;
     const p = ma.analysis.profile;
     const xm = (m: number): number => xAt(ma!.entryKm + (dir * m) / 1000);
+    // the curves start at the train front (the part of the MA already run is not drawn), so they follow
+    // the train from step to step; a front before the MA start keeps the whole MA
+    const fromM = frontM !== null ? Math.max(0, Math.min(frontM, p.svlM)) : 0;
     // the curves above the line speed (EBI / EBD start above it) stay inside the chart, not across its title
     const curveMax = Math.max(0, ...samples.flatMap((q) => Object.values(q.v).filter((x): x is number => typeof x === 'number' && Number.isFinite(x))));
     const vmax = Math.max(40, ...p.ssp.map((s) => s.value ?? 0), curveMax / 1.1) * 1.15;
     const ym = (kmh: number): number => top + h - (Math.max(0, kmh) / vmax) * h;
-    const x0 = Math.min(xm(0), xm(p.svlM));
-    const x1 = Math.max(xm(0), xm(p.svlM));
+    const x0 = Math.min(xm(fromM), xm(p.svlM));
+    const x1 = Math.max(xm(fromM), xm(p.svlM));
+    role = 'chart';
     vertex('', x0, top, x1 - x0, h, 'rounded=0;html=1;fillColor=none;strokeColor=light-dark(#b0b0b0, #606060);');
     // a short MA gives a narrow chart: the legend then goes on its own row under the title
     const narrow = x1 - x0 < 260 + 230 + 10;
+    role = 'chart-title';
     text(`v (km/h) – speed / distance, ${p.title} (simplified model)`, x0, top - (narrow ? 26 : 14), 260);
+    role = 'chart-vmax';
     text(`${Math.round(vmax / 1.15)}`, x0 - 34, ym(vmax / 1.15) - 6, 30, 'right');
     const curve = (id: 'mrsp' | 'permitted' | 'sbi' | 'ebi' | 'ebd', color: string, dashed = false): number => {
-      const pts = samples.filter((q) => q.v[id] !== null && q.v[id] !== undefined).map((q) => ({ x: xm(q.s), y: ym(q.v[id]!) }));
+      const pts = curveFrom(samples, id, fromM).map((q) => ({ x: xm(q.s), y: ym(q.v) }));
       const every = Math.max(1, Math.ceil(pts.length / 60));
       const thin = pts.filter((_, i) => i % every === 0 || i === pts.length - 1);
+      role = `curve-${id}`;
       if (thin.length >= 2) line(thin, `endArrow=none;html=1;rounded=0;strokeColor=${color};strokeWidth=${id === 'mrsp' ? 1 : 1.5};${dashed ? 'dashed=1;' : ''}`);
       return thin.length;
     };
@@ -745,25 +837,31 @@ export const showEtcsState: Executor = async (target, input) => {
     const drawn = limited
       ? { mrsp: curve('mrsp', '#757575'), permitted: 0, sbi: 0, ebi: 0, ebd: 0 }
       : { mrsp: curve('mrsp', '#757575'), permitted: curve('permitted', '#2e7d32'), sbi: curve('sbi', '#f9a825', true), ebi: curve('ebi', '#ef6c00'), ebd: curve('ebd', '#d50000', true) };
+    role = 'chart-ls-ceiling';
     if (limited && ownCap !== null) line([{ x: x0, y: ym(ownCap) }, { x: x1, y: ym(ownCap) }], `endArrow=none;html=1;strokeColor=${PROFILE_COLORS.LS};strokeWidth=1.5;dashed=1;dashPattern=6 3;`);
     const legend = limited ? `— MRSP  - - LS ceiling${ownCap !== null ? ` ${Math.round(ownCap)} km/h` : ''} (no target info)` : '— permitted  - - SBI  — EBI  - - EBD  — MRSP';
+    role = 'chart-legend';
     text(legend, narrow ? x0 : x1 - 230, top - 14, 230, narrow ? 'left' : 'right');
     // the current speed at the front (on the chart's edge when the front is still before the MA start)
+    role = 'chart-speed';
     if (typeof input.speedKmh === 'number') vertex('', Math.max(x0, Math.min(x1, frontX)) - 3, ym(input.speedKmh) - 3, 6, 6, `ellipse;html=1;fillColor=${C.confidence};strokeColor=${C.confidence};`);
     // x axis: km of the line under the chart (round steps)
-    const kmA = ma.entryKm;
+    const kmA = ma.entryKm + (dir * fromM) / 1000;
     const kmB = ma.entryKm + (dir * p.svlM) / 1000;
     const step = kmTickStep(kmB - kmA, x1 - x0);
     const ticks: number[] = [];
     for (let i = Math.ceil((Math.min(kmA, kmB) - 1e-9) / step); i * step <= Math.max(kmA, kmB) + 1e-9; i++) ticks.push(Math.round(i * step * 1e4) / 1e4);
     for (const km of ticks) {
       const x = xAt(km);
+      role = `chart-tick-${formatChainage(km)}`;
       line([{ x, y: top + h }, { x, y: top + h + 4 }], 'endArrow=none;html=1;strokeColor=light-dark(#b0b0b0, #606060);');
+      role = `chart-tick-${formatChainage(km)}-text`;
       text(formatChainage(km), x - 24, top + h + 4, 48, 'center');
     }
     // the unit above the axis end, clear of the last tick label under it
+    role = 'chart-unit';
     text('km', x1 + 4, top + h - 18, 20, 'left');
-    chart = { curves: drawn, vmaxKmh: Math.round(vmax / 1.15), kmTicks: ticks, svlM: Math.round(p.svlM), ...(limited ? { lsCeilingKmh: ownCap !== null ? Math.round(ownCap) : null, targetCurves: 'not shown in LS' } : {}) };
+    chart = { curves: drawn, fromKm: Math.round(kmA * 1e4) / 1e4, vmaxKmh: Math.round(vmax / 1.15), kmTicks: ticks, svlM: Math.round(p.svlM), ...(limited ? { lsCeilingKmh: ownCap !== null ? Math.round(ownCap) : null, targetCurves: 'not shown in LS' } : {}) };
   }
 
   // texts that collide move to free rows (staggered); when that takes them up into the layout, the
@@ -781,15 +879,20 @@ export const showEtcsState: Executor = async (target, input) => {
   try {
     const old = model.getCell(ETCS_OVERLAY_LAYER_ID);
     if (old) model.remove(old);
-    const layer = overlayLayer(model);
+    const kept: Record<string, unknown> = { ...input };
+    delete kept.clear;
+    const layer = overlayLayer(model, kept);
     // stable ids: the next call (next scenario step) changes these cells instead of replacing them,
     // so the step comparison shows "changed" rather than dozens of added / removed cells
-    cells.forEach(({ cell }, i) => {
-      cell.setId(`${ETCS_OVERLAY_LAYER_ID}-${i + 1}`);
+    const seen = new Map<string, number>();
+    for (const { cell, role: r } of cells) {
+      const n = (seen.get(r) ?? 0) + 1;
+      seen.set(r, n);
+      cell.setId(overlayCellId(n === 1 ? r : `${r}-${n}`));
       model.add(layer, cell);
-    });
+    }
     for (const { edge, session } of radioEdits) {
-      applyStyleToCells(target.graph, [edge], (style) => {
+      applyStyleToCells(graph, [edge], (style) => {
         if (session === 'closed' || session === 'none') {
           if (style.rdRadioStroke === undefined) style.rdRadioStroke = style.strokeColor === undefined ? 'default' : style.strokeColor;
           style.strokeColor = '#9e9e9e';
@@ -836,4 +939,4 @@ export const showEtcsState: Executor = async (target, input) => {
     cells: cells.length,
     ...(warnings.length ? { warnings } : {}),
   });
-};
+}

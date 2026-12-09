@@ -101,6 +101,7 @@ export const STORAGE_KEYS = {
   scenarioPdfOrientation: 'rd.scenario.pdfOrientation',
   /** Scenario view "Show changes" ('1' | '0'). */
   scenarioShowChanges: 'rd.scenario.showChanges',
+  scenarioAnimate: 'rd.scenario.animate',
   /** Scenario view side panel ('collapsed' | 'open'). */
   scenarioSidePanel: 'rd.scenario.sidePanel',
   /** Test specification options `{ prefix, includeUml, format }` (scenarios/test-spec-dialog.ts). */

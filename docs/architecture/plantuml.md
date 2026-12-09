@@ -28,6 +28,9 @@ methods were dead and are removed).
 
 ## Scenario step UML -> SVG
 
+- `services/plantuml-sequence-svg.ts` draws each message in its own group `g.rd-uml-msg` (`data-msg`, `data-from-id` /
+  `data-to-id`, `data-from` / `data-to` = the participants' names, `data-label`): the scenario view plays them one by
+  one (scenarios.md, Animate).
 - `scenarios/step-uml.ts` `renderStepUml(source)`: sequence diagrams (`isSequenceDiagram`) are rendered by
   `services/plantuml-sequence-svg.ts` (a lazy chunk, loaded on the first rendering): a fuller sequence
   parser (all participant kinds, arrows, notes, refs, groups, activations, dividers, delays, autonumber) and

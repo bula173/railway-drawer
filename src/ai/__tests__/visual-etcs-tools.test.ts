@@ -24,7 +24,7 @@ async function run(name: string, input: Record<string, unknown> = {}): Promise<{
   const r = await executeAiTool(t!, name, input);
   return { ok: r.ok, summary: r.summary, result: r.result as Record<string, unknown> };
 }
-const overlayCells = (): string[] => t!.modelXml().match(/id="rd-etcs-overlay-\d+"/g) ?? [];
+const overlayCells = (): string[] => t!.modelXml().match(/<mxCell id="rd-etcs-overlay-[^"]+"/g) ?? [];
 
 describe('check_layout', () => {
   it('a clean station has no issues; a shape on a signal and a shape off the page are found; skip leaves rules out', async () => {

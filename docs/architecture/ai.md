@@ -33,7 +33,18 @@
   (the long chat system prompt is no longer sent to MCP clients); the chat system prompt names the skills and
   points to `get_skill`. `layout-lint.ts` `lintLayout(model)` = `check_layout` (label boxes from text + label
   position, placeholders resolved; routes layer, invisible anchors, containment and symbol internals skipped; rule `label-crossed` = a connector or drawn line through a label, a radio link counts up to the train's top edge; `label-overlap` counts a label inside or touching a railway symbol (marker board over an axle counter ID, balise group frame on a section ID), only plain shapes may host text; `ma-label` = the `show_etcs_state` "MA →" text beyond the SvL marker of layer `rd-etcs-overlay`). `label-placement.ts` `placeLabels(model)` (run by the Railway Script build) moves railway labels to the free candidate place with the least overlap; after a train move (`set_states` `at`) the IDs under the train move clear, and the IDs where the train stood before (e.g. an axle counter ID it pushed onto the signal below) are placed again once it has left (`labelsCoveredBy(model, trains, oldBoxes)`). Preset `radio` in `connect_cells` = the RBC–train link routed around labels (`radioWaypoints`, re-routed when a train moves). Two RBCs (RBC–RBC handover): the Railway Script parks several RBCs each over its share of the line (`build.ts`, at least 120 apart); `add_shapes` `place` takes the asked side only when the box and the corridor from the reference are free and no other RBC lies further along that row (the NRBC link), else the opposite side, below, above, with a `note`; a second radio link to the same train takes another lane / drop point (`radioWaypoints`), and the drop point moves along the train body to clear the IDs above the track.
-  `etcs-overlay-tool.ts` `show_etcs_state` (layer `rd-etcs-overlay`, ids `rd-etcs-overlay-N`, confidence =
+  `etcs-overlay-tool.ts` `show_etcs_state` (`drawEtcsOverlay(graph, input)`; layer `rd-etcs-overlay`, an `<object>` whose
+  `rdEtcsState` keeps the input as JSON (`readOverlayInput`); cell ids by what they show, `rd-etcs-overlay-<role>`
+  (`overlayCellId`: front, front-guide, position-text, confidence, ma-arrow, ma-text, eoa, svl, dmi, chart, chart-title,
+  curve-mrsp / -permitted / -sbi / -ebi / -ebd, chart-tick-<km>, border-<id>, train-<id>, marker-<n>, …; a repeated
+  role gets -2, -3), so the same thing keeps its id from step to step (step diffs say "moved / changed", the scenario
+  view glides it); the chart and its curves start at the train front (`curveFrom`: first point interpolated at the
+  front; `result.chart.fromKm`; no chart when the front is at or beyond the SvL); the overlay follows its trains in
+  the editor: `etcs-overlay-hook.ts` (setup-graph installer `etcs-overlay-follow`, after auto-occupancy, eager and
+  small) appends to the edit that moved a train of the overlay (its `train` or one of `trains`: drag, keys,
+  set_states) a redraw from the kept input (`etcs-overlay-follow.ts`, lazy: `followInput` drops the moved train's
+  frontKm / lastBalise, `refreshTrainKm` first for a drag), so one Ctrl+Z undoes both; edits of the overlay itself
+  and RootChange never trigger it; confidence =
   Q_LOCACC + odometry % since the LRBG, MA from `buildSpeedProfile` / `analyseSpeedProfile`). Trains move via
   `applyMoves` (`step-actions.ts`) so route states survive; `follow: true` plans the infrastructure changes by km
   along the train's path in `src/railway/train-follow.ts` (`planTrainFollow`: sections under the new extent occupied,
