@@ -113,7 +113,9 @@
   `openai.ts` (Chat Completions + function calling, SSE or plain JSON; OpenAI, Azure (deployment URL, `api-key`),
   Mistral, OpenRouter, Groq, DeepSeek, xAI, custom/Ollama), `gemini.ts` (`streamGenerateContent?alt=sse`,
   `parametersJsonSchema` sanitized, functionCall / functionResponse, parts with thought signatures sent back unchanged);
-  `http.ts` (SSE reader, status -> kind, key scrubbed from messages). `providers/catalog.ts`: provider metadata (family,
+  `http.ts` (SSE reader, status -> kind, key scrubbed from messages); `host.ts` (embed mode: the request goes to the host
+  page by postMessage through `src/ai/host-ai.ts`, one answer per step, `HostProviderError` messages for the user; see
+  [embed.md](embed.md) "AI through the host"). `providers/catalog.ts`: provider metadata (family,
   base URL, suggested models, CORS note, `isValidBaseUrl`: https or http only to localhost/127.0.0.1 = CSP).
   `chat/settings.ts`: localStorage `rd.ai.settings` (`provider`, per-provider `{apiKey, model, baseUrl, deployment,
   apiVersion}`, effort, maxTokens, confirmChanges, confirmRemoteChanges; legacy Anthropic-only settings migrate). Confirm mode applies, shows a diffSnapshots summary and waits Keep/Discard
@@ -161,7 +163,8 @@
   analysis/ranking PL/EN, id mapping), system prompt, chat loop against a fake SSE Messages API incl. the template-first
   flow, protocol/relay, MCP endpoint over HTTP (tool list), local bridge + headless file incl. scenarios),
   `providers.test.ts` (adapters with fetch mocked: request shape incl. tools, streamed tool calls, multi-turn results,
-  Azure / custom URLs, Gemini schema + thought signatures, error mapping), `ai-panel-ui.test.ts` (groups, API block),
+  Azure / custom URLs, Gemini schema + thought signatures, error mapping), `host-ai.test.ts` (AI through the host page),
+  `ai-panel-ui.test.ts` (groups, API block, host mode),
   `tests/e2e/ai.spec.ts`, `tests/e2e/ai-scenarios.spec.ts`, `tests/e2e/ai-providers.spec.ts` (OpenAI-compatible on
   localhost and Gemini, mocked, one tool call end to end); the AI panel is in theme-contrast.
 - Print sheets: `set_title_block` / `export_sheets` run on `AiTarget.setTitleBlock` / `exportSheets` (app-target.ts -> lazy `src/print/ui/ai-sheets.ts`); see [print-sheets.md](print-sheets.md).

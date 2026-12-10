@@ -8,7 +8,8 @@
  * Like almos behind Cloudflare Access: a sandboxed page's fetch()/XHR carry no cookies, so the server answers every
  * fetch/XHR (`Sec-Fetch-Dest: empty`) with a redirect to a login page. The embed build makes none: the railway
  * libraries, stencil sets and templates are in its chunks (src/core/public-text.ts), and the palettes load.
- * Also ReqManTool's window mode: the page opened with window.open and served with the CSP `sandbox …`.
+ * Also ReqManTool's window mode: the page opened with window.open and served with the CSP `sandbox …`, and AI
+ * through the host (ALM OS): `ai-config`, the editor's `ai-request` answered by the host page, no network request.
  * Needs the package (in CI the e2e job runs `npm run build:embed`); skipped locally when it is not built.
  */
 import { expect, test } from '@playwright/test';
@@ -185,5 +186,80 @@ test('the built package in a window of its own (window.open, CSP sandbox): Save 
   await send(page, { action: 'export', format: 'xmlpng', xml: saved.xml, scale: 1, border: 8, background: '#ffffff' });
   expect(exportedPng(String((await waitFor(page, 'export')).data)).mxfile).toBe(saved.xml);
   await closed;
+  expectClean(seen);
+});
+
+const AI_SCRIPT = `railwayScript: 1
+name: AI line
+tracks:
+  - { id: T1, startKm: 0.000, endKm: 2.000 }
+signals:
+  - { id: S1, track: T1, at: 0.300, direction: nominal, type: main, aspects: 3 }
+`;
+
+test('AI through the host: ai-config shows the AI view, the turn goes out as ai-request / ai-response (tool round trip), Stop posts ai-cancel, no network request', async ({ page }) => {
+  const seen = watch(page);
+  await page.goto(`${origin}${PLUGIN}view/index.html`);
+  await waitFor(page, 'init');
+  const frame = page.frameLocator('#editor');
+  const aiTab = frame.locator('[data-right-panel="ai"]');
+  // no ai-config: no AI (as before)
+  await expect(aiTab).toBeHidden();
+
+  await send(page, { action: 'ai-config', available: true, provider: 'anthropic', model: 'claude-opus-5-5', maxTokens: 8192, label: 'ALM OS' });
+  await expect(aiTab).toBeVisible();
+  await aiTab.click();
+  const panel = frame.locator('[data-testid="ai-panel"]');
+  await expect(panel.locator('[data-testid="ai-host-note"]')).toHaveText("AI through ALM OS: anthropic claude-opus-5-5; your administrator's key; requests are recorded.");
+  // no key fields, no MCP pairing
+  await expect(panel.locator('[data-testid="ai-api"], [data-testid="ai-connect"]')).toHaveCount(0);
+
+  await panel.locator('[data-testid="ai-input"]').fill('Draw a line with one signal');
+  await panel.locator('[data-testid="ai-send"]').click();
+  const first = await waitFor(page, 'ai-request');
+  const request = first.request as { system: string; tools: Array<{ name: string }>; messages: unknown[]; max_tokens?: number };
+  expect(typeof first.id).toBe('string');
+  expect(request.system.length).toBeGreaterThan(1000);
+  expect(request.tools.map((t) => t.name)).toContain('apply_railway_script');
+  expect(request.messages).toEqual([{ role: 'user', text: 'Draw a line with one signal' }]);
+  expect(request.max_tokens).toBe(8192);
+
+  // a late answer to an unknown id is ignored
+  await send(page, { action: 'ai-response', id: 'ai-unknown', ok: true, result: { text: 'ignored', tool_calls: [], stop: 'end', usage: {}, model: 'm' } });
+  await send(page, {
+    action: 'ai-response',
+    id: first.id,
+    ok: true,
+    result: { text: 'Drawing it.', tool_calls: [{ id: 'call_1', name: 'apply_railway_script', input: { script: AI_SCRIPT } }], stop: 'tool_use', usage: { input_tokens: 100, output_tokens: 20 }, model: 'claude-opus-5-5' },
+  });
+  const second = await waitFor(page, 'ai-request', 2);
+  const messages = (second.request as { messages: Array<Record<string, unknown>> }).messages;
+  expect(messages.slice(1, 2)).toEqual([{ role: 'assistant', text: 'Drawing it.', tool_calls: [{ id: 'call_1', name: 'apply_railway_script', input: { script: AI_SCRIPT } }] }]);
+  const results = messages[2].results as Array<{ call_id: string; ok: boolean }>;
+  expect(messages[2].role).toBe('tool');
+  expect(results.map((r) => [r.call_id, r.ok])).toEqual([['call_1', true]]);
+  await send(page, { action: 'ai-response', id: second.id, ok: true, result: { text: 'Done: track T1 with signal S1.', tool_calls: [], stop: 'end', usage: {}, model: 'claude-opus-5-5' } });
+  await expect(panel.locator('.rd-ai-assistant').last()).toHaveText('Done: track T1 with signal S1.');
+  await expect(frame.locator('[data-testid="embed-bar"]')).toHaveAttribute('data-modified', 'true');
+
+  // a host error is shown as text
+  await panel.locator('[data-testid="ai-input"]').fill('Again');
+  await panel.locator('[data-testid="ai-send"]').click();
+  const third = await waitFor(page, 'ai-request', 3);
+  await send(page, { action: 'ai-response', id: third.id, ok: false, error: { kind: 'rate_limit', message: 'slow down', retryAfter: 30 } });
+  await expect(panel.locator('.rd-ai-error').last()).toHaveText('Too many AI requests for now: try again in 30 s (ALM OS).');
+
+  // Stop: the host is told
+  await panel.locator('[data-testid="ai-input"]').fill('And again');
+  await panel.locator('[data-testid="ai-send"]').click();
+  const fourth = await waitFor(page, 'ai-request', 4);
+  await panel.locator('[data-testid="ai-stop"]').click();
+  expect((await waitFor(page, 'ai-cancel')).id).toBe(fourth.id);
+  await expect(panel.locator('[data-testid="ai-send"]')).toBeVisible();
+
+  // the host withdraws AI: the view goes back to Properties
+  await send(page, { action: 'ai-config', available: false });
+  await expect(aiTab).toBeHidden();
+  await expect(frame.locator('#ai-panel')).toBeHidden();
   expectClean(seen);
 });

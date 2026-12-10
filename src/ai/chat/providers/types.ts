@@ -105,3 +105,11 @@ export class ProviderError extends Error {
     this.name = 'ProviderError';
   }
 }
+
+/** An error of AI through the host page: its message is already written for the user (host.ts). */
+export class HostProviderError extends ProviderError {
+  constructor(kind: ProviderErrorKind, message: string, provider: string) {
+    super(kind, message, provider);
+    this.name = 'HostProviderError';
+  }
+}

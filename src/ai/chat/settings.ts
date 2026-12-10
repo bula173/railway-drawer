@@ -161,6 +161,8 @@ export function activeProvider(settings: AiSettings): ActiveProvider {
 /** What is still missing before the chat can send ('' = ready). */
 export function missingForChat(settings: AiSettings): string {
   const { info, config, baseUrl, model } = activeProvider(settings);
+  // the host page decides the model and holds the key
+  if (info.family === 'host') return '';
   if (info.keyRequired && !config.apiKey) return 'API key';
   if (info.baseUrlField === 'required' && !baseUrl) return info.azure ? 'endpoint' : 'base URL';
   if (info.azure && !config.deployment) return 'deployment';

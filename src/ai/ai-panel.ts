@@ -7,8 +7,11 @@
  *        setup script generator with the pairing controls; lazy setup-script/setup-ui.ts) and
  *        "Connect AI API" (provider, key stored only in this browser, model; lazy chat/api-ui.ts).
  *        Tool calls from the chat and from MCP clients run through the same runner on the ACTIVE tab.
+ *        Host mode (embed mode, AI through the host page: host-ai.ts): no key, no MCP, settings only in
+ *        memory; a note says whose key and model answer.
  */
 import './ai-panel.css';
+import { EMBED_MODE } from '../config/embed-mode';
 import { STORAGE_KEYS } from '../core/storage-keys';
 import { getStorage } from '../core/safe-storage';
 import { renderMarkdown, sanitizeHtml } from '../scenarios/markdown';
@@ -24,9 +27,10 @@ import type { ApiSettingsBlock } from './chat/api-ui';
 import { ChatSession, describeApiError } from './chat/chat-loop';
 import type { ToolCall } from './chat/chat-loop';
 import type { AdapterLoader } from './chat/providers/load';
-import { activeProvider, missingForChat, readSettings, writeSettings } from './chat/settings';
+import { activeProvider, defaultSettings, missingForChat, readSettings, writeSettings } from './chat/settings';
 import type { AiSettings } from './chat/settings';
 import { buildSystemPrompt } from './system-prompt';
+import { hostAiChannel, onHostAiChannel } from './host-ai';
 import { getToolDef } from './tool-defs';
 import { executeAiTool } from './tools';
 import type { ToolOutcome } from './tools';
@@ -49,6 +53,8 @@ export interface AiPanelOptions {
   loadAdapter?: AdapterLoader;
   /** Site origin for the remote MCP URLs (default location.origin). */
   origin?: string;
+  /** AI through the host page only (default: embed mode). */
+  hostMode?: boolean;
 }
 
 export interface AiPanel {
@@ -132,10 +138,12 @@ function group(title: string, testId: string, open: boolean, onToggle: (open: bo
 export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): AiPanel {
   const { tabManager } = options;
   const origin = options.origin ?? window.location.origin;
-  let settings: AiSettings = readSettings();
+  const hostMode = options.hostMode ?? EMBED_MODE;
+  // host mode: the host's provider (host.ts), settings in memory only (an embedded editor has no storage)
+  let settings: AiSettings = hostMode ? { ...defaultSettings(), provider: 'host' } : readSettings();
   const saveSettings = (next: AiSettings): void => {
     settings = next;
-    if (!writeSettings(settings)) options.notify?.error('The browser did not allow saving the AI settings (they last until the page is closed).');
+    if (!hostMode && !writeSettings(settings)) options.notify?.error('The browser did not allow saving the AI settings (they last until the page is closed).');
     updateComposer();
   };
   const chat = new ChatSession(buildSystemPrompt(), () => settings, { fetchImpl: options.fetchImpl, loadAdapter: options.loadAdapter });
@@ -220,11 +228,15 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
     const running = chat.running;
     sendBtn.hidden = running;
     stopBtn.hidden = !running;
-    const missing = missingForChat(settings);
+    const missing = hostMode ? (hostAiChannel() ? '' : 'host') : missingForChat(settings);
     sendBtn.disabled = missing !== '';
     undoBtn.disabled = running || turnEdits.every((t) => t.edits.length === 0);
     resetBtn.disabled = running;
-    keyHint.textContent = missing
+    keyHint.textContent = hostMode
+      ? missing
+        ? 'AI is turned off by the host page.'
+        : ''
+      : missing
       ? `Choose a provider and add your ${missing === 'API key' ? 'API key' : `${activeProvider(settings).info.label} ${missing}`} in Connect AI API to chat. MCP clients (Connect via MCP to local app) don't need a key.`
       : '';
     keyHint.hidden = !missing;
@@ -299,7 +311,9 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
   const send = async (): Promise<void> => {
     const text = input.value.trim();
     if (!text || chat.running) return;
-    if (missingForChat(settings)) {
+    if (hostMode) {
+      if (!hostAiChannel()) return;
+    } else if (missingForChat(settings)) {
       openApiSettings();
       return;
     }
@@ -512,7 +526,7 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
   confirmRemoteBox.addEventListener('change', () => saveSettings({ ...settings, confirmRemoteChanges: confirmRemoteBox.checked }));
   confirmRemoteLabel.append(confirmRemoteBox, document.createTextNode(' Confirm changes from remote MCP clients (Keep / Discard)'));
   mcp.body.append(connectIntro, setupBody, confirmRemoteLabel);
-  const stored = readRemotePairing();
+  const stored = hostMode ? null : readRemotePairing();
   if (stored) startRemote(stored);
 
   // ------------------------------------------------------------------ group 2: Connect AI API
@@ -544,10 +558,37 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
     void loadApi().then(() => apiBlock?.focusMissing());
   };
 
-  root.append(log, composer, mcp.box, api.box);
+  // ------------------------------------------------------------------ host mode: whose AI answers
+  const hostBox = el('div', 'rd-ai-section rd-ai-host');
+  hostBox.dataset.testid = 'ai-host';
+  const hostNote = el('p', 'rd-ai-note');
+  hostNote.dataset.testid = 'ai-host-note';
+  const confirmHostLabel = el('label', 'rd-ai-check');
+  const confirmHostBox = el('input');
+  confirmHostBox.type = 'checkbox';
+  confirmHostBox.dataset.testid = 'ai-confirm-changes';
+  confirmHostBox.checked = settings.confirmChanges;
+  confirmHostBox.addEventListener('change', () => saveSettings({ ...settings, confirmChanges: confirmHostBox.checked }));
+  confirmHostLabel.append(confirmHostBox, document.createTextNode(' Confirm each change (Keep / Discard)'));
+  hostBox.append(hostNote, confirmHostLabel);
+  const renderHost = (): void => {
+    const channel = hostAiChannel();
+    const model = channel ? [channel.config.provider, channel.config.model].filter(Boolean).join(' ') : '';
+    hostNote.textContent = channel
+      ? `AI through ${channel.config.label}${model ? `: ${model}` : ''}; your administrator's key; requests are recorded.`
+      : 'AI is turned off by the host page.';
+    updateComposer();
+  };
+  const stopHostWatch = hostMode ? onHostAiChannel(renderHost) : (): void => undefined;
+
+  if (hostMode) root.append(log, composer, hostBox);
+  else root.append(log, composer, mcp.box, api.box);
   container.append(root);
-  if (mcp.box.open) loadSetup();
-  if (api.box.open) void loadApi();
+  if (hostMode) renderHost();
+  else {
+    if (mcp.box.open) loadSetup();
+    if (api.box.open) void loadApi();
+  }
   updateComposer();
 
   return {
@@ -555,6 +596,7 @@ export function mountAiPanel(container: HTMLElement, options: AiPanelOptions): A
     focus: () => input.focus(),
     destroy: () => {
       stop();
+      stopHostWatch();
       remote?.client.close();
       localClient?.close();
       root.remove();

@@ -6,10 +6,13 @@
  *        are suggestions: the model field is free text.
  */
 
-export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'mistral' | 'azure' | 'openrouter' | 'groq' | 'deepseek' | 'xai' | 'custom';
+export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'mistral' | 'azure' | 'openrouter' | 'groq' | 'deepseek' | 'xai' | 'custom' | 'host';
 
-/** Wire format: Anthropic Messages, OpenAI Chat Completions (function calling) or Gemini generateContent. */
-export type ProviderFamily = 'anthropic' | 'openai' | 'gemini';
+/**
+ * Wire format: Anthropic Messages, OpenAI Chat Completions (function calling) or Gemini generateContent; `host`:
+ * the host page asks its provider for us (embed mode, host.ts).
+ */
+export type ProviderFamily = 'anthropic' | 'openai' | 'gemini' | 'host';
 
 export interface ModelOption {
   id: string;
@@ -200,7 +203,25 @@ export const PROVIDERS: readonly ProviderInfo[] = [
 
 export const DEFAULT_PROVIDER: ProviderId = 'anthropic';
 
+/**
+ * AI through the host page (embed mode): not one of PROVIDERS (never offered in Connect AI API, never read from
+ * stored settings); the host decides provider, model and key.
+ */
+export const HOST_PROVIDER: ProviderInfo = {
+  id: 'host',
+  label: 'ALM OS',
+  family: 'host',
+  baseUrl: '',
+  baseUrlField: 'none',
+  keyRequired: false,
+  keyPlaceholder: '',
+  models: [],
+  images: true,
+  note: 'The host page asks its AI provider with its administrator\'s key.',
+};
+
 export function providerInfo(id: ProviderId): ProviderInfo {
+  if (id === 'host') return HOST_PROVIDER;
   return PROVIDERS.find((p) => p.id === id) ?? PROVIDERS[0];
 }
 

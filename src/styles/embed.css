@@ -2,7 +2,8 @@
  * Embed mode (?embed=1, html.rd-embed; src/ui/embed, docs/architecture/embed.md): the host page's
  * diagram editor. One document (no tab bar, no File > New / Open / imports into new tabs), no browser
  * storage (no save status, no templates saved in the browser) and no network features (sharing,
- * cloud storage, AI, PlantUML server, libraries by URL, comparisons). The embed bar takes the place
+ * cloud storage, PlantUML server, libraries by URL, comparisons). AI only when the host offers it
+ * (html.rd-embed-ai after `ai-config`; requests go to the host, never to the network). The embed bar takes the place
  * of the Share button.
  */
 .rd-embed #tabs-container,
@@ -22,8 +23,8 @@
     [data-action='print'],
     [data-action='scenarioFromDescription']
   ),
-.rd-embed [data-right-panel='ai'],
-.rd-embed #ai-panel,
+.rd-embed:not(.rd-embed-ai) [data-right-panel='ai'],
+.rd-embed:not(.rd-embed-ai) #ai-panel,
 .rd-embed .rd-tpl-popover-item[data-action='open'],
 .rd-embed .rd-tpl-save,
 .rd-embed .rd-dp-add-menu [data-action='url'],

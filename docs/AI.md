@@ -248,6 +248,16 @@ dialog says what is missing and **Open the AI tab** leads to Connect AI API; not
 read from the AI settings only (never logged, never stored elsewhere). MCP clients get the same workflow
 as the prompt `scenario-from-description {description, language}`.
 
+### AI through ALM OS (embedded editor)
+
+When Railway Drawer is embedded in ALM OS (0.12.0-beta.29 or later) and the administrator has set up the diagram AI
+(ALM OS ▸ Tools ▸ Railway Drawer), the **AI** tab appears in the embedded editor. ALM OS holds the one provider key on
+its server and decides who may use it; the editor sends each model request to ALM OS by postMessage and never sees a
+key. The panel then has no Connect AI API and no MCP pairing; it says "AI through ALM OS: <provider> <model>; your
+administrator's key; requests are recorded". Answers are not streamed (each step arrives whole). Errors come from ALM
+OS: not allowed for your role, not set up, too many requests (try again in N s), the provider failed. Settings (Confirm
+each change) last only while the editor is open. Details: [architecture/embed.md](architecture/embed.md).
+
 ### Security of the key
 
 - Stored only in this browser: localStorage `rd.ai.settings` (`{ provider, providers: { <id>: { apiKey,
@@ -462,7 +472,8 @@ page reload).
 - `src/ai/app-target.ts` (active tab), `src/ai/ai-panel.ts` + `.css`, `src/ai/install-ai.ts` (main chunk)
 - `src/ai/setup-script/` (setup script: `generate.ts`, `detect.ts`, `setup-ui.ts` + `.css`, lazy)
 - `src/ai/chat/chat-loop.ts` (neutral tool loop), `chat/settings.ts`, `chat/api-ui.ts` (Connect AI API, lazy),
-  `chat/providers/` (`catalog.ts`, `types.ts`, `http.ts`, `load.ts`; lazy adapters `anthropic.ts`, `openai.ts`, `gemini.ts`)
+  `chat/providers/` (`catalog.ts`, `types.ts`, `http.ts`, `load.ts`; lazy adapters `anthropic.ts`, `openai.ts`, `gemini.ts`,
+  `host.ts`); `src/ai/host-ai.ts` (AI through the host page in embed mode)
 - `src/ai/bridge/protocol.ts`, `relay.ts`, `client.ts`, `pairing.ts`; `src/ai/mcp/mcp-server.ts`, `mcp/http.ts`
 - `worker/index.ts`, `worker/ai-bridge.ts`, `worker/env.ts`, `worker/tsconfig.json`; `wrangler.jsonc`
 - `tools/mcp-local/` (Node stdio server: `src/main.ts`, `src/bridge-server.ts`, `src/headless.ts`, `vite.config.ts`)

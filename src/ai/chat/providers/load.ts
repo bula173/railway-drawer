@@ -14,6 +14,8 @@ export const loadAdapter: AdapterLoader = (family) => {
       return import('./anthropic').then((m) => m.anthropicAdapter);
     case 'gemini':
       return import('./gemini').then((m) => m.geminiAdapter);
+    case 'host':
+      return import('./host').then((m) => m.hostAdapter);
     default:
       return import('./openai').then((m) => m.openAiAdapter);
   }

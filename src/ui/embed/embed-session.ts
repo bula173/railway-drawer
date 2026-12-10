@@ -10,9 +10,13 @@
  *   the host answers with `export` (`xmlpng`): the first page as PNG with the file in its `mxfile` text chunk.
  * - `status` shows the host's message; `modified: false` marks the saved file as the unsaved-changes base.
  * - Close posts `exit`; with unsaved changes it asks first and posts `exit` with `modified: true`.
+ * - `ai-config` (`available: true`) installs the AI panel (lazy, as in the standalone app) with AI through the
+ *   host: its requests go out as `ai-request` / `ai-cancel`, `ai-response` answers them (src/ai/host-ai.ts).
  * See docs/architecture/embed.md.
  */
 import { InternalEvent } from '@maxgraph/core';
+import { HostAiRequests, setHostAiChannel } from '../../ai/host-ai';
+import { installAi } from '../../ai/install-ai';
 import { askConfirm } from '../../core/confirm';
 import { ProjectService } from '../../services/project-service';
 import { bytesToPngDataUrl, pngDataUrlToBytes, readPngMxfile, writePngMxfile } from '../../services/png-mxfile';
@@ -29,7 +33,13 @@ import {
   parseEmbedAction,
   utf8Bytes,
 } from './embed-protocol';
-import type { EmbedEvent, EmbedExportAction, EmbedLoadAction, EmbedOptions, EmbedStatusAction, EmbedTexts } from './embed-protocol';
+import type { EmbedAiConfigAction, EmbedEvent, EmbedExportAction, EmbedLoadAction, EmbedOptions, EmbedStatusAction, EmbedTexts } from './embed-protocol';
+
+/** `<html>` class while the host offers AI: shows the AI view (src/styles/embed.css). */
+export const EMBED_AI_CLASS = 'rd-embed-ai';
+
+/** The AI panel is installed once per page (its view stays; a later `available: false` hides it). */
+let aiInstalled = false;
 
 /** How long a host status message stays in the embed bar. */
 const STATUS_MS = 4000;
@@ -90,6 +100,8 @@ export class EmbedSession {
   private readonly statusEl: HTMLElement;
   private readonly buttons: Record<'save' | 'saveAndExit' | 'exit', HTMLButtonElement>;
   private readonly stopWatching: () => void;
+  /** AI requests in flight to the host. */
+  private readonly ai = new HostAiRequests((message) => this.post(message));
 
   constructor(
     private readonly tabManager: TabManager,
@@ -120,6 +132,9 @@ export class EmbedSession {
 
   destroy(): void {
     if (activeSession === this) setActiveSession(null);
+    this.ai.failAll({ kind: 'network', message: 'The editor session ended.' });
+    setHostAiChannel(null);
+    document.documentElement.classList.remove(EMBED_AI_CLASS);
     this.host.self.removeEventListener('message', this.onMessage);
     this.host.self.removeEventListener('pagehide', this.onPageHide);
     this.stopWatching();
@@ -145,8 +160,30 @@ export class EmbedSession {
     if (!action) return;
     if (action.action === 'load') void this.load(action);
     else if (action.action === 'export') void this.exportImage(action);
+    else if (action.action === 'ai-config') this.aiConfig(action);
+    else if (action.action === 'ai-response') this.ai.receive(action);
     else this.status(action);
   };
+
+  /** The host offers AI through itself, or withdraws it. */
+  private aiConfig(action: EmbedAiConfigAction): void {
+    const root = document.documentElement;
+    if (!action.available) {
+      this.ai.failAll({ kind: 'not_configured', message: 'AI was turned off.' });
+      setHostAiChannel(null);
+      root.classList.remove(EMBED_AI_CLASS);
+      // the AI view was shown: back to Properties
+      if (document.getElementById('ai-panel')?.hidden === false) document.querySelector<HTMLElement>('[data-right-panel="properties"]')?.click();
+      return;
+    }
+    setHostAiChannel(this.ai.channel({ provider: action.provider, model: action.model, maxTokens: action.maxTokens, label: action.label }));
+    root.classList.add(EMBED_AI_CLASS);
+    document.querySelector('[data-right-panel="ai"]')?.setAttribute('title', `AI assistant: describe the drawing (AI through ${action.label})`);
+    if (!aiInstalled) {
+      aiInstalled = true;
+      installAi(this.tabManager, globalNotificationManager);
+    }
+  }
 
   // ------------------------------------------------------------------ actions
 

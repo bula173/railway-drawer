@@ -3,7 +3,15 @@ import { PNG } from 'pngjs';
 import { setConfirmProvider } from '../../../core/confirm';
 import { bytesToPngDataUrl, pngDataUrlToBytes, readPngMxfile, writePngMxfile } from '../../../services/png-mxfile';
 import type { TabManager } from '../../tabs';
-import { EmbedSession, hostOf } from '../embed-session';
+import { hostAiChannel } from '../../../ai/host-ai';
+import { EMBED_AI_CLASS, EmbedSession, hostOf } from '../embed-session';
+
+const ai = vi.hoisted(() => ({ installs: 0 }));
+vi.mock('../../../ai/install-ai', () => ({
+  installAi: () => {
+    ai.installs++;
+  },
+}));
 
 /** A small real PNG as a data URL (jsdom has no canvas: it stands for the rendered diagram). */
 function pngDataUrl(): string {
@@ -284,4 +292,41 @@ describe('EmbedSession (draw.io embed JSON protocol)', () => {
       expect(h.events('exit')).toEqual([]);
     });
   });
+
+  describe('AI through the host', () => {
+    it('ai-config installs the AI view once and publishes the channel; requests go out and answers come back', async () => {
+      const { h } = start();
+      expect(hostAiChannel()).toBeNull();
+      h.send({ action: 'ai-config', available: true, provider: 'anthropic', model: 'm', maxTokens: 100, label: 'ALM OS' });
+      h.send({ action: 'ai-config', available: true, provider: 'anthropic', model: 'm2', maxTokens: 100, label: 'ALM OS' });
+      expect(ai.installs).toBe(1);
+      expect(document.documentElement.classList.contains(EMBED_AI_CLASS)).toBe(true);
+      const channel = hostAiChannel();
+      expect(channel?.config).toEqual({ provider: 'anthropic', model: 'm2', maxTokens: 100, label: 'ALM OS' });
+
+      const pending = channel!.request({ system: 's', tools: [], messages: [] }, new AbortController().signal);
+      const [request] = h.events('ai-request');
+      expect(request).toMatchObject({ event: 'ai-request', target: '*', request: { system: 's' } });
+      // only the host's answers count
+      h.send({ action: 'ai-response', id: request.id, ok: true, result: { text: 'not from the host' } }, {});
+      h.send({ action: 'ai-response', id: request.id, ok: true, result: { text: 'hi' } });
+      await expect(pending).resolves.toMatchObject({ text: 'hi' });
+    });
+
+    it('available: false withdraws the channel and fails what is in flight; so does the end of the session', async () => {
+      const { h, session } = start();
+      h.send({ action: 'ai-config', available: true, label: 'ALM OS' });
+      const pending = hostAiChannel()!.request({ system: 's', tools: [], messages: [] }, new AbortController().signal);
+      h.send({ action: 'ai-config', available: false });
+      await expect(pending).rejects.toMatchObject({ error: { kind: 'not_configured' } });
+      expect(hostAiChannel()).toBeNull();
+      expect(document.documentElement.classList.contains(EMBED_AI_CLASS)).toBe(false);
+
+      h.send({ action: 'ai-config', available: true, label: 'ALM OS' });
+      session.destroy();
+      expect(hostAiChannel()).toBeNull();
+      expect(document.documentElement.classList.contains(EMBED_AI_CLASS)).toBe(false);
+    });
+  });
 });
+

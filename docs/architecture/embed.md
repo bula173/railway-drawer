@@ -11,9 +11,10 @@ package is served (relative base, any path). Other draw.io parameters (`spin`, `
 `lockdown`, `pwa`, `plugins`, `modified`, …) are accepted and ignored.
 
 - `src/config/embed-mode.ts` `EMBED_MODE` (`?embed=1`). `main.ts` adds the class `rd-embed` to `<html>`; boot
-  differences are in [boot.md](boot.md): no start card, no sharing / `#R` links, no AI panel, a `TabManager` without
-  autosave and without cache restore (nothing in browser storage: the frame has none).
-- `src/styles/embed.css` (under `.rd-embed`) hides the tabs, the save status, Share, the AI panel, the network and
+  differences are in [boot.md](boot.md): no start card, no sharing / `#R` links, no AI panel at boot (only when the host
+  offers AI through itself, below), a `TabManager` without autosave and without cache restore (nothing in browser
+  storage: the frame has none).
+- `src/styles/embed.css` (under `.rd-embed`) hides the tabs, the save status, Share, the AI panel (unless `rd-embed-ai`), the network and
   multi-document menu items (New, Open, Save As, Save As Template, imports, Compare, Share, Print, scenario from
   description), template open / save, palette "from URL" and the scenario editor's server buttons. The editor itself
   (palettes, data, checks, scenarios, Railway Script) stays.
@@ -33,12 +34,16 @@ tab. Messages are JSON strings; the editor only accepts messages whose `source` 
 | `{event:'save', xml, exit}` | Save (`exit:false`, also Ctrl+S / File > Save), Save and close (`exit:true`) |
 | `{event:'export', format, data, xml, message}` | after an `export` action; `data` is a PNG data URL, `message` the action |
 | `{event:'exit', modified}` | Close (with unsaved changes only after "Close without saving") |
+| `{event:'ai-request', id, request}` | a model request of the AI chat (only after `ai-config` with `available:true`; below) |
+| `{event:'ai-cancel', id}` | Stop (or the editor's 330 s timeout) for a request in flight |
 
 | Host -> editor | Effect |
 |---|---|
 | `{action:'load', xml \| xmlpng, title?, saveAndExit?, noSaveBtn?, noExitBtn?}` | replaces the document. `xml`: `<mxfile>` or a bare `<mxGraphModel>`; `''` = new empty diagram. `xmlpng`: PNG data URL carrying the file (`src/services/png-mxfile.ts`: tEXt / zTXt / iTXt `mxfile`). Resets "modified". |
 | `{action:'export', format:'xmlpng' \| 'png', xml?, scale?, border?, background?}` | renders the page (`renderXmlToPng`, defaults scale 1, border 0, white) and, for xmlpng, writes the file into a tEXt `mxfile` chunk before the first IDAT (`encodeURIComponent`, as draw.io; ReqManTool's reader stops at IDAT). |
 | `{action:'status', message?, modified?}` | shows `message` for 4 s; `modified:false` marks the last sent file as saved |
+| `{action:'ai-config', available, provider?, model?, maxTokens?, label?}` | `available:true`: AI through the host (below); `false` (or never sent): no AI |
+| `{action:'ai-response', id, ok:true, result}` / `{action:'ai-response', id, ok:false, error}` | the answer to one `ai-request` |
 
 Everything else (`configure`, `merge`, `dialog`, `prompt`, `template`, `draft`, other export formats, `autosave`) is
 ignored. The bar (`.rd-embed-bar` in the top bar: status, Save / Save and close / Close as commands `embedSave`,
@@ -49,6 +54,34 @@ notification; exports are checked against ReqManTool's 2,800,000-character data 
 Saved files are the app's normal project XML (`<mxfile>` with the draw.io pages and the app's sections): plain draw.io
 files round-trip losslessly (unknown shapes, `image=data:image/png,…` styles), guarded by
 `src/services/__tests__/drawio-compat.test.ts` like any file.
+
+## AI through the host (ALM OS)
+
+Not part of draw.io's protocol: an addition of this editor, used by ALM OS ≥ 0.12.0-beta.29 (its admin holds ONE
+provider key on the server; roles decide who may use it). Nothing changes for a host that never sends `ai-config`.
+
+- `{action:'ai-config', available:true, provider, model, maxTokens, label}` (`label` e.g. `ALM OS`): `embed-session.ts`
+  publishes a channel (`src/ai/host-ai.ts` `setHostAiChannel`), adds `rd-embed-ai` to `<html>` (the AI view shows,
+  `embed.css`) and installs the AI panel once (`installAi`, lazy as in the standalone app). A later `ai-config` replaces
+  provider / model / cap; `available:false` withdraws it (requests in flight fail, the view hides, Properties is shown).
+- The panel (`ai-panel.ts` host mode, default in embed mode): no Connect AI API (no key fields), no Connect via MCP /
+  pairing; settings in memory only; the note "AI through <label>: <provider> <model>; your administrator's key; requests
+  are recorded" and Confirm each change. The chat's provider is the `host` family (`src/ai/chat/providers/host.ts`,
+  `HOST_PROVIDER`, never offered in the standalone app).
+- One request per model step: `{event:'ai-request', id:'ai-<n>', request:{system, tools:[{name, description,
+  input_schema}], messages:[{role:'user', text} | {role:'assistant', text, tool_calls:[{id, name, input}]} |
+  {role:'tool', results:[{call_id, ok, content, image?:{media_type, data}}]}], max_tokens?}}`. Provider-native extras
+  (thinking, signatures, effort) are dropped. `max_tokens` = the smaller of the user's setting and `maxTokens`; left out
+  when neither is set. Images (base64): only from the last 2 tool messages, png / jpeg / gif / webp, at most 2 MiB decoded
+  each; others are left out and the tool result text says so. More than 400 messages: nothing is sent, the user is told to
+  start a New conversation. Today a request carries a ~17 KB system prompt and 57 tools (~95 KB).
+- The answer, one message, not streamed: `{action:'ai-response', id, ok:true, result:{text, tool_calls:[{id, name,
+  input}], stop:'end'|'tool_use'|'max_tokens'|'refusal', usage:{input_tokens, output_tokens}, model}}` or `{…, ok:false,
+  error:{kind:'forbidden'|'rate_limit'|'bad_request'|'not_configured'|'server'|'network', message, retryAfter?}}`
+  (`retryAfter` in seconds). Unknown ids and late answers are ignored; an unknown `stop` counts as `end`, an unknown
+  error kind as `server`, a malformed result as a server error. The host's message is shown as text.
+- Stop posts `{event:'ai-cancel', id}`; the editor waits at most 330 s (`HOST_AI_TIMEOUT_MS`), then cancels and says the
+  host did not answer. One request in flight per editor.
 
 ## Security model
 
@@ -64,8 +97,10 @@ cookies or storage (the app's `safe-storage` falls back silently), no access to 
   the PDF fonts `?inline` chunks; PNG data URLs are decoded in place (`src/core/data-url.ts`), never fetched (a CSP
   `connect-src 'self'` blocks data:). Pictures (`<img>`, `public/img`) stay files. The standalone build keeps fetching
   (no MB of text in its chunks).
-- No request leaves the package directory: AI, sharing / remote providers, PlantUML servers and template / library
-  URLs are hidden. A CSP like ALM OS's `DRAWIO_CSP` works without `'unsafe-eval'` (`embed-package.spec.ts`).
+- No request leaves the package directory: sharing / remote providers, PlantUML servers and template / library
+  URLs are hidden. AI only through the host by postMessage (`ai-request` / `ai-response` above): the editor makes no
+  request to any AI provider, holds no key and stores nothing (`embed-package.spec.ts` checks a whole AI turn makes no
+  network request). A CSP like ALM OS's `DRAWIO_CSP` works without `'unsafe-eval'` (`embed-package.spec.ts`).
 
 ## A window of its own
 
@@ -110,6 +145,8 @@ the bundled texts exist only in the embed build.
 
 ## Tests
 
-- Unit: `src/ui/embed/__tests__/embed-protocol.test.ts`, `embed-session.test.ts`, `src/services/__tests__/png-mxfile.test.ts`.
+- Unit: `src/ui/embed/__tests__/embed-protocol.test.ts`, `embed-session.test.ts`, `src/services/__tests__/png-mxfile.test.ts`,
+  `src/ai/__tests__/host-ai.test.ts` (requests, cancel, timeout, request shape, images, errors, a chat turn through the
+  host), `ai-panel-ui.test.ts` (host mode).
 - E2E: `tests/e2e/embed.spec.ts` (dev server) and `tests/e2e/embed-package.spec.ts` (built package, ALM OS headers);
   see [e2e.md](e2e.md).

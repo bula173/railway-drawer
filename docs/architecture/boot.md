@@ -7,7 +7,8 @@
   and dynamically imports `main-editor.ts` (so auth-bridge loads never download maxGraph). `?editor=` is ignored.
 - Embed mode (`?embed=1`, `src/config/embed-mode.ts` `EMBED_MODE`, [embed.md](embed.md)): `main.ts` sets `rd-embed` on
   `<html>` (and keeps the retired-mode key alone); `main-editor.ts` skips `bootStartCard` and `bootSharing`, `bootTabs` creates
-  the `TabManager` without autosave and without the cache restore, `bootLeftPanel` skips the AI panel, and after
+  the `TabManager` without autosave and without the cache restore, `bootLeftPanel` skips the AI panel (the embed session installs it when the host
+  sends `ai-config` with `available:true`), and after
   `bootCustomShapes` the lazy `ui/embed/embed-session.ts` chunk starts the host session.
 - The removed draw.io view had its own autosave (`railway-drawer-drawio-doc`, `{xml,title,savedAt}`):
   `install-sharing.ts` opens it once as new tabs after the `#R` link handling (`openDiagramFile` in

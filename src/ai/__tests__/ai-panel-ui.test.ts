@@ -12,6 +12,7 @@ import type { ProviderAdapter } from '../chat/providers/types';
 import { AI_SETTINGS_KEY, defaultSettings, readSettings, writeSettings } from '../chat/settings';
 import type { AiSettings } from '../chat/settings';
 import type { TabManager } from '../../ui/tabs';
+import { HostAiRequests, setHostAiChannel } from '../host-ai';
 
 const tid = (root: ParentNode, id: string): HTMLElement => {
   const n = root.querySelector<HTMLElement>(`[data-testid="${id}"]`);
@@ -28,6 +29,7 @@ afterEach(() => {
   host = null;
   localStorage.clear();
   sessionStorage.clear();
+  setHostAiChannel(null);
 });
 
 function mount(): HTMLElement {
@@ -36,6 +38,27 @@ function mount(): HTMLElement {
   panel = mountAiPanel(host, { tabManager: {} as TabManager, origin: 'https://example.test' });
   return host;
 }
+
+describe('AI panel in host mode (embed, AI through the host page)', () => {
+  it('no key or MCP groups; the note names the host, its provider and model; Send follows the channel; nothing stored', () => {
+    host = document.createElement('div');
+    document.body.append(host);
+    panel = mountAiPanel(host, { tabManager: {} as TabManager, hostMode: true });
+    expect(host.querySelectorAll('details.rd-ai-group')).toHaveLength(0);
+    expect(tid(host, 'ai-host-note').textContent).toBe('AI is turned off by the host page.');
+    expect((tid(host, 'ai-send') as HTMLButtonElement).disabled).toBe(true);
+
+    setHostAiChannel(new HostAiRequests(() => undefined).channel({ provider: 'anthropic', model: 'claude-opus-5-5', maxTokens: null, label: 'ALM OS' }));
+    expect(tid(host, 'ai-host-note').textContent).toBe("AI through ALM OS: anthropic claude-opus-5-5; your administrator's key; requests are recorded.");
+    expect((tid(host, 'ai-send') as HTMLButtonElement).disabled).toBe(false);
+    expect(tid(host, 'ai-key-hint').hidden).toBe(true);
+
+    const confirm = tid(host, 'ai-confirm-changes') as HTMLInputElement;
+    confirm.checked = true;
+    confirm.dispatchEvent(new Event('change'));
+    expect(localStorage.getItem(AI_SETTINGS_KEY)).toBeNull();
+  });
+});
 
 describe('AI panel groups', () => {
   it('two groups below the chat: MCP first, then API; no Settings / manual setup fields', async () => {

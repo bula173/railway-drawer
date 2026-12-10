@@ -15,7 +15,7 @@ import { AI_TOOLS } from '../tool-defs';
 import type { ToolOutcome } from '../tools';
 import { loadAdapter } from './providers/load';
 import type { AdapterLoader } from './providers/load';
-import { ProviderError } from './providers/types';
+import { HostProviderError, ProviderError } from './providers/types';
 import type { ChatMessage, ToolCall, ToolResultEntry, ToolSpec, Usage } from './providers/types';
 import type { AiSettings } from './settings';
 import { activeProvider } from './settings';
@@ -170,6 +170,7 @@ function isLocalHost(host: string | undefined): boolean {
 /** A readable message for an API / network error (never includes the key). */
 export function describeApiError(error: unknown): string {
   if (!(error instanceof ProviderError)) return error instanceof Error ? error.message : String(error);
+  if (error instanceof HostProviderError) return error.message;
   const p = error.provider;
   switch (error.kind) {
     case 'auth':

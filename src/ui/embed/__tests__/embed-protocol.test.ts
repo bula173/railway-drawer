@@ -66,3 +66,43 @@ describe('embed protocol: messages', () => {
     expect(Object.keys(embedTexts('pl')).sort()).toEqual(Object.keys(embedTexts('en')).sort());
   });
 });
+
+describe('embed protocol: AI through the host', () => {
+  const parse = (m: Record<string, unknown>) => parseEmbedAction(JSON.stringify(m));
+
+  it('ai-config: available with provider, model, cap and label; anything else = no AI', () => {
+    expect(parse({ action: 'ai-config', available: true, provider: 'anthropic', model: 'claude-opus-5-5', maxTokens: 8192, label: 'ALM OS' })).toEqual({
+      action: 'ai-config', available: true, provider: 'anthropic', model: 'claude-opus-5-5', maxTokens: 8192, label: 'ALM OS',
+    });
+    expect(parse({ action: 'ai-config', available: true, maxTokens: -1 })).toEqual({ action: 'ai-config', available: true, provider: '', model: '', maxTokens: null, label: 'the host' });
+    expect(parse({ action: 'ai-config', available: false, model: 'x' })).toEqual({ action: 'ai-config', available: false });
+    expect(parse({ action: 'ai-config', available: 'yes' })).toEqual({ action: 'ai-config', available: false });
+  });
+
+  it('ai-response ok: the answer with defaults; a wrong shape becomes a server error', () => {
+    expect(parse({ action: 'ai-response', id: 'ai-1', ok: true, result: { text: 'hi', tool_calls: [{ id: 'c', name: 'get_drawing', input: { a: 1 } }], stop: 'tool_use', usage: { input_tokens: 3, output_tokens: 4 }, model: 'm' } })).toEqual({
+      action: 'ai-response', id: 'ai-1', ok: true,
+      result: { text: 'hi', tool_calls: [{ id: 'c', name: 'get_drawing', input: { a: 1 } }], stop: 'tool_use', usage: { input_tokens: 3, output_tokens: 4 }, model: 'm' },
+    });
+    expect(parse({ action: 'ai-response', id: 'ai-2', ok: true, result: { stop: 'weird' } })).toEqual({
+      action: 'ai-response', id: 'ai-2', ok: true, result: { text: '', tool_calls: [], stop: 'end', usage: { input_tokens: undefined, output_tokens: undefined }, model: '' },
+    });
+    expect(parse({ action: 'ai-response', id: 'ai-3', ok: true, result: { tool_calls: [{ name: 'no id' }] } })).toEqual({
+      action: 'ai-response', id: 'ai-3', ok: false, error: { kind: 'server', message: 'The answer had an unexpected shape.' },
+    });
+    expect(parse({ action: 'ai-response', ok: true, result: {} })).toBeNull();
+  });
+
+  it('ai-response error: known kinds, retryAfter; an unknown kind is a server error', () => {
+    expect(parse({ action: 'ai-response', id: 'a', ok: false, error: { kind: 'rate_limit', message: 'slow', retryAfter: 30 } })).toEqual({
+      action: 'ai-response', id: 'a', ok: false, error: { kind: 'rate_limit', message: 'slow', retryAfter: 30 },
+    });
+    expect(parse({ action: 'ai-response', id: 'a', ok: false, error: { kind: 'teapot' } })).toEqual({ action: 'ai-response', id: 'a', ok: false, error: { kind: 'server', message: '' } });
+  });
+
+  it('ai-request / ai-cancel are JSON events', () => {
+    const request = { system: 's', tools: [], messages: [{ role: 'user' as const, text: 'x' }] };
+    expect(JSON.parse(encodeEmbedEvent({ event: 'ai-request', id: 'ai-1', request }))).toEqual({ event: 'ai-request', id: 'ai-1', request });
+    expect(JSON.parse(encodeEmbedEvent({ event: 'ai-cancel', id: 'ai-1' }))).toEqual({ event: 'ai-cancel', id: 'ai-1' });
+  });
+});
