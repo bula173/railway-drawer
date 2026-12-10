@@ -279,3 +279,20 @@ export function labelIdChange(cell: Cell, show: boolean): DataChange {
   const otherPlaceholders = /%[^%{}"'=;\s]+%/.test(next);
   return { attrs: { label: next, placeholders: otherPlaceholders ? '1' : null } };
 }
+
+/**
+ * After the user named an object in place (double-click ID editor): a symbol whose label shows nothing
+ * (a library balise, signal, ... inserted with an empty label) shows its ID (`%rdId%`), else the new ID
+ * would be invisible; a small symbol without a label position of its own shows it below itself, not over
+ * the symbol. Inside the caller's update. Objects with a label of their own and lines (tracks, routes:
+ * their sections / layer show the IDs) are left alone.
+ */
+export function showIdIfUnlabelled(model: GraphDataModel, cell: Cell): void {
+  if (!cell.isVertex() || labelShowsId(cell) || valueLabel(cell.getValue()).trim() !== '') return;
+  setRailwayData(model, [cell], labelIdChange(cell, true));
+  const geo = cell.getGeometry();
+  const style = cell.getStyle();
+  if (geo && Math.min(geo.width, geo.height) < 24 && style.verticalLabelPosition === undefined && style.labelPosition === undefined) {
+    model.setStyle(cell, { ...style, verticalLabelPosition: 'bottom', verticalAlign: 'top' });
+  }
+}

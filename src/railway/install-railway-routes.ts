@@ -24,6 +24,7 @@ import { fileBaseName } from './report';
 import type { RouteTableTab } from './route-tables-dialog';
 import { RouteTool } from './route-tool';
 import { getRoutesLayer, setRoutesVisible, updateRoutePaths } from './route-store';
+import { migrateDrawing } from './migrate';
 import { buildRouteTable, detectConflicts, routeRecords } from './routes';
 import { computeInterlocking } from './interlocking';
 import { installSnapToTrack, readSnapEnabled, writeSnapEnabled } from './snap';
@@ -40,6 +41,7 @@ export type RouteCommand =
   | 'renumber'
   | 'speedProfile'
   | 'updateRoutes'
+  | 'migrateAll'
   | 'recalcKm'
   | 'splitSections'
   | 'createRoutes'
@@ -238,6 +240,18 @@ export function installRailwayRoutes(tabManager: TabManager, notify: RailwayNoti
         const r = updateRoutePaths(graph.getDataModel());
         if (r.failed.length > 0) notify.warning(`Updated ${r.updated} route${r.updated === 1 ? '' : 's'}; no path in the drawing for ${r.failed.join(', ')}`);
         else notify.success(`Updated ${r.updated} route path${r.updated === 1 ? '' : 's'}`);
+        break;
+      }
+      case 'migrateAll': {
+        // every open tab (each its own undo step); tabs already up to date are left alone
+        const done: string[] = [];
+        for (const tab of tabManager.getAllTabs()) {
+          const r = migrateDrawing(tab.graph.getDataModel());
+          if (r.changes.length > 0) done.push(`${tab.name}: ${r.changes.join(', ')}`);
+        }
+        const count = tabManager.getAllTabs().length;
+        if (done.length === 0) notify.success(`All ${count} open diagram${count === 1 ? ' is' : 's are'} up to date`);
+        else notify.success(`Migrated ${done.length} of ${count} open diagram${count === 1 ? '' : 's'} (Ctrl+Z in each undoes it): ${done.join('; ')}`);
         break;
       }
       case 'recalcKm': {

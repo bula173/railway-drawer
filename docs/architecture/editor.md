@@ -284,7 +284,9 @@
 - Editor commands (UX batch 3): double-click on a railway object (`railwayObjectOf`: the cell or its nearest ancestor
   with rdKind; a double-click in a symbol group's gap resolves by `cellAtBackgroundPoint`) opens the in-place ID field
   (`TextEditorController.startIdEditing`) -> `src/railway/rename-id.ts` `renameObjectId` (unique per kind, no spaces /
-  commas, ref/refList fields + a route's points text follow, a literal label equal to the old ID follows; one undo step);
+  commas, ref/refList fields + a route's points text follow, a literal label equal to the old ID follows; a symbol (not a
+  track) whose label shows nothing, e.g. a library balise or signal, then shows its ID: `%rdId%`, below a symbol under 24 px without a
+  label position of its own, `showIdIfUnlabelled`; one undo step);
   Shift+double-click = `railway-edit-data-request`; plain shapes keep label editing; `.rd-graph-canvas svg` is
   `user-select: none`. Selection colour = `--rd-selection` (handle-colors.ts `SELECTION_COLOR` #0f8bd0 / #29b6f2, round
   sizers with a white rim, same hit bounds). More than `MULTI_SELECTION_BOX_MIN` (10) selected cells: no per-cell handlers,

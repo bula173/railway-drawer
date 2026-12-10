@@ -85,7 +85,9 @@ const L2_BODY = `
 8. Verify.
 
 ## Conventions
-- Tracks are neutral grey, routes are a thin translucent overlay (hidden in png by default).
+- Tracks are neutral grey, routes are a thin translucent line beside their tracks (under a left-to-right track,
+  above a right-to-left one; hidden in png by default). An older drawing with routes over the tracks: Railway >
+  Migrate Open Diagrams to Latest Version.
 - The balise group of a main signal (L1: it gives the MA) stands 0–50 m in rear of the signal (rule
   bg-signal-distance, e.g. BG at 20.97 for a signal at 21.0); the app draws the signal clear of the
   group's frame. Other groups (infill, announcement, linking) clear of signals and marker boards.

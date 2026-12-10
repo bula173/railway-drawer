@@ -1,7 +1,7 @@
 /**
  * @file route-store.ts
  * @brief Route objects in the model: each route is an edge (kind `route`) on its own layer
- *        "Routes" (root child `rd-routes`), drawn as a translucent highlight along its path with
+ *        "Routes" (root child `rd-routes`), drawn as a translucent line beside its path (ROUTE_OFFSET) with
  *        its ID as label. The layer keeps routes apart from the drawing; View > Show Routes hides
  *        it (draw.io shows it as a normal layer). Route edges are not movable/bendable; their
  *        geometry is recomputed by "Update Route Paths" after the tracks changed.
@@ -27,7 +27,7 @@ export const AUTO_ROUTE_ATTR = 'rdAutoRoute';
 export function routeEdgeStyle(): CellStyle {
   const style = parseStyleString(
     `edgeStyle=none;rounded=1;html=1;endArrow=block;endFill=1;startArrow=oval;startFill=1;strokeColor=${ROUTE_COLOR};strokeWidth=3;opacity=45;` +
-      // thin and translucent over the tracks; the ID near the entry, clear of the section IDs in the middle
+      // thin and translucent beside the tracks; the ID near the entry, clear of the section IDs in the middle
       `fontColor=#b35c00;fontStyle=1;fontSize=9;labelBackgroundColor=none;textOpacity=100;`
   ) as Record<string, unknown>;
   Object.assign(style, { movable: false, bendable: false, editable: false, resizable: false, connectable: false, rdRoute: 1 });
@@ -70,8 +70,50 @@ function round(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-export function routeGeometry(line: Pt[]): Geometry {
+/**
+ * How far a route is drawn beside its tracks (px): on the right of its direction of travel, so a route
+ * running left to right lies under the track and one running right to left above it (like the signals
+ * of each direction), clear of the track and of the symbols on it.
+ */
+export const ROUTE_OFFSET = 46;
+
+/**
+ * `line` moved `distance` to the right of its direction of travel (screen coordinates, y down): each
+ * segment parallel to its own, corners joined where the moved segments meet (mitre, at most twice the
+ * distance at a sharp turn).
+ */
+export function offsetLine(line: Pt[], distance: number): Pt[] {
   const pts = simplifyLine(line);
+  if (pts.length < 2 || distance === 0) return pts;
+  // the right-hand unit normal of each segment: travelling (1, 0) its right side is (0, 1), below
+  const normals = pts.slice(1).map((p, i) => {
+    const dx = p.x - pts[i].x;
+    const dy = p.y - pts[i].y;
+    const len = Math.hypot(dx, dy) || 1;
+    return { x: -dy / len, y: dx / len };
+  });
+  return pts.map((p, i) => {
+    const a = normals[Math.max(0, i - 1)];
+    const b = normals[Math.min(normals.length - 1, i)];
+    let nx = a.x + b.x;
+    let ny = a.y + b.y;
+    const len = Math.hypot(nx, ny);
+    if (len < 1e-6) {
+      nx = b.x;
+      ny = b.y;
+    } else {
+      nx /= len;
+      ny /= len;
+    }
+    // mitre: the corner point lies distance / cos(half the turn) away
+    const cos = Math.max(0.5, nx * b.x + ny * b.y);
+    return { x: p.x + (nx * distance) / cos, y: p.y + (ny * distance) / cos };
+  });
+}
+
+/** The geometry of a route edge along `line` (its track path), drawn ROUTE_OFFSET beside the tracks. */
+export function routeGeometry(line: Pt[]): Geometry {
+  const pts = offsetLine(line, ROUTE_OFFSET);
   const geo = new Geometry();
   geo.relative = true;
   const first = pts[0] ?? { x: 0, y: 0 };
@@ -79,10 +121,17 @@ export function routeGeometry(line: Pt[]): Geometry {
   geo.setTerminalPoint(new Point(round(first.x), round(first.y)), true);
   geo.setTerminalPoint(new Point(round(last.x), round(last.y)), false);
   geo.points = pts.slice(1, -1).map((p) => new Point(round(p.x), round(p.y)));
-  // the label near the entry signal, below the line (section IDs sit above the middle of their line)
+  // the label near the entry signal, on the far side of the line from the track
   geo.x = -0.8;
-  geo.offset = new Point(0, 9);
+  geo.offset = new Point(0, labelSide(pts) * 9);
   return geo;
+}
+
+/** +1 when the route's first segment runs rightwards (drawn below its track: label below it), else -1. */
+function labelSide(pts: Pt[]): number {
+  const a = pts[0];
+  const b = pts[1];
+  return !a || !b || b.x >= a.x ? 1 : -1;
 }
 
 /** A free route ID (`R1`, `R2`, ...). */
@@ -163,7 +212,19 @@ export interface RoutePathUpdate {
  * with the route's sections (else the first one) between its signals. Data other than the length
  * is kept; routes without a path are listed in `failed` and unchanged.
  */
-export function updateRoutePaths(model: GraphDataModel): RoutePathUpdate {
+/** A geometry's points as text, to tell whether a recomputed one differs. */
+function geometryKey(geo: Geometry | null): string {
+  if (!geo) return '';
+  const pts = [geo.sourcePoint, ...(geo.points ?? []), geo.targetPoint].map((p) => (p ? `${p.x},${p.y}` : '-'));
+  return `${pts.join(' ')}|${geo.x}|${geo.offset?.x ?? 0},${geo.offset?.y ?? 0}`;
+}
+
+/**
+ * Recomputes every route's geometry and length from the drawing (one undoable edit). `onlyChanged`
+ * (migration, migrate.ts): routes whose geometry and length are already current are not touched and not
+ * counted, so an up-to-date drawing gets no edit at all.
+ */
+export function updateRoutePaths(model: GraphDataModel, options: { onlyChanged?: boolean } = {}): RoutePathUpdate {
   const objects = collectObjects(model);
   const index = indexObjects(objects);
   const topo = buildTopology(objects);
@@ -180,8 +241,11 @@ export function updateRoutePaths(model: GraphDataModel): RoutePathUpdate {
         result.failed.push(r.id || readObjectId(r.cell) || String(r.cell.getId()));
         continue;
       }
-      model.setGeometry(r.cell, routeGeometry(path.line));
-      setRailwayData(model, [r.cell], { values: { length: formatStoredNumber(Math.round(path.metres)) } });
+      const geo = routeGeometry(path.line);
+      const length = formatStoredNumber(Math.round(path.metres));
+      if (options.onlyChanged && geometryKey(geo) === geometryKey(r.cell.getGeometry()) && (r.values.length ?? '') === length) continue;
+      model.setGeometry(r.cell, geo);
+      setRailwayData(model, [r.cell], { values: { length } });
       result.updated++;
     }
   } finally {

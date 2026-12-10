@@ -50,6 +50,7 @@ test('Railway menu: route tools, data, checks and toggles; mouse and keyboard; g
     'railwayRoute:conflictTable',
     'railwayRoute:conflictMatrix',
     'railwayRoute:updateRoutes',
+    'railwayRoute:migrateAll',
     'railwayRoute:createRoutes',
     'toggleAutoRoutes',
     'railwayRoute:recalcKm',

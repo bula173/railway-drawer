@@ -11,7 +11,8 @@ import { collectObjects, validateModel } from '../validation';
 import type { RailObject, RuleId } from '../validation';
 import { buildTopology, passage } from '../topology';
 import { buildConflictTable, buildRouteTable, detectConflicts, findRoutePaths, formatPointsList, parsePointsList, routeRecords } from '../routes';
-import { ROUTES_LAYER_ID, addRoute, getRoutesLayer, setRoutesVisible, simplifyLine, updateRoutePaths } from '../route-store';
+import { ROUTES_LAYER_ID, ROUTE_OFFSET, addRoute, getRoutesLayer, setRoutesVisible, simplifyLine, updateRoutePaths } from '../route-store';
+import { migrateDrawing } from '../migrate';
 import { SNAP_GAP, SNAP_RADIUS_PX, computeSnap, installSnapToTrack, setSnapAltDownForTest, snapGapAtScale, snapTargets } from '../snap';
 import { formatChainage, kmAtPoint, kmScaleOf, recalculateKm, rulerTicks } from '../km';
 import { RouteTool } from '../route-tool';
@@ -307,6 +308,25 @@ describe('route objects, conflicts and tables', () => {
     setRoutesVisible(graph, false);
     expect(getRoutesLayer(graph.getDataModel())?.isVisible()).toBe(false);
     expect(updateRoutePaths(graph.getDataModel())).toEqual({ updated: 2, failed: [] });
+
+    // migration: an up-to-date drawing gets no edit; a route of an older file (over its track) is redrawn beside it
+    const model = graph.getDataModel();
+    let edits = 0;
+    const count = (): void => void edits++;
+    model.addListener('change', count);
+    expect(migrateDrawing(model).changes).toEqual([]);
+    expect(edits).toBe(0);
+    const route = getRoutesLayer(model)!.getChildAt(0);
+    const old = route.getGeometry()!.clone();
+    old.sourcePoint!.y -= ROUTE_OFFSET;
+    old.targetPoint!.y -= ROUTE_OFFSET;
+    old.points = (old.points ?? []).map((p) => new Point(p.x, p.y - ROUTE_OFFSET));
+    model.setGeometry(route, old);
+    edits = 0;
+    expect(migrateDrawing(model).changes).toEqual(['1 route redrawn beside the track']);
+    expect(edits).toBe(1);
+    expect(route.getGeometry()!.sourcePoint!.y).toBe(old.sourcePoint!.y + ROUTE_OFFSET);
+    model.removeListener(count);
   });
 
   it('checks route endpoints, path continuity and points positions', () => {

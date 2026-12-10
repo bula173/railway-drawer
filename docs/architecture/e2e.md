@@ -344,6 +344,10 @@
   scroll. Window mode: a routed host page opens the editor with `window.open` (the editor page fulfilled with the CSP
   `sandbox allow-scripts allow-downloads`: `window.origin === 'null'`): load, Save + export keep the window, Save and
   close + export close it. Host helpers: `tests/e2e/embed-host.ts`.
+- `tests/e2e/migrate.spec.ts`: Railway > Migrate Open Diagrams to Latest Version on two SUBSET-026 templates whose routes
+  were moved back over their tracks (an older file): both tabs migrated (notification "Migrated 2 of 3"), one undo
+  step per tab, a second run finds everything up to date; a library balise renamed by double-click shows the ID below
+  itself (one undo step).
 - `tests/e2e/toolbar-railway.spec.ts`: the toolbar's Railway dropdown has every Railway menu command in its order (Object
   State groups as titles), Snap to track toggled from the dropdown / icon / menu stays in step, Route table icon opens
   its dialog; the Pan pointer pans with a left drag, survives Space, Esc and Select end it; at 1100 and 900 px the

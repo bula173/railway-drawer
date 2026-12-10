@@ -85,7 +85,7 @@ railway-drawer://docs/lessons; the guided workflows are the MCP prompts (get_ski
 - Edges between block-diagram boxes: avoid a label on a short edge between two boxes (it collides
   with them); prefer fromPort / toPort and enough gap.
 - Tracks of ERTMS kinds were red and route overlays covered tracks and section labels. Fixed: tracks
-  are neutral grey (light and dark theme), routes are a thin translucent overlay on their own layer,
+  are neutral grey (light and dark theme), routes are a thin translucent line beside their tracks on their own layer,
   route labels are offset and staggered when several routes leave the same entry signal, and png/svg
   exports hide the routes layer by default.
 

@@ -4,7 +4,7 @@ import type { Cell, EventObject } from '@maxgraph/core';
 import { logger } from '../drawio/logger';
 import { emit } from '../core/event-bus';
 import { railwayObjectOf, renameObjectId } from '../railway/rename-id';
-import { readObjectId } from '../railway/object-data';
+import { readObjectId, showIdIfUnlabelled } from '../railway/object-data';
 import { getKind } from '../railway/catalogue';
 import { getCellKind } from '../railway/object-data';
 import { globalNotificationManager } from './notification';
@@ -193,7 +193,8 @@ export class TextEditorController {
 
   /**
    * In-place editor of a railway object's ID: a one-line field over the object, prefilled with its rdId;
-   * Enter / a click outside commits (unique per kind, references renumbered, one undo step), Esc cancels. A
+   * Enter / a click outside commits (unique per kind, references renumbered, an object without a label then
+   * shows its ID, showIdIfUnlabelled; one undo step), Esc cancels. A
    * refused ID keeps the field open with the reason (aria-invalid, title, notification).
    */
   startIdEditing(object: Cell): void {
@@ -217,7 +218,16 @@ export class TextEditorController {
     const cy = rect.top + container.clientTop + state.y + state.height / 2 - container.scrollTop;
     input.style.cssText = `position: fixed; z-index: 10000; left: ${Math.round(cx - width / 2)}px; top: ${Math.round(cy - 14)}px; width: ${width}px; height: 28px; box-sizing: border-box; border: 2px solid var(--rd-focus); border-radius: 3px; padding: 2px 6px; font: 13px Arial, sans-serif; background: var(--rd-input-bg); color: var(--rd-input-text);`;
     const commit = (): boolean => {
-      const result = renameObjectId(this.graph.getDataModel(), object, input.value);
+      // one undo step: the new ID and, for an object that shows no label, the label showing it
+      const model = this.graph.getDataModel();
+      let result: ReturnType<typeof renameObjectId>;
+      model.beginUpdate();
+      try {
+        result = renameObjectId(model, object, input.value);
+        if (result.ok) showIdIfUnlabelled(model, object);
+      } finally {
+        model.endUpdate();
+      }
       if (!result.ok) {
         input.setAttribute('aria-invalid', 'true');
         input.title = result.error;

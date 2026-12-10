@@ -26,10 +26,16 @@
   `sections`, `overlap` (refLists), `length` [m]. `detectConflicts` = pairs sharing a section (path or overlap) or
   needing opposite points positions; `buildRouteTable` / `buildConflictTable` -> report.ts `Table`s.
 - **Route objects** (`route-store.ts`): an edge per route on its own layer `rd-routes` ("Routes", a root child, saved as a
-  draw.io layer), translucent orange, label `%rdId%`, `movable/bendable/editable=0`; `addRoute` = one undo step (layer
+  draw.io layer), translucent orange, drawn `ROUTE_OFFSET` (46 px) beside its tracks on the right of its direction of
+  travel (`offsetLine`, mitred corners: a left-to-right route under the track, clear of the signals below it and their IDs;
+  a right-to-left one above), label `%rdId%` on its far side, `movable/bendable/editable=0`; `addRoute` = one undo step (layer
   if missing + edge + the ID appended to the entry signal's `rdRoutes`). Railway > Show Routes toggles the layer's
   `visible` directly (view state, saved with the file, not undoable). Railway > Update Route Paths recomputes
-  geometry/length from the drawing (path with the stored sections). Route edges are selectable -> Data panel edits them.
+  geometry/length from the drawing (path with the stored sections). Railway > Migrate Open Diagrams to Latest Version
+  (`railwayRoute:migrateAll`, `src/railway/migrate.ts` `migrateDrawing`): every open tab brought up to the current
+  drawing conventions, one undo step per tab, only what is out of date is changed (an up-to-date tab gets no edit) —
+  today routes drawn over their tracks by older versions are redrawn beside them (`updateRoutePaths(model,
+  { onlyChanged: true })`); a new convention that older files lack gets a step in `STEPS`. Route edges are selectable -> Data panel edits them.
 - **Routes from signals** (`auto-routes.ts`, lazy; user-confirmed behaviour): a route from every train signal (with an ID
   and a direction, any type except shunting) to the NEXT signal facing the same way: `findRoutePaths` (passing shunting
   signals), one route per path / points positions (max 8 per pair), created with `addRoute` (Routes layer, `R<n>`, in the
