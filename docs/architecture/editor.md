@@ -103,8 +103,16 @@
 - Toolbar (`index.html` `#toolbar-container` role=toolbar, chrome by `src/ui/toolbar.ts` `installToolbar`, once): groups
   (role=group) Zoom | Edit (Undo, Redo, Delete) | Insert (rectangle, ellipse, diamond, line, connect two selected, image as
   custom shape) | Arrange (Grid toggle = View > Grid, format painter, Align / distribute dropdown `#btn-align` ->
-  `#align-menu` with AlignmentController's `#btn-align-*` / `#btn-distribute-*`) | Railway (Route tool, Run checks, km
-  ruler mirroring the menu item via `data-mirror-action`) | View (panels, fullscreen). Buttons carry `data-icon`
+  `#align-menu` with AlignmentController's `#btn-align-*` / `#btn-distribute-*`) | Pointer (`src/ui/pointer-mode.ts`:
+  Select `pointerSelect` = the default, Pan `pointerPan` = a left drag pans anywhere like Space+drag, sticky
+  `PanController.enablePan(true)`: Space press / release leaves it on, Esc or Select ends it; one mode for the app, a tab
+  shown later gets it on `tab-changed`; `[data-pointer-mode]` buttons aria-pressed) | Railway (Route tool, Route table,
+  Interlocking table, Train run, Speed profile, Edit data, ETCS data, Run checks, km ruler and Snap to track mirroring
+  their menu items via `data-mirror-action`, and the "Railway ▾" dropdown `#btn-railway-menu` -> `#railway-toolbar-menu`:
+  every item of the Railway menu in its order, built from it by `buildRailwayToolbarMenu` (a submenu = a group title
+  "Object State › State", check items follow the menu item's aria-checked); the shortcut icons are also in the dropdown,
+  so they fold away in narrow windows: `.rd-tb-wide` (Route table … ETCS data) below 1300 px, `.rd-tb-mid` (Route tool,
+  Checks, km ruler, Snap) below 1000 px, keeping the View group in view down to 900 px) | View (panels, fullscreen). Buttons carry `data-icon`
   (`TOOLBAR_ICONS`, inline 24x24 stroke SVG, no emoji), `data-label` (-> aria-label) and optional `data-shortcut` (an
   command id -> tooltip "Undo (Ctrl+Z)") and `data-command` (the command a click runs, bound once by
   `bindCommandButtons`); toggles use aria-pressed. The same icon set serves the rest of the

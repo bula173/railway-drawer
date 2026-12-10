@@ -348,10 +348,23 @@
             <button type="button" class="toolbar-btn rd-icon-btn rd-has-caret" id="btn-align" data-icon="align" data-label="Align and distribute" aria-haspopup="menu" aria-expanded="false" aria-controls="align-menu"></button>
           </div>
           <div class="toolbar-separator" role="separator"></div>
+          <div class="toolbar-group" role="group" aria-label="Pointer">
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-pointer-select" data-command="pointerSelect" data-pointer-mode="select" data-icon="pointer" data-label="Select: click selects, drag on the background selects an area" aria-pressed="true"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-pointer-pan" data-command="pointerPan" data-pointer-mode="pan" data-icon="hand" data-label="Pan: drag moves the view (Esc: Select; Space+drag pans in any mode)" aria-pressed="false"></button>
+          </div>
+          <div class="toolbar-separator" role="separator"></div>
           <div class="toolbar-group" role="group" aria-label="Railway">
-            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-route-tool" data-command="railwayRoute:tool" data-icon="route" data-label="Route tool: click a start signal, then an end signal" aria-pressed="false"></button>
-            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-railway-checks" data-command="railwayChecks" data-icon="checks" data-label="Run checks"></button>
-            <button type="button" class="toolbar-btn rd-icon-btn" id="btn-km-ruler" data-command="railwayRoute:toggleKmRuler" data-icon="ruler" data-label="km ruler" data-mirror-action="railwayRoute:toggleKmRuler" aria-pressed="false"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn rd-tb-mid" id="btn-route-tool" data-command="railwayRoute:tool" data-icon="route" data-label="Route tool: click a start signal, then an end signal" aria-pressed="false"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn rd-tb-wide" id="btn-route-table" data-command="railwayRoute:routeTable" data-icon="routeTable" data-label="Route table"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn rd-tb-wide" id="btn-interlocking-table" data-command="railwayRoute:conflictTable" data-icon="interlocking" data-label="Interlocking table"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn rd-tb-wide" id="btn-train-run" data-command="railwayRoute:trainRun" data-icon="trainRun" data-label="Train run over the selected route"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn rd-tb-wide" id="btn-speed-profile" data-command="railwayRoute:speedProfile" data-icon="speedProfile" data-label="Speed profile of the selected route"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn rd-tb-wide" id="btn-edit-data" data-command="editData" data-icon="data" data-label="Data of the selected railway object"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn rd-tb-wide" id="btn-etcs-data" data-command="etcsData" data-icon="etcs" data-label="ETCS data of the selected balise group"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn rd-tb-mid" id="btn-railway-checks" data-command="railwayChecks" data-icon="checks" data-label="Run checks"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn rd-tb-mid" id="btn-km-ruler" data-command="railwayRoute:toggleKmRuler" data-icon="ruler" data-label="km ruler" data-mirror-action="railwayRoute:toggleKmRuler" aria-pressed="false"></button>
+            <button type="button" class="toolbar-btn rd-icon-btn rd-tb-mid" id="btn-snap-track" data-command="railwayRoute:toggleSnap" data-icon="magnet" data-label="Snap to track" data-mirror-action="railwayRoute:toggleSnap" aria-pressed="true"></button>
+            <button type="button" class="toolbar-btn rd-has-caret" id="btn-railway-menu" data-icon="train" data-label="Railway: every command of the Railway menu" aria-haspopup="menu" aria-expanded="false" aria-controls="railway-toolbar-menu">Railway</button>
           </div>
         </div>
 
@@ -376,6 +389,9 @@
         <button type="button" class="rd-toolbar-menu-item" role="menuitem" tabindex="-1" id="btn-distribute-h" data-command="distributeHorizontally" data-icon="distributeH" data-label="Distribute horizontally">Distribute horizontally</button>
         <button type="button" class="rd-toolbar-menu-item" role="menuitem" tabindex="-1" id="btn-distribute-v" data-command="distributeVertically" data-icon="distributeV" data-label="Distribute vertically">Distribute vertically</button>
       </div>
+
+      <!-- Railway dropdown of #btn-railway-menu: filled from the Railway menu by toolbar.ts (items run their data-command) -->
+      <div id="railway-toolbar-menu" class="rd-toolbar-menu rd-toolbar-menu-long" role="menu" aria-label="Railway" hidden></div>
 
       <!-- Main Workspace -->
       <div id="workspace" class="workspace">

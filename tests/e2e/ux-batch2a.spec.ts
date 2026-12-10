@@ -220,7 +220,7 @@ test('toolbar: SVG icons only, accessible names with shortcuts, grid toggle, ali
   }
   await expect(page.locator('[data-tool], #drawing-canvas')).toHaveCount(0);
   // groups with separators
-  await expect(toolbar.locator('[role="group"]')).toHaveCount(6);
+  await expect(toolbar.locator('[role="group"]')).toHaveCount(7);
 
   // grid toggle = View > Grid = Properties > Canvas grid (shown + snapping)
   const grid = page.locator('#btn-grid');

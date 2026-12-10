@@ -38,6 +38,17 @@ export const TOOLBAR_ICONS: Readonly<Record<string, string>> = {
   panelLeft: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   panelRight: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  // pointer modes
+  pointer: '<path d="M6 3v15l4-4 3 6.5 2.5-1.2-3-6.3H18z"/>',
+  hand: '<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11M11 10.5V4a1.5 1.5 0 0 1 3 0v6.5M14 10.5V5.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.7a5.5 5.5 0 0 1-4.3-2.1L3.6 16a1.5 1.5 0 0 1 2.3-1.9L8 16.3"/>',
+  // railway tools (toolbar Railway group)
+  routeTable: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 4v16"/>',
+  interlocking: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/><path d="m13 13 4 4M17 13l-4 4"/>',
+  trainRun: '<rect x="3" y="7" width="13" height="9" rx="2"/><path d="M3 12h13"/><circle cx="7" cy="18.5" r="1.5"/><circle cx="12" cy="18.5" r="1.5"/><path d="M18 9h4M19 12h3M18 15h4"/>',
+  speedProfile: '<path d="M3 3v18h18"/><path d="M6 8h5l3 4h3l3 5"/>',
+  data: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  etcs: '<rect x="6" y="15" width="12" height="5" rx="1"/><path d="M12 15v-3"/><path d="M8.8 8.8a4.5 4.5 0 0 1 6.4 0M6.2 6.2a8.2 8.2 0 0 1 11.6 0"/>',
+  magnet: '<path d="M6 3v8a6 6 0 0 0 12 0V3"/><path d="M6 7h4M14 7h4"/>',
   // top bar and panels (same 24x24 stroke style; no emoji anywhere in the chrome)
   train: '<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10h14"/><circle cx="9" cy="13.5" r="1"/><circle cx="15" cy="13.5" r="1"/><path d="m8 21 2-4M16 21l-2-4"/>',
   share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',

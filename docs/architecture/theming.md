@@ -65,7 +65,8 @@
   selection into view. Pan (`src/ui/pan.ts`, PanningHandler plugin; draw.io rules, docs/architecture/interaction.md):
   a left drag on the empty background draws the rubber band (Shift / Ctrl/Cmd+drag adds, Alt+drag also over a shape),
   never pans; a right-drag pans anywhere (beyond the 4 px click tolerance; grabbing cursor; a right click without a move
-  opens the context menu on the release); Space+drag (also over shapes) and middle-drag pan via the force-panning path;
+  opens the context menu on the release); Space+drag (also over shapes), middle-drag and, with the toolbar's Pan pointer
+  (pointer-mode.ts, sticky pan mode), a left drag pan via the force-panning path;
   a pan never ends in a click. Overlays positioned in view coordinates as absolute children of
   the graph div (hover arrows, previews) or in the overlay pane (`GraphOverlay`: km ruler, route tool) scroll with it;
   fixed-position editors subtract `scrollLeft/Top`.

@@ -86,6 +86,8 @@ export function installPanning(graph: Graph): void {
 export class PanController {
   private graph: Graph;
   private isPanMode: boolean = false;
+  /** Pan mode chosen on the toolbar (pointer-mode.ts): stays on when Space is released. */
+  private sticky = false;
 
   constructor(graph: Graph) {
     this.graph = graph;
@@ -95,7 +97,7 @@ export class PanController {
 
   /** Space released outside the window ends pan mode (bound while pan mode is on). */
   private readonly onWindowBlur = (): void => {
-    if (this.isPanMode) this.disablePan();
+    if (this.isPanMode && !this.sticky) this.disablePan();
   };
 
   /** Whether Space pan mode is on. */
@@ -103,15 +105,26 @@ export class PanController {
     return this.isPanMode;
   }
 
-  /** Space held = pan mode: the `view.panStart` / `view.panEnd` commands (ui/commands/view.ts). */
-  enablePan() {
+  /** Whether pan mode was chosen on the toolbar (Pan pointer), not held by Space. */
+  isSticky(): boolean {
+    return this.sticky;
+  }
+
+  /**
+   * Space held = pan mode: the `view.panStart` / `view.panEnd` commands (ui/commands/view.ts); `sticky`:
+   * the toolbar's Pan pointer (pointer-mode.ts), on until the Select pointer.
+   */
+  enablePan(sticky = false): void {
+    this.sticky = sticky;
+    if (this.isPanMode) return;
     this.isPanMode = true;
     window.addEventListener('blur', this.onWindowBlur);
     PAN_MODE.add(this.graph);
     this.graph.container.classList.add('rd-pan-mode');
   }
 
-  disablePan() {
+  disablePan(): void {
+    this.sticky = false;
     this.isPanMode = false;
     window.removeEventListener('blur', this.onWindowBlur);
     PAN_MODE.delete(this.graph);
@@ -119,7 +132,7 @@ export class PanController {
   }
 
   /** Leaves pan mode (TabManager.destroyTab). */
-  destroy() {
+  destroy(): void {
     if (this.isPanMode) this.disablePan();
   }
 }

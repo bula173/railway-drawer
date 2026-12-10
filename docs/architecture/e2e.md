@@ -344,6 +344,10 @@
   scroll. Window mode: a routed host page opens the editor with `window.open` (the editor page fulfilled with the CSP
   `sandbox allow-scripts allow-downloads`: `window.origin === 'null'`): load, Save + export keep the window, Save and
   close + export close it. Host helpers: `tests/e2e/embed-host.ts`.
+- `tests/e2e/toolbar-railway.spec.ts`: the toolbar's Railway dropdown has every Railway menu command in its order (Object
+  State groups as titles), Snap to track toggled from the dropdown / icon / menu stays in step, Route table icon opens
+  its dialog; the Pan pointer pans with a left drag, survives Space, Esc and Select end it; at 1100 and 900 px the
+  toolbar does not overflow (View group in view, Railway shortcuts folded into the dropdown).
 - `tests/e2e/scenario-motion.spec.ts`: the scenario view's Animate on a SUBSET-026 template (Entry into Full
   Supervision): the step's UML messages play one by one (`g.rd-uml-msg-pending` / `-active`) and run on the drawing
   (`g.rd-scn-msg-overlay[data-message]`: Interlocking -> RBC1, RBC1 -> TR1), the next step glides

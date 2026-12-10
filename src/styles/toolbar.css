@@ -113,11 +113,31 @@
   color: var(--rd-link);
 }
 
+/* Railway shortcuts that the Railway dropdown also has: hidden when the window is too narrow for them
+   (the View group stays in view) */
+@media (max-width: 1299px) {
+  .toolbar-btn.rd-tb-wide {
+    display: none;
+  }
+}
+
+@media (max-width: 999px) {
+  .toolbar-btn.rd-tb-mid {
+    display: none;
+  }
+}
+
 /* Button groups (src/ui/toolbar.ts) */
 .toolbar-group {
   display: flex;
   align-items: center;
   gap: 2px;
+}
+
+/* The Railway dropdown button: icon, text, caret */
+#btn-railway-menu {
+  gap: 4px;
+  padding: 4px 6px;
 }
 
 /* A dropdown button (Align / distribute): small caret after the icon */
@@ -138,6 +158,34 @@
   border: 1px solid var(--rd-border-strong);
   border-radius: 4px;
   box-shadow: 0 2px 8px var(--rd-shadow);
+}
+
+.rd-toolbar-menu-long {
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+
+/* A group title inside a toolbar dropdown (Railway: Object State > State, ...) */
+.rd-toolbar-menu-heading {
+  padding: 6px 12px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--rd-text-subtle);
+}
+
+/* A checkable item (Railway: Snap to Track, Auto-create Routes, ...): a check mark when on */
+.rd-toolbar-menu-heading-gap {
+  margin-top: 4px;
+  border-top: 1px solid var(--rd-border);
+}
+
+.rd-toolbar-menu-item[role='menuitemcheckbox']::before {
+  content: '';
+  flex: 0 0 12px;
+}
+
+.rd-toolbar-menu-item[role='menuitemcheckbox'][aria-checked='true']::before {
+  content: '\2713';
 }
 
 .rd-toolbar-menu[hidden] {

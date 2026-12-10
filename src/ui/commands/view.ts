@@ -19,6 +19,7 @@ import { insertQuickShape } from '../interactive-ui';
 import { logger } from '../../drawio/logger';
 import { isMod, keyOf } from './keymap';
 import type { Command, KeyBinding } from './types';
+import { pointerMode, setPointerMode } from '../pointer-mode';
 
 /** Zoom keys: Ctrl/Cmd + key, not typed into an `<input>` / `<textarea>` (ZoomController's rule). */
 const zoomKey = (...keys: string[]): KeyBinding[] => [
@@ -201,9 +202,23 @@ export const viewCommands: readonly Command[] = [
   {
     id: 'view.panEnd',
     label: 'End Pan Mode',
-    // not guarded: releasing Space must always leave pan mode, even if focus moved meanwhile
-    keys: [{ type: 'keyup', phase: 'bubble', guard: 'none', preventDefault: false, match: (e) => e.key === ' ', when: (_e, ctx) => !!ctx.tab?.panController.isPanning() }],
+    // not guarded: releasing Space must always leave pan mode, even if focus moved meanwhile (not the
+    // toolbar's Pan pointer, which stays until Select)
+    keys: [{ type: 'keyup', phase: 'bubble', guard: 'none', preventDefault: false, match: (e) => e.key === ' ', when: (_e, ctx) => !!ctx.tab?.panController.isPanning() && !ctx.tab.panController.isSticky() }],
     run: (ctx) => ctx.tab?.panController.disablePan(),
+  },
+  // ---- toolbar pointer modes (pointer-mode.ts)
+  {
+    id: 'pointerSelect',
+    label: 'Select (pointer)',
+    // Esc leaves the Pan pointer
+    keys: [{ phase: 'bubble', guard: 'graph', preventDefault: false, match: (e) => e.key === 'Escape', when: (_e, ctx) => !!ctx.tab?.panController.isSticky() }],
+    run: (ctx) => setPointerMode(ctx.tab, 'select'),
+  },
+  {
+    id: 'pointerPan',
+    label: 'Pan (hand): drag to move the view',
+    run: (ctx) => setPointerMode(ctx.tab, pointerMode() === 'pan' ? 'select' : 'pan'),
   },
   {
     id: 'menus.close',

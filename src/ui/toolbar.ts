@@ -5,7 +5,9 @@
  *        (`data-icon`, no emoji), the accessible name (`data-label` -> aria-label) and a tooltip with
  *        the shortcut (`data-shortcut` = a command id), the Align/Distribute dropdown (`#btn-align`
  *        -> `#align-menu`, items `#btn-align-*` / `#btn-distribute-*`), and toggle buttons mirroring
- *        a menu item's aria-checked (`data-mirror-action`, e.g. km Ruler) as aria-pressed.
+ *        a menu item's aria-checked (`data-mirror-action`, e.g. km Ruler) as aria-pressed; the Railway
+ *        dropdown (`#btn-railway-menu` -> `#railway-toolbar-menu`, built from the Railway menu) and the
+ *        pointer modes Select / Pan (pointer-mode.ts).
  */
 import { createInstallScope, installOnce } from '../core/install-once';
 import { shortcutForAction } from './shortcut-keys';
@@ -13,6 +15,7 @@ import { commandRegistry } from './commands/registry';
 import type { CommandSource } from './commands/types';
 
 import { createToolbarIcon } from '../core/icons';
+import { installPointerMode } from './pointer-mode';
 
 /**
  * Inline icons of other chrome (top bar, panels, dialogs): each `[data-rd-icon]` element inside `root`
@@ -60,12 +63,12 @@ function mirrorMenuToggles(): void {
   });
 }
 
-/** The Align/Distribute dropdown: a small role=menu popup below `#btn-align`. */
-function installAlignMenu(): void {
-  const button = document.getElementById('btn-align');
-  const menu = document.getElementById('align-menu');
+/** A toolbar dropdown (Align / distribute, Railway): a small role=menu popup below its button. */
+function installToolbarMenu(buttonId: string, menuId: string): void {
+  const button = document.getElementById(buttonId);
+  const menu = document.getElementById(menuId);
   if (!button || !menu) return;
-  const items = (): HTMLElement[] => Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+  const items = (): HTMLElement[] => Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]'));
   const close = (focusButton: boolean): void => {
     if (menu.hidden) return;
     menu.hidden = true;
@@ -115,12 +118,70 @@ function installAlignMenu(): void {
   });
   // The items run their align / distribute commands (bindCommandButtons); the menu just closes after them
   menu.addEventListener('click', (e) => {
-    if ((e.target as Element).closest('[role="menuitem"]')) close(true);
+    if ((e.target as Element).closest('[role="menuitem"], [role="menuitemcheckbox"]')) close(true);
   });
   document.addEventListener('click', (e) => {
     if (!menu.contains(e.target as Node) && e.target !== button) close(false);
   });
   window.addEventListener('resize', () => close(false));
+}
+
+/**
+ * The toolbar's Railway dropdown (`#railway-toolbar-menu`): the items of the menu bar's Railway menu, in
+ * its order, as buttons running the same commands; a submenu (Object State > State, ...) becomes a group
+ * title; a check item follows the menu item's aria-checked (the menu keeps it current).
+ */
+function buildRailwayToolbarMenu(): void {
+  const source = document.querySelector<HTMLElement>('.menu-dropdown[data-menu="railway"]');
+  const menu = document.getElementById('railway-toolbar-menu');
+  if (!source || !menu || menu.childElementCount) return;
+  const add = (container: Element, path: string[]): void => {
+    for (const child of Array.from(container.children)) {
+      if (child.classList.contains('rd-sep')) {
+        if (menu.lastElementChild && !menu.lastElementChild.classList.contains('rd-sep')) {
+          const sep = document.createElement('div');
+          sep.className = 'rd-sep';
+          sep.setAttribute('role', 'separator');
+          menu.append(sep);
+        }
+      } else if (child.classList.contains('menu-submenu')) {
+        const title = child.querySelector(':scope > .menu-submenu-title')?.textContent?.trim() ?? '';
+        const list = child.querySelector(':scope > .menu-submenu-list');
+        const nested = !!list?.querySelector(':scope > .menu-submenu');
+        if (!nested) {
+          const heading = document.createElement('div');
+          heading.className = 'rd-toolbar-menu-heading';
+          heading.setAttribute('role', 'presentation');
+          heading.textContent = [...path, title].join(' › ');
+          menu.append(heading);
+        }
+        if (list) add(list, [...path, title]);
+      } else if (child.matches('.menu-dropdown-item[data-action]')) {
+        const item = child as HTMLElement;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'rd-toolbar-menu-item';
+        button.tabIndex = -1;
+        button.dataset.command = item.dataset.action;
+        button.textContent = item.textContent?.trim() ?? '';
+        if (item.title) button.title = item.title;
+        const checkable = item.getAttribute('role') === 'menuitemcheckbox';
+        button.setAttribute('role', checkable ? 'menuitemcheckbox' : 'menuitem');
+        if (checkable) {
+          const sync = (): void => button.setAttribute('aria-checked', item.getAttribute('aria-checked') === 'true' ? 'true' : 'false');
+          sync();
+          new MutationObserver(sync).observe(item, { attributes: true, attributeFilter: ['aria-checked'] });
+        }
+        menu.append(button);
+      }
+    }
+  };
+  add(source, []);
+  // a heading right after the last group's items needs the separator before it
+  menu.querySelectorAll('.rd-toolbar-menu-heading').forEach((heading) => {
+    const prev = heading.previousElementSibling;
+    if (prev?.classList.contains('rd-toolbar-menu-item')) heading.classList.add('rd-toolbar-menu-heading-gap');
+  });
 }
 
 /**
@@ -147,7 +208,11 @@ export function installToolbar(): void {
   applyInlineIcons(document.querySelector('.top-bar') ?? document);
   applyInlineIcons(document.getElementById('property-content') ?? document);
   mirrorMenuToggles();
-  installAlignMenu();
+  installToolbarMenu('btn-align', 'align-menu');
+  buildRailwayToolbarMenu();
+  installToolbarMenu('btn-railway-menu', 'railway-toolbar-menu');
+  installPointerMode();
   bindCommandButtons(document.getElementById('toolbar-container') ?? document);
   bindCommandButtons(document.getElementById('align-menu') ?? document);
+  bindCommandButtons(document.getElementById('railway-toolbar-menu') ?? document);
 }
