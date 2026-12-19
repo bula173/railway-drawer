@@ -125,7 +125,19 @@ export function openStepEditor(opts: StepEditorOptions): Promise<StepEditorResul
     const serverBtn = el('button', 'rd-tpl-btn rd-tpl-btn-small rd-scn-editor-server-btn', 'Server…');
     serverBtn.type = 'button';
     serverBtn.title = 'PlantUML server for diagram types other than sequence diagrams (optional)';
-    umlHead.append(umlTitle, serverBtn);
+    const ertmsBtn = el('button', 'rd-tpl-btn rd-tpl-btn-small rd-scn-editor-ertms-btn', 'ERTMS message…');
+    ertmsBtn.type = 'button';
+    ertmsBtn.title = 'Insert an ERTMS/ETCS radio message (SUBSET-026) between the train and the RBC';
+    umlHead.append(umlTitle, ertmsBtn, serverBtn);
+    // the ERTMS message list (ertms-messages.ts, loaded on first use)
+    const ertmsRow = el('div', 'rd-scn-editor-server rd-scn-editor-ertms');
+    ertmsRow.hidden = true;
+    const ertmsSelect = el('select', 'rd-tpl-modal-input');
+    ertmsSelect.name = 'ertms-message';
+    ertmsSelect.setAttribute('aria-label', 'ERTMS message');
+    const ertmsInsert = el('button', 'rd-tpl-btn rd-tpl-btn-small', 'Insert');
+    ertmsInsert.type = 'button';
+    ertmsRow.append(ertmsSelect, ertmsInsert);
     const serverRow = el('div', 'rd-scn-editor-server');
     serverRow.hidden = true;
     const serverInput = el('input', 'rd-tpl-modal-input');
@@ -151,7 +163,7 @@ export function openStepEditor(opts: StepEditorOptions): Promise<StepEditorResul
     const umlPreview = el('div', 'rd-scn-editor-preview rd-scn-uml-preview');
     umlPreview.setAttribute('aria-live', 'polite');
     umlPreview.setAttribute('aria-label', 'UML preview');
-    umlPane.append(umlHead, serverRow, umlInput, umlPreview);
+    umlPane.append(umlHead, serverRow, ertmsRow, umlInput, umlPreview);
 
     const textPane = el('section', 'rd-scn-editor-pane rd-scn-editor-md');
     const textHead = el('div', 'rd-scn-editor-pane-head');
@@ -208,6 +220,43 @@ export function openStepEditor(opts: StepEditorOptions): Promise<StepEditorResul
     textInput.addEventListener('input', debounce(updateText));
     updateUml();
     updateText();
+
+    let ertms: Promise<typeof import('./ertms-messages')> | null = null;
+    ertmsBtn.addEventListener('click', () => {
+      ertmsRow.hidden = !ertmsRow.hidden;
+      if (ertmsRow.hidden) return;
+      ertms ??= import('./ertms-messages').then((m) => {
+        const group = (label: string, dir: string): void => {
+          const g = el('optgroup');
+          g.label = label;
+          for (const item of m.ERTMS_MESSAGES.filter((x) => x.direction === dir)) {
+            const o = el('option', undefined, `${item.code} ${item.name}`);
+            o.value = item.code;
+            g.appendChild(o);
+          }
+          ertmsSelect.appendChild(g);
+        };
+        group('Track → train (RBC sends)', 'track-to-train');
+        group('Train → track (on-board sends)', 'train-to-track');
+        return m;
+      });
+      ertms.then(() => ertmsSelect.focus()).catch(() => {
+        ertms = null;
+        ertmsRow.hidden = true;
+      });
+    });
+    ertmsInsert.addEventListener('click', () => {
+      void ertms?.then((m) => {
+        const item = m.ERTMS_MESSAGES.find((x) => x.code === ertmsSelect.value);
+        if (!item) return;
+        const { text, caret } = m.insertErtmsMessage(umlInput.value, umlInput.selectionStart ?? umlInput.value.length, item);
+        if (text.length > MAX_STEP_UML) return;
+        umlInput.value = text;
+        umlInput.focus();
+        umlInput.setSelectionRange(caret, caret);
+        umlInput.dispatchEvent(new Event('input'));
+      });
+    });
 
     serverBtn.addEventListener('click', () => {
       serverRow.hidden = !serverRow.hidden;

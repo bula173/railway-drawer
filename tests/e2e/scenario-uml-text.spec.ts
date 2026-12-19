@@ -222,4 +222,28 @@ test.describe('scenario steps with UML and text', () => {
     expect(plantUmlRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
+
+  test('step editor: ERTMS message list inserts SUBSET-026 messages between the train and the RBC', async ({ page }) => {
+    await freshApp(page);
+    await page.locator('[data-right-panel="scenarios"]').click();
+    const panel = page.locator('#scenarios-panel');
+    await panel.locator('.rd-scn-new').click();
+    const dialog = page.locator('.rd-tpl-modal');
+    await dialog.locator('input[name="template-name"]').fill('SoM');
+    await dialog.locator('.rd-tpl-btn-primary').click();
+    await panel.locator('.rd-scn-add-step-details').click();
+    const editor = page.locator('[data-testid="scenario-step-editor"]');
+    await expect(editor).toBeVisible();
+    await editor.locator('.rd-scn-editor-ertms-btn').click();
+    const select = editor.locator('select[name="ertms-message"]');
+    await expect(select).toBeFocused();
+    await select.selectOption('M132');
+    await editor.locator('.rd-scn-editor-ertms button').click();
+    await select.selectOption('M3');
+    await editor.locator('.rd-scn-editor-ertms button').click();
+    await expect(editor.locator('textarea[name="step-uml"]')).toHaveValue(
+      '@startuml\nparticipant Train\nparticipant RBC\nTrain -> RBC : M132 MA Request\nRBC -> Train : M3 Movement Authority\n@enduml'
+    );
+    await expect(editor.locator('.rd-scn-uml-preview')).toContainText('M3 Movement Authority');
+  });
 });

@@ -589,6 +589,30 @@ body.rd-scenario-viewing #property-content {
   stroke: var(--rd-bg);
   stroke-linejoin: round;
 }
+/* the kind of link (drawing-messages.ts linkKind): radio waves around the dot, a flash where a balise telegram leaves */
+.rd-scn-msg-wave {
+  fill: none;
+  stroke: var(--rd-accent);
+}
+.rd-scn-msg-route-balise,
+.rd-scn-msg-flash {
+  fill: none;
+  stroke: var(--rd-warning);
+}
+.rd-scn-msg-dot-balise {
+  fill: var(--rd-warning);
+}
+.rd-scn-msg-route-wired {
+  opacity: 0.45;
+}
+/* the ERTMS message / packet names under the text (ertms-messages.ts) */
+.rd-scn-msg-note {
+  fill: var(--rd-text-muted);
+  font-family: var(--font-family);
+  paint-order: stroke;
+  stroke: var(--rd-bg);
+  stroke-linejoin: round;
+}
 @media (prefers-reduced-motion: reduce) {
   .rd-scn-side-uml g.rd-uml-msg {
     transition: none;

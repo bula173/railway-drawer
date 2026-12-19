@@ -44,7 +44,10 @@
   `template-name`/`template-description` inputs (same as the template dialogs, so old tests/flows work), drawing fieldset
   (add: current drawing captured; edit: radio keep / replace with current drawing), PlantUML textarea `step-uml` + preview
   `.rd-scn-uml-preview`, Markdown textarea `step-text` + preview `.rd-scn-md-preview` (debounced 300 ms), "Server…" row for
-  the optional PlantUML server. Enter in a text field or Ctrl/Cmd+Enter saves, Enter in a textarea is a newline, Esc
+  the optional PlantUML server, "ERTMS message…" row (`.rd-scn-editor-ertms`, select `ertms-message` grouped track → train /
+  train → track, the SUBSET-026 radio messages of `ertms-messages.ts`, loaded on first use): Insert adds
+  `Train -> RBC : M132 MA Request` with the diagram's train and RBC participants (else `Train` / `RBC`, declared when the
+  source is empty) after the caret's line, or before `@enduml` when the caret is past it. Enter in a text field or Ctrl/Cmd+Enter saves, Enter in a textarea is a newline, Esc
   cancels; no click-outside cancel. Steps show UML/Text badges in the list.
 - **PlantUML** (decision): the app's PlantUML tab (`plantuml-parser.ts` + `*-diagram-renderer.ts`) builds maxGraph cells
   and only knows participants/plain messages/one-line notes, so steps use a new local renderer
@@ -95,7 +98,13 @@
   `g.rd-uml-msg[data-from|data-to|data-label]`; the others faint, the current one highlighted with a dot running from the
   sender to the receiver, Web Animations API) and each runs on the drawing (`drawing-messages.ts`: the systems found by a
   railway ID in the participant name, else a shape with that text; along the link joining them — radio link, RBC–IXL
-  line — else straight; view overlay pane `g.rd-scn-msg-overlay[data-message]`, screen-sized dot and text). Times
+  line — else straight; view overlay pane `g.rd-scn-msg-overlay[data-message]`, screen-sized dot and text). The kind of
+  link (`linkKind`, `data-link`) sets the look: `radio` (one end the train: a train object, or a name like OBU / TR1 /
+  On-board / GSM-R) dashed path with two waves spreading from the dot, `balise` (a balise or balise group and the train)
+  a flash at the balise as the telegram leaves, `wired` (the rest: RBC–IXL, LEU, RBC–RBC) solid path. An ERTMS message or
+  packet number in the text (`M3`, `Message 136`, `P15`; `ertms-messages.ts`, SUBSET-026 ch. 8 / 7.4, baseline 3) is
+  explained in a second line `text.rd-scn-msg-note` (`data-ertms`): the names the text does not already spell out; the
+  sender decides the packet numbers both directions use (P3 National Values vs Onboard telephone numbers). Times
   (`motionTimes`): by hand 700 ms move + 1.1 s per message; in autoplay fitted into the interval. Another step, closing
   the view or Animate off ends it at once. Test hooks: `data-step-moving`, `data-moved-cells`, `data-playing-messages`
   on the view. Server-rendered UML has no message groups: nothing is played.

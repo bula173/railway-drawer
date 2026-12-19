@@ -43,6 +43,11 @@ test.describe('scenario view motion', () => {
     await expect(uml.locator('g.rd-uml-msg')).toHaveCount(1);
     await expect(view).toHaveAttribute('data-playing-messages', 'true');
     await expect(page.locator('g.rd-scn-msg-overlay[data-message*="M136"] circle.rd-scn-msg-dot')).toHaveCount(1);
+    // a radio message (from the train): dashed, with waves; the ERTMS message name under the text
+    const radio = page.locator('g.rd-scn-msg-overlay[data-message*="M136"]');
+    await expect(radio).toHaveAttribute('data-link', 'radio');
+    await expect(radio.locator('circle.rd-scn-msg-wave')).toHaveCount(2);
+    await expect(radio.locator('text.rd-scn-msg-note')).toHaveText('Train Position Report');
     await expect(view).not.toHaveAttribute('data-playing-messages', 'true', { timeout: 5000 });
     await expect(page.locator('g.rd-scn-msg-overlay circle')).toHaveCount(0);
 
@@ -51,8 +56,13 @@ test.describe('scenario view motion', () => {
     await expect(banner).toContainText('step 2/4');
     await expect(uml.locator('g.rd-uml-msg')).toHaveCount(2);
     await expect(uml.locator('g.rd-uml-msg-pending')).toHaveCount(1);
-    await expect(page.locator('g.rd-scn-msg-overlay[data-message="routes R1, R2 set"]')).toHaveCount(1);
+    await expect(page.locator('g.rd-scn-msg-overlay[data-message="routes R1, R2 set"][data-link="wired"]')).toHaveCount(1);
+    await expect(page.locator('g.rd-scn-msg-overlay[data-message="routes R1, R2 set"] text.rd-scn-msg-note')).toHaveCount(0);
     await expect(page.locator('g.rd-scn-msg-overlay[data-message^="M3 MA"]')).toHaveCount(1, { timeout: 5000 });
+    await expect(page.locator('g.rd-scn-msg-overlay[data-message^="M3 MA"]')).toHaveAttribute(
+      'data-ertms',
+      'Movement Authority · P15 Level 2/3 Movement Authority · P21 Gradient Profile · P27 International Static Speed Profile'
+    );
     await expect(uml.locator('g.rd-uml-msg-pending')).toHaveCount(0);
     await expect(view).not.toHaveAttribute('data-playing-messages', 'true', { timeout: 5000 });
 
