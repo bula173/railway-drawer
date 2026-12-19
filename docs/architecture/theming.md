@@ -58,7 +58,8 @@
   `view.translate` being 0 or set it yourself (it is reset); convert with
   `(scrollLeft + px) / scale - translate.x`. `graph.zoom` / `zoomTo` / `zoomIn` / `zoomOut` keep the view centre
   (10-500 %), `zoomActual` and `fit` centre the content, Ctrl/Cmd+wheel and pinch zoom around the pointer
-  (`zoomCanvasAt`); a plain `graph.zoomTo(s)` (center false, maxGraph's default) keeps the view's top-left corner, the
+  (`zoomCanvasAt`: one `view.scaleAndTranslate` with the translate `sizeDidChange` would set for the new scale, so the
+  view is revalidated once, not twice); a plain `graph.zoomTo(s)` (center false, maxGraph's default) keeps the view's top-left corner, the
   zoom select uses `zoomTo(s, true)`; Shift+wheel scrolls horizontally, a plain wheel scrolls natively. `resetCanvasScroll` after
   `DiagramDocument.load` (origin at the top-left, or the content's top-left when it reaches into negative
   coordinates); a hidden tab gets its scroll position back when shown (ResizeObserver). Arrow-key nudges scroll the

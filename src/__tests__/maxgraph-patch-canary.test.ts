@@ -20,6 +20,7 @@ import {
   EdgeHandler,
   Graph,
   GraphDataModel,
+  GraphView,
   ImageShape,
   PanningHandler,
   PolylineShape,
@@ -28,6 +29,8 @@ import {
   SelectionHandler,
   Shape,
   StencilShape,
+  SvgCanvas2D,
+  TextShape,
   VertexHandler,
 } from '@maxgraph/core';
 
@@ -74,12 +77,28 @@ describe('@maxgraph/core patch canary', () => {
       ['SelectionHandler', proto(SelectionHandler), ['start', 'reset', 'getCells', 'isValidDropTarget', 'shouldRemoveCellsFromParent', 'selectCellForEvent']],
       // ui/pan.ts
       ['PanningHandler', proto(PanningHandler), ['isPanningTrigger', 'isForcePanningEvent', 'mouseMove', 'mouseUp']],
+      // drawio-shapes/engine/label-measure.ts (+ graph-compat.ts DrawioTextShape), ui/canvas-scroll.ts zoomCanvasAt
+      ['TextShape', proto(TextShape), ['updateBoundingBox']],
+      ['SvgCanvas2D', proto(SvgCanvas2D), ['addTextBackground']],
+      ['GraphView', proto(GraphView), ['validate', 'getBoundingBox', 'scaleAndTranslate']],
     ];
     const missing: string[] = [];
     for (const [name, p, members] of methods) {
       for (const m of members) if (typeof p[m] !== 'function') missing.push(`${name}.prototype.${m}`);
     }
     expect(missing).toEqual([]);
+  });
+
+  it('label-measure.ts: validate measures the graph bounds after drawing; label backgrounds are sized from getBBox', () => {
+    // the batched measuring flushes in getBoundingBox, which validate calls once everything is drawn
+    expect(String(proto(GraphView).validate)).toMatch(/this\.getBoundingBox\(this\.validateCellState\(/);
+    // flushLabelMeasures repeats this rectangle: bbox (x, y + 1, w, h) -> (floor(x - 1), floor(y - 1), ceil(w + 2), ceil(h)),
+    // inserted as the label node's first child
+    const bg = String(proto(SvgCanvas2D).addTextBackground);
+    for (const part of ['getBBox()', 'bbox.y + 1', 'Math.floor(bbox.x - 1)', 'Math.floor(bbox.y - 1)', 'Math.ceil(bbox.width + 2)', 'Math.ceil(bbox.height)']) expect(bg).toContain(part);
+    expect(bg).toMatch(/insertBefore\(\w+, \w+\.firstChild\)/);
+    // the label measures itself with a DOM read (what is put off)
+    expect(String(proto(TextShape).updateBoundingBox)).toMatch(/getBBox\(\)[\s\S]*|offsetHeight/);
   });
 
   it('plugins, their ids and instance fields the app reads or sets', () => {

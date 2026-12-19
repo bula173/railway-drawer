@@ -445,6 +445,9 @@ export function locate(topo: Topology, p: Pt, trackId = '', maxDistance = LOCATE
   let best: TopoLocation | null = null;
   let bestPreferred: TopoLocation | null = null;
   for (const piece of topo.pieces) {
+    // a piece whose box (grown by maxDistance) does not hold the point cannot be near enough
+    const box = pieceBox(piece);
+    if (p.x < box.minX - maxDistance || p.x > box.maxX + maxDistance || p.y < box.minY - maxDistance || p.y > box.maxY + maxDistance) continue;
     const pr = projectPoint(p, piece.line);
     if (pr.distance > maxDistance) continue;
     const loc: TopoLocation = { piece: piece.id, along: pr.along, distance: pr.distance, point: pr.point };
@@ -455,10 +458,50 @@ export function locate(topo: Topology, p: Pt, trackId = '', maxDistance = LOCATE
   return bestPreferred ?? best;
 }
 
+interface PieceBox {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+/** Bounding boxes of the pieces (a piece's line never changes). */
+const pieceBoxes = new WeakMap<TopoPiece, PieceBox>();
+
+function pieceBox(piece: TopoPiece): PieceBox {
+  let box = pieceBoxes.get(piece);
+  if (!box) {
+    box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+    for (const q of piece.line) {
+      box.minX = Math.min(box.minX, q.x);
+      box.minY = Math.min(box.minY, q.y);
+      box.maxX = Math.max(box.maxX, q.x);
+      box.maxY = Math.max(box.maxY, q.y);
+    }
+    pieceBoxes.set(piece, box);
+  }
+  return box;
+}
+
+/**
+ * Locations of the objects per topology. A topology is a snapshot of the drawing for one computation (built
+ * from the objects as they are), so an object's location in it does not change: the route search asks for
+ * every signal once per route, which was the main cost of the checks on large drawings.
+ */
+const objectLocations = new WeakMap<Topology, Map<RailObject, TopoLocation | null>>();
+
 /** Location of a railway object (its centre). */
 export function locateObject(topo: Topology, o: RailObject): TopoLocation | null {
+  let cache = objectLocations.get(topo);
+  if (!cache) {
+    cache = new Map();
+    objectLocations.set(topo, cache);
+  }
+  if (cache.has(o)) return cache.get(o)!;
   const c = centerOf(o.cell);
-  return c ? locate(topo, c, o.values.trackId ?? '') : null;
+  const loc = c ? locate(topo, c, o.values.trackId ?? '') : null;
+  cache.set(o, loc);
+  return loc;
 }
 
 /** True when travelling forward (increasing along) on the piece at `along` is the nominal direction. */

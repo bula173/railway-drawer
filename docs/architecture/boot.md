@@ -28,10 +28,12 @@
   route tables dialog (`railway/route-tables-dialog.ts`), the XLSX writer (`railway/xlsx.ts`), scenario PDF/slides
   export (`jspdf`, `svg2pdf.js`), GitLab/SharePoint loaders, the draw.io palette JSON, railML import/export
   (`railml/railml-ui.ts` with export/import/structure) and the local PlantUML sequence renderer
-  (`services/plantuml-sequence-svg.ts`, imported by `scenarios/step-uml.ts` on the first rendering). Keep new heavy,
+  (`services/plantuml-sequence-svg.ts`, imported by `scenarios/step-uml.ts` on the first rendering), the Templates
+  panel (`ui/templates/templates-panel.ts`, built when the tab is first shown; `bootTemplates`) and the Image as Custom
+  Shape dialog (`ui/image-upload.ts` behind `ui/image-upload-lazy.ts`). Keep new heavy,
   user-triggered UI lazy the same way. Build chunks (vite.config.ts `manualChunks`): `maxgraph` (@maxgraph/core,
   ~542 kB), `drawio-shapes` (`src/drawio-shapes/js`, ~228 kB, self-contained: only maxGraph imports, so no chunk cycle;
-  preloaded in parallel with `main-editor`, ~900 kB); `chunkSizeWarningLimit` 900 (reason in the config; it only warns,
+  preloaded in parallel with `main-editor`, ~890 kB); `chunkSizeWarningLimit` 900 (reason in the config; it only warns,
   so check `main-editor` in the build output after adding eager code).
 - Dead code: modules not reachable from `src/main.ts` (and not test-only helpers) are deleted, not kept "for later";
   the old hand-written shape classes (`src/shapes/{uml,bpmn,cloud,...}`), `src/store`, `src/contexts`,

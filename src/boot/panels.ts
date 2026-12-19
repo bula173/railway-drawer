@@ -18,7 +18,8 @@ import { globalSaveStatusIndicator } from '../ui/save-status';
 import { ServiceRegistry } from '../services/service-registry';
 import { parseMxLibrary } from '../drawio-shapes/engine';
 import { APP_GROUPS_HIDDEN_KEY, createDrawioPaletteView, type DrawioPaletteView, ertmsPaletteSource, MERGED_APP_GROUPS, migrateMergedPaletteFlags, shapesTabPalettes } from '../ui/drawio-palette';
-import { createTemplatesPanel, saveAsTemplate, TemplateStore } from '../ui/templates';
+import { saveAsTemplate } from '../ui/templates/template-actions';
+import { TemplateStore } from '../ui/templates/template-store';
 import { prepareRailwayInsert } from '../railway/install-railway-data';
 import { installRailwayScript } from '../railway-script/install-railway-script';
 import { installAi } from '../ai/install-ai';
@@ -244,7 +245,7 @@ export function bootTemplates(tabManager: TabManager, leftPanelTabs: LeftPanelTa
    * templates" (the ERTMS palettes show only the simple elements). "Save as Template…" (File menu,
    * canvas context menu, the tab's Save… button) stores the selection or the whole diagram in
    * localStorage `railway-drawer-templates`. Tiles insert at the view centre, open as a new tab, or
-   * are dragged onto the canvas.
+   * are dragged onto the canvas. The panel (templates-panel.ts, a lazy chunk) is built when the tab is first shown.
    */
   const templateStore = new TemplateStore();
   if (templateStore.loadWarning) globalNotificationManager.warning(templateStore.loadWarning);
@@ -259,18 +260,32 @@ export function bootTemplates(tabManager: TabManager, leftPanelTabs: LeftPanelTa
     });
   };
   on('save-template-request', requestSaveAsTemplate);
-  createTemplatesPanel({
-    container: document.getElementById('templates-panel')!,
-    store: templateStore,
-    // the template groups (ERTMS library, SUBSET-026 index) are fetched with their loader on first use
-    loadBuiltIns: async () => (await import('../ui/templates/built-in-templates')).loadBuiltInTemplates(import.meta.env.BASE_URL),
-    getGraph: () => tabManager.getActiveTab()?.graph ?? null,
-    openAsNewDiagram: async (template) => (await import('../ui/templates/built-in-templates')).openTemplateInNewTab(tabManager, template),
-    saveAsTemplate: requestSaveAsTemplate,
-    parseLibrary: parseMxLibrary,
-    notify: globalNotificationManager,
-    dropTarget: graphContainer,
+  let panel: Promise<unknown> | null = null;
+  const showPanel = (): void => {
+    panel ??= import('../ui/templates/templates-panel').then((m) =>
+      m.createTemplatesPanel({
+        container: document.getElementById('templates-panel')!,
+        store: templateStore,
+        // the template groups (ERTMS library, SUBSET-026 index) are fetched with their loader on first use
+        loadBuiltIns: async () => (await import('../ui/templates/built-in-templates')).loadBuiltInTemplates(import.meta.env.BASE_URL),
+        getGraph: () => tabManager.getActiveTab()?.graph ?? null,
+        openAsNewDiagram: async (template) => (await import('../ui/templates/built-in-templates')).openTemplateInNewTab(tabManager, template),
+        saveAsTemplate: requestSaveAsTemplate,
+        parseLibrary: parseMxLibrary,
+        notify: globalNotificationManager,
+        dropTarget: graphContainer,
+      })
+    );
+    panel.catch((error: unknown) => {
+      panel = null;
+      if (!reportLoadFailure('error', 'Templates', 'panel failed to load', error)) return;
+      globalNotificationManager.error(`Templates: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  };
+  leftPanelTabs.onTabSwitch((tabId) => {
+    if (tabId === 'templates') showPanel();
   });
+  if (leftPanelTabs.getActiveTab() === 'templates') showPanel();
 }
 
 /** The custom shape designer (lazy chunk) and the custom shapes toolbar. */

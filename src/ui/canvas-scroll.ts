@@ -68,8 +68,10 @@ function isShown(c: HTMLElement): boolean {
 
 /** draw.io Graph.getPagePadding: graph units of space around the content tiles. */
 export function getPagePadding(graph: Graph): { x: number; y: number } {
-  const c = graph.container;
-  const s = graph.view.scale;
+  return paddingAt(graph.container, graph.view.scale);
+}
+
+function paddingAt(c: HTMLElement, s: number): { x: number; y: number } {
   return {
     x: Math.max(0, Math.round((c.clientWidth - PADDING_INSET) / s)),
     y: Math.max(0, Math.round((c.clientHeight - PADDING_INSET) / s)),
@@ -106,8 +108,12 @@ export function zoomCanvasAt(graph: Graph, scale: number, focusX?: number, focus
   const s0 = view.scale;
   const gx = (c.scrollLeft + fx) / s0 - view.translate.x;
   const gy = (c.scrollTop + fy) / s0 - view.translate.y;
-  // setScale revalidates and runs sizeDidChange (new extent, maybe a new translate)
-  view.setScale(next);
+  // The translate sizeDidChange will want at the new scale (the content's tiles are in graph units, the padding
+  // depends on the scale): scale and translate in one revalidation instead of setScale, then sizeDidChange's
+  // setTranslate drawing everything a second time. A wrong guess (labels change size) is corrected by sizeDidChange.
+  const pages = getPageLayout(graph);
+  const pad = paddingAt(c, next);
+  view.scaleAndTranslate(next, pad.x - pages.x * SCROLL_TILE, pad.y - pages.y * SCROLL_TILE);
   const t = view.translate;
   c.scrollLeft = Math.round((gx + t.x) * next - fx);
   c.scrollTop = Math.round((gy + t.y) * next - fy);

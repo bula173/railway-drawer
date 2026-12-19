@@ -64,7 +64,7 @@
   Files: `public/templates/subset-026/<nn>-<slug>.drawio` (whole project: first page + scenario step pages,
   pages compressed as draw.io writes them) and `index.json` (`{version, group, templates: [{id s026-<nn>, key,
   name, description, file, width, height, steps, model}]}`, `model` = the first page, compressed, for the tile
-  and "Insert into diagram"); 2.8 MB in all (12 MB uncompressed). Not in the main chunk:
+  and "Insert into diagram"); 2.8 MB in all (12 MB uncompressed). Not in the main chunk (the panel itself, `templates-panel.ts`, is a lazy chunk built when the tab is first shown):
   `loadBuiltInTemplates` (`built-in-templates.ts`) fetches the ERTMS library and `index.json` when the
   Templates tab or the AI template tools need them (a failing SUBSET-026 index leaves the ERTMS group);
   `DiagramTemplate.loadProject` fetches the `.drawio` on "Open as new diagram" (`openTemplateInNewTab`, same lazy

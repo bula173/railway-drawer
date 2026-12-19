@@ -16,7 +16,9 @@
   tests: `hand.test.ts`, `railml-hand.test.ts`, library data tests (stored rdHand = geometry). `passage()`: turns over 90° impossible; toe<->normal needs normal, toe<->reverse reverse,
   normal<->reverse impossible. **Direction convention** (confirmed project convention, not an assumption): nominal =
   left to right, i.e. increasing x (vertical pieces: increasing y), like the ERTMS "Signal Right" symbol; reverse =
-  the opposite. `locate()` puts objects on the nearest piece within 40, preferring their `rdTrackId`.
+  the opposite. `locate()` puts objects on the nearest piece within 40, preferring their `rdTrackId` (pieces whose bounding box
+  is further away are skipped); `locateObject` is cached per topology (a topology is a snapshot: the route search asks
+  for every signal once per route).
 - **Routes** (`routes.ts`): `findRoutePaths(topo, entry, exit)` = DFS from the entry signal in its direction (none =
   both), each piece once, stops at the next signal facing the same way, ends when passing the exit signal in its
   direction; returns all paths (shortest first, max 8, deduplicated) with points + required positions, sections in

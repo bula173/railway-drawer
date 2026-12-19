@@ -61,7 +61,11 @@ upstream `file:line` references; `third_party/drawio/` has the license and the u
   `shape-fixes.ts` (rounded edges use `arcSize / 2` like mxPolyline; `shadow=1` is draw.io's CSS
   `drop-shadow()` filter instead of maxGraph's offset copies, whose fill was the boolean flag), and
   `graph-compat.ts` (`DrawioTextShape`: draw.io's label `baseSpacingTop = 5` / `baseSpacingBottom = 1`,
-  Graph.js:212; `minSvgStrokeWidth = 0.1`, Graph.js:941). maxGraph
+  Graph.js:212; `minSvgStrokeWidth = 0.1`, Graph.js:941) and `label-measure.ts` (batched label measuring: while
+  `view.validate` draws, `DrawioTextShape.updateBoundingBox` and label backgrounds/borders (`SvgCanvas2D.addTextBackground`)
+  only record themselves; all are measured together before `view.getBoundingBox` and at the end of `validate`, so one
+  layout instead of one per label: 4763 -> 36 layouts importing a 1400-object drawing; the canary lists the patched
+  methods). maxGraph
   registers its core shapes when the first `Graph` is created, which silently replaced draw.io's `hexagon`:
   `registerDrawioJsShapes()` calls `Graph.prototype.registerDefaults()` first.
 - Tab graphs (`TabManager.createTab`): `applyDrawioDefaultStyles` (draw.io's styles/default.xml: white fill,

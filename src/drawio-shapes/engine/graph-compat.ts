@@ -21,6 +21,7 @@
 
 import { installOnce, isInstalled } from '../../core/install-once';
 import { TextShape } from '@maxgraph/core';
+import { deferLabelMeasure, installBatchedLabelMeasure } from './label-measure';
 import type { Cell, CellStateStyle, Graph } from '@maxgraph/core';
 import {
   DARK_MIN_CANVAS_TEXT_CONTRAST,
@@ -283,6 +284,11 @@ export class DrawioTextShape extends TextShape {
     this.baseSpacingTop = 5;
     this.baseSpacingBottom = 1;
   }
+
+  /** Measured with the other labels of the running validation (label-measure.ts). */
+  override updateBoundingBox(): void {
+    if (!deferLabelMeasure(this)) super.updateBoundingBox();
+  }
 }
 
 /**
@@ -293,6 +299,7 @@ export class DrawioTextShape extends TextShape {
  * - getLabel rewrites light-dark() in HTML label CSS to the current mode's value (and inverts
  *   plain label colors in dark mode with adaptiveColors 'auto');
  * - draw.io's label base spacing (DrawioTextShape) and 0.1 minimum SVG stroke width;
+ * - labels measured together after a validation's drawing (label-measure.ts: one layout, not one per label);
  * - the container gets `color-scheme: light` (`dark` in dark mode), so any light-dark() left
  *   in CSS picks the same side.
  */
@@ -330,6 +337,7 @@ export function installDrawioCompat(graph: Graph): void {
   // instead of being widened to maxGraph's 1px minimum.
   graph.cellRenderer.minSvgStrokeWidth = 0.1;
   graph.cellRenderer.defaultTextShape = DrawioTextShape;
+  installBatchedLabelMeasure(graph);
 
   // color-scheme for the current mode; cells rendered before the install pick up the resolved colors
   applyGraphColorMode(graph);

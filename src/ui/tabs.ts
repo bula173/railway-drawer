@@ -21,7 +21,8 @@ import { TextEditorController } from './text-editor';
 
 import { HoverArrowsController } from './hover-arrows';
 import { SmartSuggestionsHover } from './smart-suggestions';
-import { ImageUploadController } from './image-upload';
+import { createImageUpload } from './image-upload-lazy';
+import type { ImageUpload } from './image-upload-lazy';
 import { PasteImageController } from './paste-image';
 import { AlignmentController } from './alignment';
 import { GroupingController } from './grouping';
@@ -43,7 +44,7 @@ export interface TabData extends DiagramSession {
   panController: PanController;
   gridController: GridController;
   saveLoadController: SaveLoadController;
-  imageUploadController: ImageUploadController;
+  imageUploadController: ImageUpload;
   pasteImageController: PasteImageController;
   alignmentController: AlignmentController;
   groupingController: GroupingController;
@@ -172,7 +173,7 @@ export class TabManager {
     const panController = new PanController(graph);
     const gridController = new GridController(graph, 10);
     const saveLoadController = new SaveLoadController(diagramDocument);
-    const imageUploadController = new ImageUploadController(graph);
+    const imageUploadController = createImageUpload(graph);
     const pasteImageController = new PasteImageController(graph);
     const alignmentController = new AlignmentController(graph);
     const groupingController = new GroupingController(graph);
